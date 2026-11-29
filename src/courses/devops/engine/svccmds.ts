@@ -1,5 +1,7 @@
 import { appendText, startApp, ORDERS_SEED_SQL } from './app'
 import { installNginx } from './nginx'
+import { CRON_DIR, validateCrontab } from './cron'
+import { dropOrdersFrom, hasOrders, restoreDump } from './pgdump'
 import { flagsOf } from './corecmds'
 import { can, exists, mkdirp, resolveLink, writeFile } from './fs'
 import { ANSI, sqlBridge, type CmdCtx, type CmdFn, type OutLine, type Shell } from './shellTypes'
@@ -163,7 +165,7 @@ const mvn: CmdFn = (c) => {
 
 async function viaPglite(w: World, db: string, sql: string): Promise<{ out: string[]; err: string[] } | null> {
   if (!sqlBridge.run) return null
-  const seed = db === 'shopdb' && w.x.pg.tablesCreated ? ORDERS_SEED_SQL + "SELECT '@@START@@' AS m;\n" : ''
+  const seed = hasOrders(w, db) ? ORDERS_SEED_SQL + "SELECT '@@START@@' AS m;\n" : ''
   const r = await sqlBridge.run(seed + sql)
   let so = r.stdout
   if (seed) { const i = so.indexOf('@@START@@\n(1 row)\n\n'); so = i >= 0 ? so.slice(i + '@@START@@\n(1 row)\n\n'.length) : so }
@@ -217,10 +219,30 @@ export async function sqlStatement(w: World, user: string, db: string, raw: stri
   }
   const al = /^ALTER (?:USER|ROLE) (\w+) WITH PASSWORD '(.*)'$/i.exec(s.replace(/\s+/g, ' '))
   if (al) { if (!(al[1] in pg.users)) return err(`ERROR:  role "${al[1]}" does not exist`); pg.users[al[1]] = al[2]; return { out: ['ALTER ROLE'], err: [] } }
+  if (/^DROP TABLE (IF EXISTS )?orders$/i.test(s.replace(/\s+/g, ' '))) {
+    if (!hasOrders(w, db)) return /IF EXISTS/i.test(s) ? { out: ['NOTICE:  table "orders" does not exist, skipping', 'DROP TABLE'], err: [] } : err('ERROR:  table "orders" does not exist')
+    dropOrdersFrom(w, db)
+    return { out: ['DROP TABLE'], err: [] }
+  }
   if (/^SELECT 1$/i.test(s)) return { out: [' ?column?', '----------', '        1', '(1 row)', ''], err: [] }
   const r = await viaPglite(w, db, s.endsWith(';') ? s : s + ';')
   if (r) return r
   return err('ERROR:  this simulator only runs simple queries when the in-browser PostgreSQL is not loaded')
+}
+
+/** Password for a TCP login: PGPASSWORD wins, then ~/.pgpass (host:port:db:user:password, `*` matches anything, must be mode 0600). */
+export function pgPassword(c: CmdCtx, host: string, user: string, db: string, prog: string): string | undefined {
+  if (c.env.PGPASSWORD !== undefined) return c.env.PGPASSWORD
+  const f = c.fs[`${c.home}/.pgpass`]
+  if (!f?.content) return undefined
+  if (/[1-7]/.test(f.mode.slice(1))) { c.err(`WARNING: password file "${c.home}/.pgpass" has group or world access; permissions should be u=rw (0600) or less`); return undefined }
+  for (const l of f.content.split('\n')) {
+    const [h, port, d, u, ...pw] = l.trim().split(':')
+    if (!u || l.startsWith('#')) continue
+    if ((h === '*' || h === host) && (port === '*' || port === '5432') && (d === '*' || d === db) && (u === '*' || u === user)) return pw.join(':')
+  }
+  void prog
+  return undefined
 }
 
 const psql: CmdFn = async (c) => {
@@ -242,7 +264,8 @@ const psql: CmdFn = async (c) => {
     else if (!(asUser in w.x.pg.users)) { c.err(`psql: error: ${sock} FATAL:  role "${asUser}" does not exist`); c.tip('Linux user `ubuntu` has no PostgreSQL role. Either enter as the database owner with `sudo -u postgres psql`, or connect as a role with `-h localhost -U shopuser`.'); return 2 }
   } else {
     if (!pgAccepting(w)) { c.err(`psql: error: ${tcp} Connection refused`); c.err('\tIs the server running on that host and accepting TCP/IP connections?'); return 2 }
-    const pw = c.env.PGPASSWORD
+    const pw = pgPassword(c, host, asUser, db, 'psql')
+    if (pw === undefined && c.stdin !== null) { c.err(`psql: error: ${tcp} fe_sendauth: no password supplied`); return 2 }
     if (pw === undefined) {
       c.sh.repl = { kind: 'password', label: `Password for user ${asUser}: `, replay: JSON.stringify(c.argv) }
       c.result.secret = true
@@ -251,6 +274,19 @@ const psql: CmdFn = async (c) => {
     if (w.x.pg.users[asUser] === undefined || w.x.pg.users[asUser] !== pw) { c.err(`psql: error: ${tcp} FATAL:  password authentication failed for user "${asUser}"`); return 2 }
   }
   if (!(db in w.x.pg.dbs) && db !== 'postgres') { c.err(`psql: error: ${host ? tcp : sock} FATAL:  database "${db}" does not exist`); return 2 }
+  // a script from a pipe (`gunzip -c dump.sql.gz | psql ...`) or from -f: dumps are replayed, anything else runs statement by statement
+  const script = values.f !== undefined ? (c.fs[c.abs(values.f)]?.content ?? null) : values.c === undefined && c.stdin !== null ? c.stdin : null
+  if (values.f !== undefined && script === null) { c.err(`psql: error: ${values.f}: No such file or directory`); return 1 }
+  if (script !== null) {
+    if (/CREATE TABLE (public\.)?orders|COPY (public\.)?orders/i.test(script)) { const r = restoreDump(w, db, script); r.out.forEach((l) => c.out(l)); r.err.forEach((l) => c.err(`psql:${values.f ?? 'stdin'}: ${l}`)); return 0 }
+    let code = 0
+    for (const stmt of script.split(/;\s*\n|;\s*$/).map((s) => s.trim()).filter((s) => s && !s.startsWith('--'))) {
+      const r = await sqlStatement(w, asUser, db, stmt + ';')
+      r.out.forEach((l) => c.out(l)); r.err.forEach((l) => c.err(l))
+      if (r.err.length) code = 1
+    }
+    return code
+  }
   if (values.c !== undefined) {
     for (const stmt of values.c.split(/;\s*/).filter(Boolean)) {
       const r = await sqlStatement(w, asUser, db, stmt + ';')
@@ -301,8 +337,13 @@ export function saveEdit(w: World, host: 'local' | 'remote', path: string, conte
   const e = fs[path]
   const par = path.slice(0, path.lastIndexOf('/')) || '/'
   if (e ? !can(e, user, 'w') : !fs[par] || !can(fs[par], user, 'w')) return { ok: false, msg: `[ Error writing ${path}: Permission denied ]` }
+  if (path.startsWith(`${CRON_DIR}/`)) {   // crontab -e: a bad schedule is refused, like the real command does
+    const bad = validateCrontab(content)
+    if (bad) return { ok: false, msg: `[ crontab: ${bad}: nothing was installed. Fix the line and save again ]` }
+  }
   if (!fs[par]) mkdirp(fs, par, user, w.clock)
   writeFile(fs, path, content.endsWith('\n') || content === '' ? content : content + '\n', user, w.clock)
+  if (path.startsWith(`${CRON_DIR}/`)) { if (w.x.cron) w.x.cron.lastMinute = Math.floor(w.clock / 60); return { ok: true, msg: '[ crontab: installing new crontab ]' } }
   return { ok: true, msg: `[ Wrote ${content.split('\n').length} lines ]` }
 }
 

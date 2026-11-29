@@ -13,6 +13,7 @@ export const JAR_BYTES = 41_943_040            // exactly 40 MiB -> `ls -lh` pri
 export const APP_DIR = '/opt/myapp'
 export const PG_CONF = '/etc/postgresql/14/main/postgresql.conf'
 export const PEM = '/home/learner/.ssh/deploy.pem'
+export const DISK_BYTES = 19 * 1024 ** 3   // `df -h` shows a 19G root disk
 export const T0 = Date.UTC(2026, 10, 24, 9, 0, 0) / 1000
 const APP_PIDS = [2142, 2317, 2488, 2651, 2814, 2977]
 
@@ -35,7 +36,11 @@ export interface SshSlot { id: number; tty: string; since: number }
 
 export interface Extras {
   app: { everStarted: boolean; lastExit: 'none' | 'sighup' | 'bind' | 'db-refused' | 'db-auth' | 'db-missing' | 'db-config' | 'killed' | 'sigkill' | 'sigterm' | 'stopped'; starts: number }
-  pg: { installed: boolean; running: boolean; users: Record<string, string>; dbs: Record<string, string>; grants: Record<string, string[]>; tablesCreated: boolean; confListen: string; activeListen: string }
+  pg: { installed: boolean; running: boolean; users: Record<string, string>; dbs: Record<string, string>; grants: Record<string, string[]>; tablesCreated: boolean; confListen: string; activeListen: string; /** Stage 3: other databases that hold the orders table (a restore creates it), and whether shopdb's was dropped. */ orderDbs?: string[]; ordersDropped?: boolean }
+  /** Stage 3 (absent in earlier worlds): crontabs live as files; the scheduler remembers the last minute it looked at, and when each log was last rotated. */
+  cron?: { lastMinute: number; rotated: Record<string, number> }
+  /** Stage 3: bytes on the disk that are not under /opt/myapp, /tmp or /var/log; when set, `df` is derived from file sizes. */
+  diskBase?: number
   apt: { updated: boolean; pkgs: string[] }
   sftp: { connected: boolean; transfers: number }
   net: { appReachableFromInternet: boolean }
@@ -181,6 +186,11 @@ export function syncWorld(w: World) {
   const sb = w.x.sd.units.springboot
   s.systemd.springbootService = !sb ? 'disabled' : sb.active === 'active' && sb.enabled ? 'enabled-running' : sb.active === 'activating' ? 'restart-loop' : sb.active === 'failed' ? 'failed' : 'disabled'
   hooks.derive?.(w)
+  if (w.x.diskBase !== undefined) {
+    let used = w.x.diskBase
+    for (const [p, e] of Object.entries(w.fs.remote)) if (e.type === 'file' && !e.link && (p.startsWith('/opt/') || p.startsWith('/tmp/') || p.startsWith('/var/log/') || p.startsWith('/home/'))) used += e.size
+    s.disks.rootUsedPct = Math.min(100, Math.round((used / DISK_BYTES) * 100))
+  }
   for (const [host, p] of TRACKED) {
     const e = w.fs[host][p]
     s.files[`${host}:${p}`] = { exists: !!e, contentHash: e ? hash((e.content ?? '') + e.size) : '', permissions: e?.mode ?? '' }

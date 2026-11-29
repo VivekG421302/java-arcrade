@@ -85,6 +85,10 @@ const ls: CmdFn = (c) => {
     if (!can(dirEntry, c.user, 'r')) { c.err(`ls: cannot open directory '${p}': Permission denied`); code = 2; return }
     let names = listDir(c.fs, ap)
     if (!all && !almost) names = names.filter((n) => !n.startsWith('.'))
+    // -t newest first, -S biggest first, -r reverses (ties keep name order)
+    if (flags.has('t')) names = [...names].sort((a, b) => (c.fs[join(ap, b)]?.mtime ?? 0) - (c.fs[join(ap, a)]?.mtime ?? 0))
+    else if (flags.has('S')) names = [...names].sort((a, b) => (c.fs[join(ap, b)]?.size ?? 0) - (c.fs[join(ap, a)]?.size ?? 0))
+    if (flags.has('r') && (flags.has('t') || flags.has('S') || true)) names = [...names].reverse()
     names.forEach((n) => where.set(n, join(ap, n)))
     const entries: [string, FsEntry][] = names.map((n) => [n, c.fs[join(ap, n)]])
     if (all) entries.unshift(['.', dirEntry], ['..', c.fs[parent(ap)] ?? dirEntry])
@@ -397,22 +401,36 @@ const wc: CmdFn = (c) => {
 const find: CmdFn = (c) => {
   const a = c.argv.slice(1)
   const start = a[0] && !a[0].startsWith('-') ? a[0] : '.'
-  const nameIdx = a.indexOf('-name'), typeIdx = a.indexOf('-type')
-  const pat = nameIdx >= 0 ? a[nameIdx + 1] : null
-  const type = typeIdx >= 0 ? a[typeIdx + 1] : null
+  const arg = (k: string) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : null }
+  const pat = arg('-name'), type = arg('-type'), mtime = arg('-mtime'), maxd = arg('-maxdepth')
+  const del = a.includes('-delete')
   const re = pat ? new RegExp('^' + pat.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$') : null
   const root = c.abs(start)
   if (!c.fs[root]) { c.err(`find: '${start}': No such file or directory`); return 1 }
   const show = (p: string) => (start.startsWith('/') ? p : p === root ? start : `${start.replace(/\/$/, '')}${p.slice(root.length)}`)
+  const age = (p: string) => Math.floor((c.w.clock - c.fs[p].mtime) / 86400)
+  const mt = mtime ? /^([+-]?)(\d+)$/.exec(mtime) : null
+  let code = 0
+  const hits: string[] = []
   for (const p of Object.keys(c.fs).sort()) {
     if (p !== root && !p.startsWith(root === '/' ? '/' : root + '/')) continue
     const e = c.fs[p]
-    if (type === 'f' && e.type !== 'file') continue
+    if (maxd !== null && (p === root ? 0 : p.slice(root.length).split('/').length - 1) > Number(maxd)) continue
+    if (type === 'f' && (e.type !== 'file' || e.link)) continue
     if (type === 'd' && e.type !== 'dir') continue
+    if (type === 'l' && !e.link) continue
     if (re && !re.test(base(p))) continue
-    c.out(show(p))
+    if (mt) { const d = age(p), n = Number(mt[2]); if (mt[1] === '+' ? !(d > n) : mt[1] === '-' ? !(d < n) : d !== n) continue }
+    hits.push(p)
   }
-  return 0
+  for (const p of del ? hits.reverse() : hits) {
+    if (del) {
+      if (p === root && hits.length > 1) continue
+      if (!can(c.fs[parent(p)], c.user, 'w')) { c.err(`find: cannot delete '${show(p)}': Permission denied`); code = 1; continue }
+      delete c.fs[p]
+    } else c.out(show(p))
+  }
+  return code
 }
 
 const sed: CmdFn = (c) => {
@@ -567,7 +585,20 @@ const whoami: CmdFn = (c) => { c.out(c.user); return 0 }
 const hostnameCmd: CmdFn = (c) => { c.out(c.argv[1] === '-I' ? (c.host === 'remote' ? '10.0.1.27 ' : '192.168.1.24 ') : c.host === 'remote' ? HOSTNAME : 'laptop'); return 0 }
 const id: CmdFn = (c) => { c.out(c.user === 'root' ? 'uid=0(root) gid=0(root) groups=0(root)' : `uid=1000(${c.user}) gid=1000(${c.user}) groups=1000(${c.user}),4(adm),27(sudo)`); return 0 }
 const uname: CmdFn = (c) => { c.out(c.argv.includes('-a') ? (c.host === 'remote' ? `Linux ${HOSTNAME} 5.15.0-1060-aws #66-Ubuntu SMP Fri Mar 22 15:58:49 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux` : 'Linux laptop 6.5.0-44-generic #44-Ubuntu SMP x86_64 GNU/Linux') : 'Linux'); return 0 }
-const date: CmdFn = (c) => { c.out(longDate(c.w.clock)); return 0 }
+const date: CmdFn = (c) => {
+  const fmt = c.argv.slice(1).find((a) => a.startsWith('+'))
+  if (!fmt) { c.out(longDate(c.w.clock)); return 0 }
+  const d = new Date(c.w.clock * 1000), p2 = (n: number) => String(n).padStart(2, '0')
+  const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+  const map: Record<string, string> = {
+    Y: String(d.getUTCFullYear()), y: p2(d.getUTCFullYear() % 100), m: p2(d.getUTCMonth() + 1), d: p2(d.getUTCDate()), e: String(d.getUTCDate()).padStart(2, ' '),
+    H: p2(d.getUTCHours()), M: p2(d.getUTCMinutes()), S: p2(d.getUTCSeconds()), s: String(c.w.clock), Z: 'UTC', z: '+0000', a: DAY[d.getUTCDay()].slice(0, 3), A: DAY[d.getUTCDay()],
+    b: MON[d.getUTCMonth()].slice(0, 3), B: MON[d.getUTCMonth()], j: String(Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 0)) / 86400000)).padStart(3, '0'),
+    F: `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`, T: `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}`, u: String(d.getUTCDay() || 7), w: String(d.getUTCDay()), '%': '%',
+  }
+  c.out(fmt.slice(1).replace(/%([A-Za-z%])/g, (m, k: string) => map[k] ?? m))
+  return 0
+}
 const uptime: CmdFn = (c) => { const s = c.w.state.server.uptimeSeconds; c.out(` ${hhmm(c.w.clock)}:00 up ${Math.floor(s / 86400)} days, ${Math.floor((s % 86400) / 3600)}:${pad(Math.floor((s % 3600) / 60))},  ${c.w.ssh.length} user${c.w.ssh.length === 1 ? '' : 's'},  load average: 0.08, 0.03, 0.01`); return 0 }
 const df: CmdFn = (c) => {
   const pct = c.w.state.disks.rootUsedPct

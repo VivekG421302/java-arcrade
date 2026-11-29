@@ -101,7 +101,9 @@ export function mkdirp(fs: Fs, path: string, owner: string, now: number) {
 
 export function writeFile(fs: Fs, path: string, content: string, owner: string, now: number, mode = '644', size?: number) {
   const prev = fs[path]
-  fs[path] = { type: 'file', mode: prev?.mode ?? mode, owner: prev?.owner ?? owner, size: size ?? content.length, content: size ? undefined : content, mtime: now }
+  // a .gz file is the same text we would have, but `ls -l` shows the smaller compressed size
+  const sz = size ?? (path.endsWith('.gz') ? Math.ceil(content.length * 0.25) + 20 : content.length)
+  fs[path] = { type: 'file', mode: prev?.mode ?? mode, owner: prev?.owner ?? owner, size: sz, content: size ? undefined : content, mtime: now }
 }
 
 export function removeTree(fs: Fs, path: string) {

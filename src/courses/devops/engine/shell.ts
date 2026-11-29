@@ -4,6 +4,7 @@ import { NET, sftpLine } from './netcmds'
 import { SVC, psqlLine, saveEdit } from './svccmds'
 import { STAGE2 } from './stage2cmds'
 import { STAGE3 } from './stage3cmds'
+import { runCron } from './cron'
 import './systemd'
 import { parse, type ListItem, type SimpleCmd } from './parse'
 import { appendText } from './app'
@@ -154,6 +155,7 @@ async function runList(f: Frame, items: ListItem[], extra?: { env?: Record<strin
       f.result.ok = undefined
       f.mixed = undefined
       const code = await invoke(c)
+      if (argv[0] === 'sleep') await cronCatchUp(f.w)   // time passed: the jobs that came due run now, before the next command of this line
       last = code
       if (code !== 0) pipeBad = code
       if (isLast && extra?.pipefail && pipeBad) last = pipeBad
@@ -183,11 +185,21 @@ async function runList(f: Frame, items: ListItem[], extra?: { env?: Record<strin
 const fail = (s: string): ExecResult => ({ out: [{ t: 'err', s }], ok: false, exit: 2, text: s })
 
 /** Run one typed line in a terminal tab. */
-export async function exec(w: World, sh: Shell, line: string): Promise<ExecResult> {
+let inCron = false
+/** Jobs that came due while time passed run now, as their owners, with output going to their own redirects (cron mails the rest, which we drop). */
+async function cronCatchUp(w: World) {
+  if (inCron || !w.x.cron) return
+  inCron = true
+  try {
+    await runCron(w, async (owner, cmd) => { await exec(w, { ...newShell(-1), ssh: { id: 0, user: owner, cwd: HOME.remote } }, cmd, true) })
+  } finally { inCron = false }
+}
+
+export async function exec(w: World, sh: Shell, line: string, quiet = false): Promise<ExecResult> {
   if (sh.repl) return replInput(w, sh, line)
   const t = line.trim()
   if (!t) return { out: [], ok: true, exit: 0, text: '' }
-  if (sh.ssh) w.remoteHistory.push(t); else sh.localHistory.push(t)
+  if (!quiet) { if (sh.ssh) w.remoteHistory.push(t); else sh.localHistory.push(t) }
   const host = sh.ssh ? 'remote' : 'local'
   const user = sh.ssh ? sh.ssh.user : 'learner'
   const env = { HOME: HOME[host], USER: user, PWD: sh.ssh ? sh.ssh.cwd : sh.localCwd, HOSTNAME: host === 'remote' ? HOSTNAME : 'laptop', SHELL: '/bin/bash', '?': '\u0000Q' }   // $? is filled in per command by runList, so `a; echo $?` sees a's status
@@ -196,7 +208,9 @@ export async function exec(w: World, sh: Shell, line: string): Promise<ExecResul
   const f: Frame = { w, sh, host, user, env, pre: [], post: [], tips: [], result: {} }
   const res = await runList(f, items, { last0: sh.last ?? 0 })
   sh.last = res.exit
-  return finish(w, f, res)
+  const done = finish(w, f, res)
+  if (!quiet) await cronCatchUp(w)
+  return done
 }
 
 function finish(w: World, f: Frame, r: { out: OutLine[]; ok: boolean; exit: number }): ExecResult {

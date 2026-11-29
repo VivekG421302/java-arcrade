@@ -5,6 +5,7 @@ import { writeFile } from './fs'
 import { closeShell } from './shell'
 import type { OutLine, Shell } from './shellTypes'
 import { fullyHardened } from './stage2world'
+import { chaos31, chaos32, chaos33 } from './stage3world'
 import { nginxReload } from './nginx'
 import { startUnit, stopUnit } from './systemd'
 import { tick, APP_DIR, fastForward, killProc, openSsh, PEM, PG_CONF, pgConfListen, spawnApp, startPostgresProcs, syncWorld, type World } from './world'
@@ -82,6 +83,21 @@ const INJECTIONS: Record<string, Injection> = {
     startUnit(w, 'springboot')
     letItFlap(w)
     return '💥 After a clean-up, /etc/springboot.env is gone. systemd keeps trying to start the app.'
+  },
+  /** Chaos 3.1: nobody ever scheduled logrotate; app.log grew until the disk is full. */
+  diskFull(w) {
+    chaos31(w)
+    return '💥 The disk filled up while nobody was looking. The next deploy cannot write its files.'
+  },
+  /** Chaos 3.2: release v1 was deleted, but `current` still points at it. */
+  demolishedTrack(w) {
+    chaos32(w)
+    return '💥 Someone tidied up the releases folder. The service cannot find its jar any more.'
+  },
+  /** Chaos 3.3: a trainee ran DROP TABLE orders on production. */
+  droppedOrders(w) {
+    chaos33(w)
+    return '💥 A trainee ran DROP TABLE orders on the production database. Last night\'s backup is in the backups folder.'
   },
   /** Chaos 1.4: the key file is world-readable. */
   loosenKeyPermissions(w) {

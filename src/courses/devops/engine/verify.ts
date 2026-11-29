@@ -473,5 +473,93 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   ok(/Permission denied \(publickey\)/.test(o), 'rsync over ssh without the key: Permission denied (publickey)', () => o)
 }
 
+// =====================================================================================================================
+// STAGE 3 (Phase 3c): logrotate, cron + backups, restore drill, and the three chaos injections.
+// =====================================================================================================================
+{
+  // a tiny stand-in for PGlite: the orders table exists only when the seed is sent along with the query
+  sqlBridge.run = async (sql) => {
+    const seeded = /CREATE TABLE orders/.test(sql), count = /COUNT\(\*\)/i.test(sql)
+    if (/FROM orders/i.test(sql) && !seeded) return { stdout: '', stderr: 'ERROR:  relation "orders" does not exist' }
+    return { stdout: count ? `${sql.includes('@@START@@') ? 'CREATE TABLE\nINSERT 0 3\n     m\n-----------\n @@START@@\n(1 row)\n\n' : ''} count\n-------\n     3\n(1 row)\n\n` : '', stderr: '' }
+  }
+  const s = new Simulator(PLAYGROUND_STAGE2, { stage: 3, key: 'devops:v1:sim:stage-3c', init: enterStage3 })
+  const U = s.openRescue()!
+  const out = async (line: string) => {
+    await s.run(U, line)
+    if (s.tab(U)!.hold) s.interrupt(U)
+    const ls = s.tab(U)!.lines
+    const i = [...ls].reverse().findIndex((l) => l.t === 'cmd')
+    return stripAnsi(ls.slice(ls.length - i).map((l) => l.s).join('\n'))
+  }
+  const edit = async (cmd: string, content: string) => { await s.run(U, cmd); const r = s.saveEditor(U, content); s.closeEditor(U); return r }
+  const rootedOk = (m: string) => ok(!/not found|Permission denied/.test(m), 'no unexpected errors', () => m)
+  void rootedOk
+
+  // Lab 3.2: logrotate
+  let r = await edit('sudo nano /etc/logrotate.d/shop', '/opt/myapp/shared/logs/*.log {\n    weekly\n    rotate 4\n    compress\n    missingok\n    notifempty\n    copytruncate\n}\n')
+  ok(r.ok, 'lab 3.2: the logrotate config can be written', () => r.msg)
+  let o = await out('sudo logrotate -d /etc/logrotate.d/shop')
+  ok(/rotating pattern: \/opt\/myapp\/shared\/logs\/\*\.log/.test(o) && /log needs rotating/.test(o), 'lab 3.2: logrotate -d shows the plan', () => o)
+  o = await out('ls /opt/myapp/shared/logs/'); ok(!/app\.log\.1\.gz/.test(o), 'lab 3.2: a dry run changes nothing', () => o)
+  o = await out('logrotate -f /etc/logrotate.d/shop'); ok(/Permission denied/.test(o), 'lab 3.2: logrotate needs sudo', () => o)
+  o = await out('sudo logrotate -f /etc/logrotate.d/shop; ls -l /opt/myapp/shared/logs/'); ok(/app\.log\.1\.gz/.test(o) && /\s0 .* app\.log\n/.test(o + '\n'), 'lab 3.2: -f rotates, compresses and truncates', () => o)
+  o = await out('sudo logrotate -f /etc/logrotate.d/shop; ls /opt/myapp/shared/logs/'); ok(/app\.log\.1\.gz/.test(o) && !/app\.log\.2\.gz/.test(o), 'lab 3.2: notifempty skips the empty log', () => o)
+
+  // Lab 3.3: backup.sh and cron
+  const BACKUP = ['#!/usr/bin/env bash', 'TS=$(date +%Y%m%d-%H%M%S)', 'pg_dump -U shopuser -h localhost shopdb | gzip > /opt/myapp/shared/backups/shopdb-$TS.sql.gz', "find /opt/myapp/shared/backups -name 'shopdb-*.sql.gz' -mtime +7 -delete", ''].join('\n')
+  s.world.fs.remote['/opt/myapp/backup.sh'] = { type: 'file', mode: '644', owner: 'ubuntu', size: BACKUP.length, content: BACKUP, mtime: s.world.clock }
+  o = await out('/opt/myapp/backup.sh'); ok(/Permission denied/.test(o) && /chmod \+x/.test(o), 'lab 3.3: backup.sh needs chmod +x first', () => o)
+  o = await out('chmod +x /opt/myapp/backup.sh && /opt/myapp/backup.sh; ls /opt/myapp/shared/backups/'); ok(/shopdb-20261124-\d{6}\.sql\.gz/.test(o), 'lab 3.3: backup.sh writes a dated dump', () => o)
+  o = await out('crontab -l'); ok(/no crontab for ubuntu/.test(o), 'lab 3.3: no crontab yet')
+  r = await edit('crontab -e', '0 2 * * * /opt/myapp/backup.sh >> /opt/myapp/shared/logs/backup.log 2>&1\n'); ok(r.ok && /installing new crontab/.test(r.msg), 'lab 3.3: crontab -e installs the line', () => r.msg)
+  r = await edit('crontab -e', '0 2 * * /opt/myapp/backup.sh\n'); ok(!r.ok && /bad/.test(r.msg), 'lab 3.3: a crontab with a bad schedule is refused', () => r.msg)
+  r = await edit('crontab -e', '0 2 * * * /opt/myapp/backup.sh >> /opt/myapp/shared/logs/backup.log 2>&1\n'); ok(r.ok, 'lab 3.3: crontab -e again', () => r.msg)
+  o = await out('crontab -l'); ok(/^0 2 \* \* \* \/opt\/myapp\/backup\.sh/m.test(o), 'lab 3.3: crontab -l lists the line', () => o)
+  o = await out('sleep 86400; ls /opt/myapp/shared/backups/'); ok(/shopdb-20261125-0200\d\d\.sql\.gz/.test(o), 'lab 3.3: after a day cron has made the 02:00 backup', () => o)
+  o = await out('grep CRON /var/log/syslog | tail -1'); ok(/CRON\[\d+\]: \(ubuntu\) CMD \(\/opt\/myapp\/backup\.sh/.test(o), 'lab 3.3: the syslog shows the cron run', () => o)
+  o = await out('cat /opt/myapp/shared/logs/backup.log | head -2; echo "[end]"'); ok(/\[end\]/.test(o), 'lab 3.3: cron output goes to its own redirect', () => o)
+  o = await out('sleep 864000; ls /opt/myapp/shared/backups/ | wc -l; ls /opt/myapp/shared/backups/ | head -3'); ok(!/20261123/.test(o), 'lab 3.3: old backups are pruned after 7 days', () => o)
+
+  // Lab 3.4: restore drill
+  await s.run(U, 'sudo -u postgres psql -c "CREATE DATABASE shopdb_restore OWNER shopuser;"')
+  await out('sudo -u postgres psql -c "GRANT ALL ON DATABASE shopdb_restore TO shopuser;"')
+  const bk = Object.keys(s.world.fs.remote).filter((k) => k.includes('/shared/backups/shopdb-')).sort().pop()!
+  o = await out(`gunzip -c ${bk} | psql -U shopuser -h localhost -d shopdb_restore`); ok(/CREATE TABLE/.test(o) && /COPY 3/.test(o), 'lab 3.4: restoring into the scratch database', () => o)
+  o = await out('psql -U shopuser -h localhost -d shopdb_restore -c "SELECT COUNT(*) FROM orders;"'); ok(/\b3\b/.test(o), 'lab 3.4: the row count matches', () => o)
+  o = await out(`gunzip -c ${bk} | psql -U shopuser -h localhost -d shopdb_restore`); ok(/already exists/.test(o), 'lab 3.4: restoring twice into the same database complains', () => o)
+  await s.run(U, 'mv ~/.pgpass ~/.pgpass.off')
+  o = await out('pg_dump -U shopuser -h localhost shopdb | head -2'); ok(/no password supplied/.test(o), 'pg_dump without a password: the cron-style failure', () => o)
+
+  // Chaos 3.1 / 3.2 / 3.3 injections
+  const inj = (name: string) => { const sx = new Simulator(PLAYGROUND_STAGE2, { stage: 3, key: `devops:v1:sim:stage-3c-${name}`, init: enterStage3 }); sx.inject(`${name}()`); return sx }
+  {
+    const x = inj('diskFull'); const X = x.openRescue()!
+    const run = async (l: string) => { await x.run(X, l); const ls = x.tab(X)!.lines; const i = [...ls].reverse().findIndex((q) => q.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((q) => q.s).join('\n')) }
+    let q = await run('df -h /'); ok(/100%/.test(q), 'chaos 3.1: df shows 100%', () => q)
+    q = await run('rsync -av /tmp/upload/app.jar /opt/myapp/releases/v9/app.jar'); ok(/No space left on device|mkdir/.test(q), 'chaos 3.1: the deploy cannot write', () => q)
+    q = await run('du -sh /opt/myapp/shared/logs/* /opt/myapp/releases/*'); ok(/1[56]G\s+\/opt\/myapp\/shared\/logs\/app\.log/.test(q) && /20[01]M\s+\/opt\/myapp\/releases\/v1/.test(q), 'chaos 3.1: du finds the giant log and the old releases', () => q)
+    await run('sudo bash -c "echo \'/opt/myapp/shared/logs/*.log {\\n weekly\\n rotate 4\\n compress\\n missingok\\n notifempty\\n copytruncate\\n}\' > /etc/logrotate.d/shop"')
+    await x.run(X, 'sudo nano /etc/logrotate.d/shop'); x.saveEditor(X, '/opt/myapp/shared/logs/*.log {\n    daily\n    maxsize 100M\n    rotate 4\n    compress\n    missingok\n    notifempty\n    copytruncate\n}\n'); x.closeEditor(X)
+    await run('sudo logrotate -f /etc/logrotate.d/shop'); q = await run('df -h /'); const pct = Number(/(\d+)%/.exec(q)?.[1]); ok(pct < 70, 'chaos 3.1: logrotate -f brings the disk under 70%', () => q)
+    q = await run('rsync -av /tmp/upload/app.jar /opt/myapp/releases/v9/app.jar'); ok(!/No space/.test(q), 'chaos 3.1: the upload works again', () => q)
+  }
+  {
+    const x = inj('demolishedTrack'); const X = x.openRescue()!
+    const run = async (l: string) => { await x.run(X, l); const ls = x.tab(X)!.lines; const i = [...ls].reverse().findIndex((q) => q.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((q) => q.s).join('\n')) }
+    let q = await run('systemctl status springboot --no-pager | head -8'); ok(/activating|failed|exited/.test(q), 'chaos 3.2: the service is unhealthy', () => q)
+    q = await run('ls -l /opt/myapp/current; ls /opt/myapp/releases/'); ok(/current -> releases\/v1/.test(q) && /^v2$/m.test(q), 'chaos 3.2: dangling link, v2 still there', () => q)
+    q = await run('ln -sfn /opt/myapp/releases/v2 /opt/myapp/current && sudo systemctl restart springboot; sleep 10; curl -s http://localhost/api/health'); ok(/UP/.test(q), 'chaos 3.2: re-pointing current fixes it', () => q)
+  }
+  {
+    const x = inj('droppedOrders'); const X = x.openRescue()!
+    const run = async (l: string) => { await x.run(X, l); const ls = x.tab(X)!.lines; const i = [...ls].reverse().findIndex((q) => q.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((q) => q.s).join('\n')) }
+    let q = await run('psql -U shopuser -h localhost -d shopdb -c "SELECT COUNT(*) FROM orders;"'); ok(/relation "orders" does not exist/.test(q), 'chaos 3.3: the table is gone', () => q)
+    q = await run('ls -lt /opt/myapp/shared/backups/ | head -3'); ok(/shopdb-20261123/.test(q), 'chaos 3.3: last night\'s backup is there', () => q)
+    q = await run('sudo -u postgres psql -c "CREATE DATABASE scratch OWNER shopuser;"; gunzip -c /opt/myapp/shared/backups/shopdb-20261123-020001.sql.gz | psql -U shopuser -h localhost -d scratch'); ok(/COPY 3/.test(q), 'chaos 3.3: restore into a scratch database first', () => q)
+    q = await run('gunzip -c /opt/myapp/shared/backups/shopdb-20261123-020001.sql.gz | psql -U shopuser -h localhost -d shopdb'); ok(/CREATE TABLE/.test(q) && /COPY 3/.test(q), 'chaos 3.3: restore into production', () => q)
+  }
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)
 if (failures) throw new Error(`${failures} verification check(s) failed`)
