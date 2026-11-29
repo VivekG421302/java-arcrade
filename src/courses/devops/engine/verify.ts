@@ -2,6 +2,7 @@
 // into the real Simulator and asserts the Tracker advances, so content and engine can never silently drift apart.
 import { PLAYGROUND_STAGE1, STAGE_1 } from '../data/stage1'
 import { PLAYGROUND_STAGE2, STAGE_2 } from '../data/stage2'
+import { PLAYGROUND_STAGE3, STAGE_3 } from '../data/stage3'
 import { enterStage3 } from './stage3world'
 import { JAR_NAME, LOCAL_PROJECT, PEM } from './world'
 import { enterStage2, ENV_FILE, SITE_FILE, UNIT_FILE } from './stage2world'
@@ -559,6 +560,66 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
     q = await run('sudo -u postgres psql -c "CREATE DATABASE scratch OWNER shopuser;"; gunzip -c /opt/myapp/shared/backups/shopdb-20261123-020001.sql.gz | psql -U shopuser -h localhost -d scratch'); ok(/COPY 3/.test(q), 'chaos 3.3: restore into a scratch database first', () => q)
     q = await run('gunzip -c /opt/myapp/shared/backups/shopdb-20261123-020001.sql.gz | psql -U shopuser -h localhost -d shopdb'); ok(/CREATE TABLE/.test(q) && /COPY 3/.test(q), 'chaos 3.3: restore into production', () => q)
   }
+}
+
+// =====================================================================================================================
+// STAGE 3 WALKTHROUGH (Phase 3d): every lab and chaos step from data/stage3.ts, through the real Simulator and Tracker.
+// =====================================================================================================================
+{
+  const sim3 = new Simulator(PLAYGROUND_STAGE3, { stage: 3, key: 'devops:v1:sim:stage-3', init: enterStage3 })
+  const tr3 = new Tracker(STAGE_3, sim3)
+  const text3 = (id: number, n = 14) => stripAnsi(sim3.tab(id)!.lines.slice(-n).map((l) => (l.t === 'cmd' ? `${l.prompt}${l.s}` : l.s)).join('\n'))
+  const where3 = () => { const c = tr3.current(); return c ? `   at ${c.ref.id} step ${c.index + 1}/${c.total}: ${c.step.instruction}\n   last output:\n${text3(sim3.current.shell.id, 18)}` : '   (no active step)' }
+  const S = sim3.current.shell.id
+  ok(sim3.world.state.stage === 3 && !!sim3.world.fs.remote['/opt/myapp/current']?.link, 'stage 3 world starts with current -> releases/v1')
+
+  // play one data step: type the command (or edit with the snippet), then check the tracker advanced
+  async function play(tab: number, st: { command?: string; snippet?: { text: string }; instruction: string }, label: string, at = -1) {
+    const before = tr3.current(); const idx = before?.index
+    const skipped = at >= 0 && !!before && before.index > at   // a state rule that the world already satisfied moved the tracker on by itself
+    if (st.snippet) {
+      await sim3.run(tab, st.command!)
+      const e = sim3.tab(tab)!.edit; ok(!!e, `[s3] ${label}: ${st.command} opens the editor`, where3)
+      const r = sim3.saveEditor(tab, st.snippet.text); ok(r.ok, `[s3] ${label}: saving works`, () => r.msg); sim3.closeEditor(tab)
+    } else {
+      await sim3.run(tab, st.command!)
+      if (sim3.tab(tab)?.hold) sim3.interrupt(tab)
+    }
+    if (before && !skipped) { const after = tr3.current(); ok(!after || after.ref.id !== before.ref.id || after.index > idx!, `[s3] ${label}: "${st.command}" should complete the step`, where3) }
+  }
+
+  for (const lab of STAGE_3.labs) {
+    tr3.focus({ kind: 'lab', id: lab.id })
+    for (let i = 0; i < lab.steps.length; i++) await play(sim3.current.shell.id, lab.steps[i], `${lab.id} step ${i + 1}`, i)
+    ok(tr3.labDone(lab.id), `${lab.id} done`, where3)
+  }
+  // facts the labs should have created
+  ok(sim3.world.state.releases.current === 'v1' && sim3.world.state.releases.versions.includes('v2'), 'state.releases follows the folders', () => JSON.stringify(sim3.world.state.releases))
+  let b3 = deriveBadges(sim3.world)
+  ok(b3.app === 'RUNNING' && b3.nginx === 'RUNNING' && b3.systemd === 'RUNNING', 'all-green topology after the labs', () => JSON.stringify(b3))
+  // gate checks (on the server)
+  await sim3.run(sim3.current.shell.id, 'ls -l /opt/myapp/current'); ok(tr3.p.gate['gate-current-link'] === true, 'gate: current link shown', () => text3(sim3.current.shell.id, 4))
+  await sim3.run(sim3.current.shell.id, 'curl http://localhost/api/health'); ok(tr3.p.gate['gate-health'] === true, 'gate: health UP through the front desk', () => text3(sim3.current.shell.id, 4))
+
+  // chaos labs: inject, play the trail and the fix
+  for (const inc of STAGE_3.chaosLabs) {
+    tr3.inject(inc.id)
+    const tab = sim3.current.shell.id
+    if (!sim3.tab(tab)!.shell.ssh) await sim3.run(tab, 'ssh -i ~/.ssh/deploy.pem ubuntu@203.0.113.10')
+    b3 = deriveBadges(sim3.world)
+    if (inc.id === 'chaos-3-2') ok(b3.app !== 'RUNNING', 'chaos 3.2: the app badge is not green', () => JSON.stringify(b3))
+    if (inc.id === 'chaos-3-2') ok(sim3.world.state.releases.brokenSymlink === true, 'chaos 3.2: state.releases flags the broken link', () => JSON.stringify(sim3.world.state.releases))
+    const steps = [...inc.diagnosticTrail, ...inc.exactFix]
+    for (let i = 0; i < steps.length; i++) await play(sim3.current.shell.id, steps[i], `${inc.id} step ${i + 1}`, i)
+    ok(tr3.chaosDone(inc.id), `${inc.id} done`, where3)
+  }
+  ok(sim3.world.state.disks.rootUsedPct < 70, 'after chaos 3.1 the disk is under 70%')
+
+  // quiz and completion
+  ok(!tr3.isComplete(), 'stage 3 incomplete before the quiz')
+  ok(!tr3.submitQuiz([0, 0, 0, 0, 0]).passed, 'stage 3 wrong answers fail')
+  ok(tr3.submitQuiz(STAGE_3.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 3 right answers pass')
+  ok(tr3.isComplete() && tr3.p.stageComplete, 'stage 3 complete', () => JSON.stringify(tr3.gateItems().filter((i) => !i.done)))
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

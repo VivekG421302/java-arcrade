@@ -1,7 +1,7 @@
 // A small but causal systemd: unit files are parsed, EnvironmentFile is read, the app is started through the same startApp as Stage 1,
 // and Restart=on-failure really loops (one attempt per RestartSec of simulated time). Everything it does lands in the journal.
 import { startApp } from './app'
-import { mkdirp, resolveLink, resolvePath, writeFile } from './fs'
+import { mkdirp, realpath, resolveLink, resolvePath, writeFile } from './fs'
 import { nginxStart } from './nginx'
 import { hooks, killProc, startPostgresProcs, tick, hhmm, pad, type UnitState, type World } from './world'
 
@@ -188,6 +188,30 @@ function derive(w: World) {
   d.siteEnabled = !!r['/etc/nginx/sites-enabled/shop']
   d.defaultSiteEnabled = !!r['/etc/nginx/sites-enabled/default']
   d.ufwAllows22 = w.x.ufw.rules.includes(22)
+  // ---- Stage 3 facts
+  const sh = (p: string) => r[p]
+  const text = (p: string) => sh(p)?.content ?? ''
+  const has = (p: string, ...res: RegExp[]) => (!sh(p) ? 'missing' : res.every((x) => x.test(text(p))) ? 'ok' : 'invalid') as 'missing' | 'ok' | 'invalid'
+  d.deployScript = has('/opt/myapp/deploy.sh', /set\s+-e\w*/, /rsync/, /ln\s+-sfn/, /systemctl\s+restart\s+springboot/)
+  d.deployExec = /[1357]/.test(sh('/opt/myapp/deploy.sh')?.mode ?? '')
+  d.rollbackScript = has('/opt/myapp/rollback.sh', /ln\s+-sfn/, /systemctl\s+restart\s+springboot/)
+  d.rollbackExec = /[1357]/.test(sh('/opt/myapp/rollback.sh')?.mode ?? '')
+  const lr = text('/etc/logrotate.d/shop')
+  d.logrotateConf = has('/etc/logrotate.d/shop', /\/opt\/myapp\/shared\/logs\/\*\.log\s*\{/, /\brotate\s+\d+/, /\bcompress\b/, /\b(copytruncate|create)\b/, /\b(daily|weekly|monthly)\b/)
+  d.logrotateHardened = /\bmaxsize\s+\d+[kKmMgG]?/.test(lr) && /\bdaily\b/.test(lr)
+  d.backupScript = has('/opt/myapp/backup.sh', /pg_dump/, /gzip/, /-mtime/)
+  d.backupExec = /[1357]/.test(sh('/opt/myapp/backup.sh')?.mode ?? '')
+  d.cronInstalled = /^\s*0\s+2\s+\*\s+\*\s+\*\s+\/opt\/myapp\/backup\.sh/m.test(r['/var/spool/cron/crontabs/ubuntu']?.content ?? '')
+  d.backupCount = Object.keys(r).filter((p) => /^\/opt\/myapp\/shared\/backups\/shopdb-.*\.sql\.gz$/.test(p)).length
+  const cur = r['/opt/myapp/current']
+  const curTarget = cur?.link ? (cur.link.startsWith('/') ? cur.link : `/opt/myapp/${cur.link}`) : ''
+  d.currentTarget = curTarget.split('/').pop() ?? ''
+  const curReal = cur?.link ? realpath(r, '/opt/myapp/current') : null
+  d.currentBroken = !!cur?.link && (!curReal || !r[curReal])
+  d.diskUnder70 = w.state.disks.rootUsedPct < 70
+  const rels = Object.keys(r).filter((p) => /^\/opt\/myapp\/releases\/[^/]+$/.test(p) && r[p].type === 'dir')
+  d.oldReleases = rels.filter((p) => p !== curTarget).length
+  if (w.x.cron) w.state.releases = { current: d.currentTarget || null, versions: rels.map((p) => p.split('/').pop()!).sort(), brokenSymlink: !!d.currentBroken }
 }
 
 hooks.advance = advance

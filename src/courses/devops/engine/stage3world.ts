@@ -67,8 +67,18 @@ const bigJar = (w: World, v: string, size: number) => {
   writeFile(w.fs.remote, `${APP_DIR}/releases/${v}/application.properties`, PROPS_STAGE2, 'ubuntu', w.clock - 86_400)
 }
 
+/** An incident starts from a clean Stage 3 shop, not from whatever the learner built in the labs, so every incident looks the same for everybody. */
+function freshStage3(w: World) {
+  const r = w.fs.remote
+  const gone = (p: string) => p.startsWith(`${APP_DIR}/releases`) || p.startsWith(`${APP_DIR}/shared`) || p === `${APP_DIR}/current` || /^\/opt\/myapp\/(deploy|rollback|backup)\.sh$/.test(p)
+    || p.startsWith('/tmp/upload') || p === '/etc/logrotate.d/shop' || p.startsWith(`${CRON_DIR}/`) || p === '/home/ubuntu/.pgpass' || p === '/home/ubuntu/.pgpass.off'
+  for (const p of Object.keys(r)) if (gone(p)) delete r[p]
+  w.x.pg.orderDbs = []; w.x.pg.ordersDropped = false
+}
+
 /** Chaos 3.1, "The Recycling Program Never Ran": a 15.9 GB app.log and three 200 MB releases fill the disk (current -> v3). */
 export function chaos31(w: World) {
+  freshStage3(w)
   enterStage3(w)
   for (const v of ['v1', 'v2', 'v3']) bigJar(w, v, 200 * MB)
   w.fs.remote[`${APP_DIR}/current`] = { ...w.fs.remote[`${APP_DIR}/current`], link: 'releases/v3', size: 11, mtime: w.clock }
@@ -79,6 +89,7 @@ export function chaos31(w: World) {
 
 /** Chaos 3.2, "The Sign Points to a Demolished Track": release v1 was deleted while `current` still points at it. */
 export function chaos32(w: World) {
+  freshStage3(w)
   enterStage3(w)
   bigJar(w, 'v2', 40 * MB)
   for (const k of Object.keys(w.fs.remote)) if (k === `${APP_DIR}/releases/v1` || k.startsWith(`${APP_DIR}/releases/v1/`)) delete w.fs.remote[k]
@@ -88,6 +99,7 @@ export function chaos32(w: World) {
 
 /** Chaos 3.3, "The Stockroom Inventory Got Corrupted": a trainee dropped the orders table; two nights of backups exist. */
 export function chaos33(w: World) {
+  freshStage3(w)
   enterStage3(w)
   writeBackup(w, '20261122-020001', w.clock - 2 * 86_400 + 60 * 60 * 17)
   writeFile(w.fs.remote, `${APP_DIR}/shared/backups/MANIFEST.txt`, 'shopdb orders=3 (counted when the dump was taken)\n', 'ubuntu', w.clock - 86_400)

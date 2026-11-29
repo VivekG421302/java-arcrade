@@ -51,7 +51,11 @@ export interface Extras {
   certs: string[]
   reboot: { count: number; hangup: boolean; downUntil: number }
   /** Facts derived from files after every command, so lab rules can say `state-equals x.d.envKeys 3`. */
-  d: { envKeys: number; envMode: string; unitFile: 'missing' | 'ok' | 'invalid'; siteFile: 'missing' | 'ok' | 'wrong-upstream' | 'invalid'; siteEnabled: boolean; defaultSiteEnabled: boolean; ufwAllows22: boolean }
+  d: { envKeys: number; envMode: string; unitFile: 'missing' | 'ok' | 'invalid'; siteFile: 'missing' | 'ok' | 'wrong-upstream' | 'invalid'; siteEnabled: boolean; defaultSiteEnabled: boolean; ufwAllows22: boolean
+    /** Stage 3 facts (files under /opt/myapp, the crontab, logrotate): see `derive` in systemd.ts. */
+    deployScript?: 'missing' | 'ok' | 'invalid'; deployExec?: boolean; rollbackScript?: 'missing' | 'ok' | 'invalid'; rollbackExec?: boolean
+    logrotateConf?: 'missing' | 'ok' | 'invalid'; logrotateHardened?: boolean; backupScript?: 'missing' | 'ok' | 'invalid'; backupExec?: boolean
+    cronInstalled?: boolean; diskUnder70?: boolean; backupCount?: number; currentTarget?: string; currentBroken?: boolean; oldReleases?: number }
 }
 
 export interface UnitState {
