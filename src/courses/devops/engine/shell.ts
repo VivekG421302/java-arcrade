@@ -3,6 +3,7 @@ import { CORE } from './corecmds'
 import { NET, sftpLine } from './netcmds'
 import { SVC, psqlLine, saveEdit } from './svccmds'
 import { STAGE2 } from './stage2cmds'
+import { STAGE3 } from './stage3cmds'
 import './systemd'
 import { parse, type ListItem, type SimpleCmd } from './parse'
 import { appendText } from './app'
@@ -36,7 +37,7 @@ const exitCmd: CmdFn = (c) => {
   return 0
 }
 
-const COMMANDS: Record<string, CmdFn> = { ...CORE, ...NET, ...SVC, ...STAGE2, bash: bashCmd, sh: bashCmd, '[[': testCmd, '[': testCmd, test: testCmd, exit: exitCmd, logout: exitCmd }
+const COMMANDS: Record<string, CmdFn> = { ...CORE, ...NET, ...SVC, ...STAGE2, ...STAGE3, bash: bashCmd, sh: bashCmd, '[[': testCmd, '[': testCmd, test: testCmd, exit: exitCmd, logout: exitCmd }
 
 export const promptOf = (w: World, sh: Shell): string => {
   const r = sh.repl

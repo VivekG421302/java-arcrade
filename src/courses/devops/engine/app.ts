@@ -2,7 +2,7 @@
 // (is PostgreSQL accepting TCP? does the role/database exist? is port 8080 taken?) and print the real-world error.
 import { pgAccepting, spawnApp, appProc, isoMs, longDate, peekAppPid, serverDown, T0, ufwBlocks, type Proc, type World } from './world'
 import { DOMAIN, listensOn, NGINX_VERSION, nginxRoute, type NginxReply } from './nginx'
-import { writeFile, type Fs } from './fs'
+import { realpath, resolveLink, writeFile, type Fs } from './fs'
 
 const BANNER = [
   '  .   ____          _            __ _ _',
@@ -24,7 +24,9 @@ const PACKAGED: AppConfig = { host: 'localhost', port: 5432, db: 'shopdb', user:
 
 /** Spring Boot reads ./application.properties from the working directory; otherwise the config baked into the jar (same values). */
 export function readConfig(remoteFs: Fs, cwd: string, env: Record<string, string> = {}): AppConfig {
-  const f = remoteFs[`${cwd === '/' ? '' : cwd}/application.properties`]
+  // the working directory may be a symlink (/opt/myapp/current -> releases/v2), so look through it
+  const dir = realpath(remoteFs, cwd) ?? cwd
+  const f = resolveLink(remoteFs, `${dir === '/' ? '' : dir}/application.properties`)
   if (!f?.content) return { ...PACKAGED }
   let unresolved: string | undefined
   // ${NAME} placeholders are filled from the process environment (what a systemd EnvironmentFile provides)

@@ -1,7 +1,7 @@
 // A small but causal systemd: unit files are parsed, EnvironmentFile is read, the app is started through the same startApp as Stage 1,
 // and Restart=on-failure really loops (one attempt per RestartSec of simulated time). Everything it does lands in the journal.
 import { startApp } from './app'
-import { mkdirp, writeFile } from './fs'
+import { mkdirp, resolveLink, resolvePath, writeFile } from './fs'
 import { nginxStart } from './nginx'
 import { hooks, killProc, startPostgresProcs, tick, hhmm, pad, type UnitState, type World } from './world'
 
@@ -72,6 +72,13 @@ function attempt(w: World, n: string, spec: UnitSpec) {
     if (!f) {
       if (!spec.envOptional) { fail(w, n, spec, 'resources', ['Failed to load environment files: No such file or directory', "Failed to run 'start' task: No such file or directory", "Failed with result 'resources'."]); return }
     } else env = parseEnv(f.content ?? '')
+  }
+  // java refuses to start when the jar is missing; a dangling `current` link ends up here (Chaos 3.2)
+  const jar = /-jar\s+(\S+)/.exec(spec.execStart)?.[1]
+  if (jar && resolveLink(w.fs.remote, resolvePath(jar, spec.workdir || '/', '/'))?.type !== 'file') {
+    jlog(w, n, `Error: Unable to access jarfile ${jar}`, 'java[2201]')
+    fail(w, n, spec, 'exit-code', ['Main process exited, code=exited, status=1/FAILURE', "Failed with result 'exit-code'."])
+    return
   }
   const r = startApp(w, { host: 'remote', cwd: spec.workdir, bound: null, immune: true, user: spec.user, env, unit: n, cmd: spec.execStart })
   const logLines = r.lines.filter((l) => /\b(INFO|WARN|ERROR)\b|Caused by|Exception|FAILED|Description:|Port \d+|Action:|Identify/.test(l))

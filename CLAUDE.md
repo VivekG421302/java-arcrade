@@ -44,6 +44,8 @@ engine/             Framework-free simulator (no React)
   world.ts          World = fs + process table + hidden state; syncWorld() derives SimulatedServerState
   parse.ts          bash-subset parser (quotes, && || ; | &, > >> 2>&1, ~ and $VAR)
   shell.ts          executor, prompts, REPLs, Ctrl+C, Tab completion
+  stage3cmds.ts     rsync, du (Stage 3)
+  stage3world.ts    enterStage3: releases layout world
   script.ts         bash-subset script runner (if/for/functions, set -euo pipefail, $(cmd)) and the [[ ]] / [ ] / test builtin
   corecmds.ts / netcmds.ts / svccmds.ts / app.ts   commands (core, ssh/scp/curl/ss, apt/java/mvn/psql/nano) and the app + HTTP model
   stage2cmds.ts     systemctl (all verbs), journalctl, nginx, ufw, certbot, reboot
@@ -103,4 +105,5 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
   - The rescue console tab is a remote shell that does not use the network, so UFW cannot block it.
   - The simplified nano accepts pasted text; steps that need a file show a `snippet` with a Copy button.
 - **Phase 3a (done, engine only):** symlink-aware paths (`fs.ts` `realpath`/`linkAbs`/`isDangling`; `c.abs` follows links in the middle of a path), `ln -sfn`, `readlink`, `mv -T`, `ls`/`cd` through links, `engine/script.ts` (script runner + `[[ ]]`/`[`/`test`), `$?` per command. `bash`/`sh` unlock in Stage 3 (`LOCKED`). Stage 3 content is not started and the stage is still `live: false`.
-- **Next:** Phase 3b: `rsync`, systemd jar-existence check (Chaos 3.2), `enterStage3` world with releases, then `crontab`, `logrotate`, `pg_dump`/`gzip`, `df`/`du`, labs, chaos labs, `data/stage3.ts`. Known script-runner gaps: no here-doc, `printf`, `while`, `case`, `trap`, `read`.
+- **Phase 3b (done, engine/world only):** `stage3cmds.ts` (`rsync`, `du`), `stage3world.ts` (`enterStage3`: releases layout, `current -> releases/v1`, unit runs from `current`), systemd jar-existence check (Chaos 3.2), symlink-aware `readConfig`/`java -jar`.
+- **Next:** Phase 3c: `crontab` + cron scheduler, `logrotate`, `pg_dump`/`gzip`/`gunzip`, Chaos 3.1 to 3.3 world builders, then `data/stage3.ts` content and going live. Known script-runner gaps: no here-doc, `printf`, `while`, `case`, `trap`, `read`.

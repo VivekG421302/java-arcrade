@@ -9,7 +9,7 @@ import type { CmdCtx, CmdFn, OutLine, Shell } from './shellTypes'
 const KEY_MARKER = 'SHOP-SERVER-KEY'
 
 /** Mirrors OpenSSH: unreadable key, too-open permissions, wrong key, wrong user -> the same final "Permission denied (publickey)". */
-function authenticate(c: CmdCtx, key: string | null, user: string, host: string): string[] | null {
+export function authenticate(c: CmdCtx, key: string | null, user: string, host: string): string[] | null {
   const denied = `${user}@${host}: Permission denied (publickey).`
   if (!key) return [denied]
   const p = c.abs(key), e = c.fs[p]
@@ -32,7 +32,7 @@ function authenticate(c: CmdCtx, key: string | null, user: string, host: string)
 
 const parseTarget = (t: string) => { const m = /^(?:([\w.-]+)@)?([\w.-]+)$/.exec(t); return m ? { user: m[1] ?? 'learner', host: m[2] } : null }
 
-function reach(c: CmdCtx, host: string, prog: string): boolean {
+export function reach(c: CmdCtx, host: string, prog: string): boolean {
   if (host === PUBLIC_IP || host === DOMAIN) {
     if (serverDown(c.w)) { c.err(`${prog}: connect to host ${host} port 22: Connection refused`); c.tip('The server is still rebooting (real ones take 30 to 60 seconds). Wait a moment, try `sleep 10`, then connect again.'); return false }
     if (ufwBlocks(c.w, 22)) { c.err(`${prog}: connect to host ${host} port 22: Connection timed out`); c.tip('Nothing answers on port 22 at all. When you cannot reach the server by network, the hosting company\'s rescue console is your way back in.'); return false }
@@ -91,7 +91,7 @@ const ssh: CmdFn = async (c) => {
 const size = (n: number) => (n >= 1048576 ? `${Math.round(n / 1048576)}MB` : n >= 1024 ? `${Math.round(n / 1024)}KB` : `${n}B`)
 const progress = (name: string, n: number) => `${name.padEnd(46).slice(0, 46)}100% ${size(n).padStart(5)}  12.4MB/s   00:03`
 
-const splitRemote = (s: string) => { const m = /^(?:([\w.-]+)@)?([\w.-]+):(.*)$/.exec(s); return m && !s.startsWith('/') && !s.startsWith('.') ? { user: m[1] ?? 'learner', host: m[2], path: m[3] || '.' } : null }
+export const splitRemote = (s: string) => { const m = /^(?:([\w.-]+)@)?([\w.-]+):(.*)$/.exec(s); return m && !s.startsWith('/') && !s.startsWith('.') ? { user: m[1] ?? 'learner', host: m[2], path: m[3] || '.' } : null }
 
 /** Copy one file between the two machines. Returns an error string or null. */
 export function transfer(w: World, dir: 'up' | 'down', from: string, to: string, localUser: string, remoteUser: string): { err: string | null; dest: string; bytes: number } {

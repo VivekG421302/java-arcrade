@@ -2,6 +2,8 @@
 // into the real Simulator and asserts the Tracker advances, so content and engine can never silently drift apart.
 import { PLAYGROUND_STAGE1, STAGE_1 } from '../data/stage1'
 import { PLAYGROUND_STAGE2, STAGE_2 } from '../data/stage2'
+import { enterStage3 } from './stage3world'
+import { JAR_NAME, LOCAL_PROJECT, PEM } from './world'
 import { enterStage2, ENV_FILE, SITE_FILE, UNIT_FILE } from './stage2world'
 import { deriveBadges } from './badges'
 import { Simulator } from './session'
@@ -417,6 +419,58 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   o = await out('ln -s /tmp/c /tmp/ptr; ls /tmp/a'); ok(/\bb\s+c\b/.test(o), 'ln -s onto a link to a folder (no -n) creates the link inside the folder', () => o)
   o = await out('ln -sfn /tmp/b /tmp/cur; readlink /tmp/cur; ls /tmp/c'); ok(/^\/tmp\/b$/m.test(o), 'ln -sfn replaces the link (and does not create a link inside the old target)', () => o)
   o = await out('[[ -L /tmp/ptr ]] && echo is-link; [ -d /tmp/ptr ] && echo is-dir; test -f /tmp/ptr || echo not-file'); ok(/is-link/.test(o) && /is-dir/.test(o) && /not-file/.test(o), 'test builtin: -L -d -f', () => o)
+}
+
+// =====================================================================================================================
+// STAGE 3 WORLD (Phase 3b): releases layout, rsync, du, the jar check behind `current`, Chaos 3.1 / 3.2 mechanics. No Stage 3 content yet.
+// =====================================================================================================================
+{
+  const s3 = new Simulator(PLAYGROUND_STAGE2, { stage: 3, key: 'devops:v1:sim:stage-3-world', init: enterStage3 })
+  const R = s3.openRescue()!
+  const out = async (line: string) => {
+    await s3.run(R, line)
+    const ls = s3.tab(R)!.lines
+    const i = [...ls].reverse().findIndex((l) => l.t === 'cmd')
+    return stripAnsi(ls.slice(ls.length - i).map((l) => l.s).join('\n'))
+  }
+  const DEPLOY = [
+    '#!/usr/bin/env bash', 'set -euo pipefail', '', 'APP_DIR=/opt/myapp', 'VERSION=${1:?usage: deploy.sh <version>}',
+    'mkdir -p "$APP_DIR/releases/$VERSION" "$APP_DIR/shared/logs"', 'rsync -av "/tmp/upload/app.jar" "$APP_DIR/releases/$VERSION/app.jar"',
+    'cp "$APP_DIR/releases/v1/application.properties" "$APP_DIR/releases/$VERSION/application.properties"',
+    'ln -sfn "$APP_DIR/releases/$VERSION" "$APP_DIR/current"', 'sudo systemctl restart springboot',
+    'sudo systemctl is-active --quiet springboot && echo "DEPLOY OK: $VERSION"',
+    "curl -fsS http://localhost/api/health | grep -q '\"UP\"' && echo \"SMOKE TEST PASSED\"", '',
+  ].join('\n')
+  s3.world.fs.remote['/opt/myapp/deploy.sh'] = { type: 'file', mode: '755', owner: 'ubuntu', size: DEPLOY.length, content: DEPLOY, mtime: s3.world.clock }
+
+  let o = await out('ls -l /opt/myapp; systemctl is-active springboot; curl -s http://localhost/api/health')
+  ok(/current -> releases\/v1/.test(o) && /^active$/m.test(o) && /UP/.test(o), 'stage 3 start: current -> releases/v1, service running from it, health UP', () => o)
+  o = await out('cd /opt/myapp && ./deploy.sh v2')
+  ok(/sending incremental file list/.test(o) && /^app\.jar$/m.test(o) && /DEPLOY OK: v2/.test(o) && /SMOKE TEST PASSED/.test(o), 'lab 3.1: deploy.sh v2 copies, switches, restarts, smoke-tests', () => o)
+  o = await out('ls -l /opt/myapp/current; ls /opt/myapp/releases/')
+  ok(/current -> \/opt\/myapp\/releases\/v2/.test(o) && /v1\s+v2/.test(o), 'lab 3.1: current -> v2 and both releases present', () => o)
+  o = await out('./deploy.sh v2')
+  ok(/DEPLOY OK: v2/.test(o) && !/^app\.jar$/m.test(o), 'lab 3.1: second run is idempotent (rsync sends nothing)', () => o)
+  o = await out('rsync -avn /tmp/upload/app.jar /opt/myapp/releases/v9/'); ok(/DRY RUN/.test(o) || /mkdir/.test(o), 'rsync -n does not copy', () => o)
+  o = await out('du -sh /opt/myapp/releases/*'); ok(/\d+M\s+\/opt\/myapp\/releases\/v1/.test(o) && /\d+M\s+\/opt\/myapp\/releases\/v2/.test(o), 'du -sh sizes the releases', () => o)
+
+  // Chaos 3.2: a demolished track
+  o = await out('rm -rf /opt/myapp/releases/v2; ls -l /opt/myapp/current; sudo systemctl restart springboot; systemctl status springboot --no-pager | head -12')
+  ok(/current -> \/opt\/myapp\/releases\/v2/.test(o) && /status=1\/FAILURE|exited|activating|failed/.test(o), 'chaos 3.2: dangling current, service fails to start', () => o)
+  o = await out('journalctl -u springboot -n 8 --no-pager'); ok(/Unable to access jarfile \/opt\/myapp\/current\/app\.jar/.test(o), 'chaos 3.2: journal says Unable to access jarfile', () => o)
+  o = await out('ln -sfn /opt/myapp/releases/v1 /opt/myapp/current && sudo systemctl restart springboot; sleep 8; curl -s http://localhost/api/health'); ok(/UP/.test(o), 'chaos 3.2: re-pointing current and restarting heals it', () => o)
+
+  // Chaos 3.1: disk full blocks the upload
+  s3.world.state.disks.rootUsedPct = 100
+  o = await out('rsync -av /tmp/upload/app.jar /opt/myapp/releases/v1/new.jar; echo "rc=$?"'); ok(/No space left on device/.test(o) && /rc=11/.test(o), 'chaos 3.1: rsync fails with No space left on device', () => o)
+  s3.world.state.disks.rootUsedPct = 18
+  // laptop -> server over ssh
+  const L = s3.addTab()!
+  const lout = async (line: string) => { await s3.run(L, line); const ls = s3.tab(L)!.lines; const i = [...ls].reverse().findIndex((l) => l.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((l) => l.s).join('\n')) }
+  o = await lout(`rsync -av -e "ssh -i ${PEM}" ${LOCAL_PROJECT}/target/${JAR_NAME} ubuntu@203.0.113.10:/tmp/upload/laptop.jar`)
+  ok(/sending incremental file list/.test(o) && new RegExp(JAR_NAME).test(o) && !!s3.world.fs.remote['/tmp/upload/laptop.jar'], 'rsync from the laptop to the server over ssh', () => o)
+  o = await lout(`rsync -av ${LOCAL_PROJECT}/target/${JAR_NAME} ubuntu@203.0.113.10:/tmp/upload/x.jar`)
+  ok(/Permission denied \(publickey\)/.test(o), 'rsync over ssh without the key: Permission denied (publickey)', () => o)
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

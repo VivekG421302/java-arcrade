@@ -1,7 +1,7 @@
 import { appendText, startApp, ORDERS_SEED_SQL } from './app'
 import { installNginx } from './nginx'
 import { flagsOf } from './corecmds'
-import { can, exists, mkdirp, writeFile } from './fs'
+import { can, exists, mkdirp, resolveLink, writeFile } from './fs'
 import { ANSI, sqlBridge, type CmdCtx, type CmdFn, type OutLine, type Shell } from './shellTypes'
 import { buildJarLocally, hhmm, installPostgres, JAR_NAME, killProc, LOCAL_PROJECT, pgAccepting, startPostgresProcs, tick, type World } from './world'
 
@@ -117,7 +117,7 @@ const javaCmd: CmdFn = (c) => {
   const j = a.indexOf('-jar')
   if (j < 0 || !a[j + 1]) { c.err('Usage: java [options] -jar <jarfile> [args...]'); return 1 }
   const jar = a[j + 1], jp = c.abs(jar)
-  if (!c.fs[jp] || c.fs[jp].type !== 'file') { c.err(`Error: Unable to access jarfile ${jar}`); c.tip('Java looks for the jar relative to the folder you are standing in. Check `pwd` and `ls`.'); return 1 }
+  if (resolveLink(c.fs, jp)?.type !== 'file') { c.err(`Error: Unable to access jarfile ${jar}`); c.tip('Java looks for the jar relative to the folder you are standing in. Check `pwd` and `ls`.'); return 1 }
   const dir = jp.slice(0, jp.lastIndexOf('/')) || '/'
   const cwdForCfg = c.cwd
   const r = startApp(c.w, { host: c.host, cwd: dir === cwdForCfg ? c.cwd : c.cwd, bound: c.sh.ssh?.id ?? null, immune: c.immune, user: c.user })
