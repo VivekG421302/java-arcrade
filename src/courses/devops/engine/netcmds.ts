@@ -240,6 +240,7 @@ const ss: CmdFn = (c) => {
   }
   const app = w.procs.find((p) => p.kind === 'app')
   if (app) c.out(pad('LISTEN', '0', '100', '*:8080', '*:*', proc('java', app.pid, 'ubuntu', 9)))
+  for (const ct of w.x.docker?.containers ?? []) if (ct.status === 'running') for (const p of ct.ports) c.out(pad('LISTEN', '0', '4096', `0.0.0.0:${p.host}`, '0.0.0.0:*', proc('docker-proxy', ct.proxyPid, 'root', 4)))
   c.out(pad('LISTEN', '0', '128', '[::]:22', '[::]:*', proc('sshd', w.sshdPid, 'root', 4)))
   if (pgAccepting(w) && pg) c.out(pad('LISTEN', '0', '244', '[::1]:5432', '[::]:*', proc('postgres', pg.pid, 'postgres', 4)))
   return 0

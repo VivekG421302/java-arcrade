@@ -2,6 +2,7 @@
 // Ground truth lives in `fs`, `procs` and `x`; `syncWorld` derives the spec's SimulatedServerState from it after every command,
 // which is what the topology badges read (spec 4.4.3). Everything here is plain JSON so it can be persisted in localStorage.
 import type { SimulatedServerState, VirtualFileSystemNode } from '../types'
+import type { DockerState } from './docker'
 import { buildFs, exists, mkdirp, writeFile, type Fs } from './fs'
 
 export const PUBLIC_IP = '203.0.113.10'
@@ -39,6 +40,8 @@ export interface Extras {
   pg: { installed: boolean; running: boolean; users: Record<string, string>; dbs: Record<string, string>; grants: Record<string, string[]>; tablesCreated: boolean; confListen: string; activeListen: string; /** Stage 3: other databases that hold the orders table (a restore creates it), and whether shopdb's was dropped. */ orderDbs?: string[]; ordersDropped?: boolean }
   /** Stage 3 (absent in earlier worlds): crontabs live as files; the scheduler remembers the last minute it looked at, and when each log was last rotated. */
   cron?: { lastMinute: number; rotated: Record<string, number> }
+  /** Stage 4: the Docker engine's images, containers, volumes and networks (see docker.ts). */
+  docker?: DockerState
   /** Stage 3: bytes on the disk that are not under /opt/myapp, /tmp or /var/log; when set, `df` is derived from file sizes. */
   diskBase?: number
   apt: { updated: boolean; pkgs: string[] }
@@ -166,7 +169,7 @@ const hash = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h
 const TRACKED: [keyof World['fs'], string][] = [['remote', `${APP_DIR}/app.jar`], ['remote', `${APP_DIR}/app.log`], ['remote', PG_CONF], ['local', PEM], ['local', `${LOCAL_PROJECT}/target/${JAR_NAME}`], ['remote', '/etc/springboot.env'], ['remote', '/etc/systemd/system/springboot.service'], ['remote', '/etc/nginx/sites-available/shop']]
 
 /** Stage 2 plugs its systemd scheduler in here (kept as a hook so world.ts does not import it back). */
-export const hooks: { advance: ((w: World) => void) | null; derive: ((w: World) => void) | null } = { advance: null, derive: null }
+export const hooks: { advance: ((w: World) => void) | null; derive: ((w: World) => void) | null; listeners: ((w: World) => void) | null; http: ((w: World, port: number, path: string) => { status: number; body: string } | null) | null } = { advance: null, derive: null, listeners: null, http: null }
 
 /** Recompute the spec's SimulatedServerState from ground truth. Call after every command. */
 export function syncWorld(w: World) {
@@ -187,6 +190,7 @@ export function syncWorld(w: World) {
   const ng = w.procs.find((p) => p.unit === 'nginx' && p.cmd.startsWith('nginx: master'))
   s.listeners['80'] = ng && w.x.nginx.loaded?.servers.some((v) => v.listen.includes(80)) ? ng.pid : null
   s.listeners['443'] = ng && w.x.nginx.loaded?.servers.some((v) => v.listen.includes(443)) ? ng.pid : null
+  hooks.listeners?.(w)
   const sb = w.x.sd.units.springboot
   s.systemd.springbootService = !sb ? 'disabled' : sb.active === 'active' && sb.enabled ? 'enabled-running' : sb.active === 'activating' ? 'restart-loop' : sb.active === 'failed' ? 'failed' : 'disabled'
   hooks.derive?.(w)

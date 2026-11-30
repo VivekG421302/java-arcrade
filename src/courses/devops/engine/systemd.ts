@@ -1,6 +1,7 @@
 // A small but causal systemd: unit files are parsed, EnvironmentFile is read, the app is started through the same startApp as Stage 1,
 // and Restart=on-failure really loops (one attempt per RestartSec of simulated time). Everything it does lands in the journal.
 import { startApp } from './app'
+import { settleDocker } from './docker'
 import { mkdirp, realpath, resolveLink, resolvePath, writeFile } from './fs'
 import { nginxStart } from './nginx'
 import { hooks, killProc, startPostgresProcs, tick, hhmm, pad, type UnitState, type World } from './world'
@@ -214,7 +215,7 @@ function derive(w: World) {
   if (w.x.cron) w.state.releases = { current: d.currentTarget || null, versions: rels.map((p) => p.split('/').pop()!).sort(), brokenSymlink: !!d.currentBroken }
 }
 
-hooks.advance = advance
+hooks.advance = (w) => { advance(w); settleDocker(w) }
 hooks.derive = derive
 
 export { hhmm, writeFile }

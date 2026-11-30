@@ -1,6 +1,6 @@
 // What happens when the shop app starts, and what it answers over HTTP. Failures are causal: they read the real simulated world
 // (is PostgreSQL accepting TCP? does the role/database exist? is port 8080 taken?) and print the real-world error.
-import { pgAccepting, spawnApp, appProc, isoMs, longDate, peekAppPid, serverDown, T0, ufwBlocks, type Proc, type World } from './world'
+import { hooks, pgAccepting, spawnApp, appProc, isoMs, longDate, peekAppPid, serverDown, T0, ufwBlocks, type Proc, type World } from './world'
 import { DOMAIN, listensOn, NGINX_VERSION, nginxRoute, type NginxReply } from './nginx'
 import { realpath, resolveLink, writeFile, type Fs } from './fs'
 
@@ -162,7 +162,7 @@ export type HttpResult =
 const SERVER_HOSTS = ['203.0.113.10', DOMAIN]
 /** What the Spring Boot app itself answers on :8080 (null when nothing listens there). */
 function appReply(w: World, path: string): NginxReply | null {
-  if (!appProc(w)) return null
+  if (!appProc(w)) { const d = hooks.http?.(w, 8080, path); return d ?? null }   // nothing of ours on :8080: maybe a container publishes it
   const dbUp = pgAccepting(w)
   const j = (status: number, body: unknown): NginxReply => ({ status, body: JSON.stringify(body) })
   if (path === '/') return j(200, { service: 'shop-app', version: '1.0.0' })
@@ -199,5 +199,7 @@ export function httpRequest(w: World, from: 'local' | 'remote', rawUrl: string):
     const hd = [`server: ${NGINX_VERSION}`, `date: ${longDate(w.clock)}`, `content-type: ${ct}`, `content-length: ${r.body.length}`, ...(r.location ? [`location: ${r.location}`] : [])]
     return { kind: 'ok', status: r.status, body: r.body, proto: h2 ? 'HTTP/2' : 'HTTP/1.1', location: r.location, headers: h2 ? hd : hd.map((l) => l.replace(/^([a-z-]+):/, (_, k: string) => k.split('-').map((x) => x[0].toUpperCase() + x.slice(1)).join('-') + ':')) }
   }
+  const dr = hooks.http?.(w, port, path)
+  if (dr) return { kind: 'ok', status: dr.status, body: dr.body, proto: 'HTTP/1.1', headers: ['Content-Type: application/json', `Content-Length: ${dr.body.length}`, date] }
   return refused()
 }

@@ -3,6 +3,7 @@
 import { PLAYGROUND_STAGE1, STAGE_1 } from '../data/stage1'
 import { PLAYGROUND_STAGE2, STAGE_2 } from '../data/stage2'
 import { PLAYGROUND_STAGE3, STAGE_3 } from '../data/stage3'
+import { emptyDocker } from './docker'
 import { enterStage3 } from './stage3world'
 import { JAR_NAME, LOCAL_PROJECT, PEM } from './world'
 import { enterStage2, ENV_FILE, SITE_FILE, UNIT_FILE } from './stage2world'
@@ -620,6 +621,93 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   ok(!tr3.submitQuiz([0, 0, 0, 0, 0]).passed, 'stage 3 wrong answers fail')
   ok(tr3.submitQuiz(STAGE_3.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 3 right answers pass')
   ok(tr3.isComplete() && tr3.p.stageComplete, 'stage 3 complete', () => JSON.stringify(tr3.gateItems().filter((i) => !i.done)))
+}
+
+// =====================================================================================================================
+// STAGE 4 ENGINE (Phase 4a): docker build / run / volumes / networks / exec, and the three chaos mechanics. No Stage 4 content yet.
+// =====================================================================================================================
+{
+  const DOCKERFILE = ['# ---- Stage 1: the build kitchen', 'FROM maven:3.9-eclipse-temurin-17 AS builder', 'WORKDIR /build', 'COPY pom.xml .', 'RUN mvn dependency:go-offline', 'COPY src ./src', 'RUN mvn clean package -DskipTests', '',
+    '# ---- Stage 2: the shipping container', 'FROM eclipse-temurin:17-jre-alpine', 'WORKDIR /app', 'RUN addgroup -S app && adduser -S app -G app', 'COPY --from=builder /build/target/*.jar app.jar', 'USER app', 'EXPOSE 8080',
+    'ENTRYPOINT ["java","-XX:+UseG1GC","-Xms256m","-Xmx768m","-jar","app.jar"]', ''].join('\n')
+  const s4 = new Simulator(PLAYGROUND_STAGE3, { stage: 3, key: 'devops:v1:sim:stage-4-engine', init: enterStage3 })
+  const w4 = s4.world
+  const LAPTOP4 = s4.current.shell.id
+  const put4 = (path: string, content: string) => { w4.fs.remote[path] = { type: 'file', mode: '644', owner: 'ubuntu', size: content.length, content, mtime: w4.clock } }
+  const dir4 = (path: string) => { w4.fs.remote[path] = { type: 'dir', mode: '755', owner: 'ubuntu', size: 4096, mtime: w4.clock } }
+  dir4('/home/ubuntu/shop-app'); dir4('/home/ubuntu/shop-app/src'); put4('/home/ubuntu/shop-app/pom.xml', '<project>shop</project>\n'); put4('/home/ubuntu/shop-app/src/App.java', 'class App {}\n')
+  put4('/home/ubuntu/shop-app/Dockerfile', DOCKERFILE); put4('/home/ubuntu/shop-app/.dockerignore', 'target/\n*.log\n.git/\n.idea/\n')
+  await stopUnitForTest(s4)
+  async function stopUnitForTest(s: Simulator) { const R0 = s.openRescue()!; await s.run(R0, 'sudo systemctl stop springboot'); await s.run(R0, 'sudo systemctl disable springboot') }
+  w4.x.docker = { ...emptyDocker(), installed: true }; w4.state.stage = 4
+  const R4 = s4.current.shell.id
+  const T4 = s4.openRescue()!
+  const o4 = async (line: string) => { await s4.run(T4, line); if (s4.tab(T4)!.hold) s4.interrupt(T4); const ls = s4.tab(T4)!.lines; const i = [...ls].reverse().findIndex((l) => l.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((l) => l.s).join('\n')) }
+  void R4
+
+  let o = ''
+  await s4.run(LAPTOP4, 'docker ps'); o = stripAnsi(s4.tab(LAPTOP4)!.lines.slice(-3).map((l) => l.s).join('\n')); ok(/Cannot connect to the Docker daemon/.test(o), 'docker on the laptop: no daemon', () => o)
+  o = await o4('cd /home/ubuntu/shop-app && docker build -t shop:1.0 .'); ok(/naming to docker\.io\/library\/shop:1\.0/.test(o) && /\[builder 3\/6\] COPY pom\.xml \./.test(o), 'build: multi-stage output names the image', () => o)
+  o = await o4('docker images'); ok(/shop\s+1\.0\s+\w{12}.*1\d\dMB/.test(o) && /maven\s+3\.9-eclipse-temurin-17.*69\dMB/.test(o), 'images: shop is small, the builder is big', () => o)
+  o = await o4('docker build -t shop:1.0 .'); ok(/CACHED \[builder 3\/6\] COPY pom\.xml/.test(o) && /CACHED \[builder 4\/6\] RUN mvn dependency:go-offline/.test(o), 'build: unchanged layers come from the cache', () => o)
+  put4('/home/ubuntu/shop-app/src/App.java', 'class App { int v = 2; }\n')
+  o = await o4('docker build -t shop:1.1 .'); ok(/CACHED \[builder 4\/6\]/.test(o) && !/CACHED \[builder 5\/6\]/.test(o) && !/CACHED \[builder 6\/6\]/.test(o), 'build: changing src reruns only the layers after COPY src', () => o)
+  o = await o4('docker history shop:1.0'); ok(/IMAGE\s+CREATED\s+CREATED BY/.test(o) && /ENTRYPOINT/.test(o), 'history lists the layers', () => o)
+  // broken Dockerfiles
+  put4('/home/ubuntu/shop-app/Dockerfile.bad', 'COPY pom.xml .\n'); o = await o4('docker build -t bad -f Dockerfile.bad .'); ok(/no build stage in current context/.test(o), 'build: a Dockerfile without FROM is refused', () => o)
+  put4('/home/ubuntu/shop-app/Dockerfile.bad2', 'FROM maven:3.9-eclipse-temurin-17\nCOPY nope.xml .\n'); o = await o4('docker build -t bad -f Dockerfile.bad2 .'); ok(/"\/nope\.xml": not found/.test(o), 'build: COPY of a missing file fails', () => o)
+  put4('/home/ubuntu/shop-app/Dockerfile.bad3', 'FROM not-a-real-image:9\n'); o = await o4('docker build -t bad -f Dockerfile.bad3 .'); ok(/not found/.test(o), 'build: unknown base image fails', () => o)
+
+  // Lab 4.2: network, db with a named volume, app by name
+  o = await o4('docker network create shopnet'); ok(/^[0-9a-f]{64}$/m.test(o), 'network create returns an id', () => o)
+  const DB = 'docker run -d --name db --network shopnet -v pgdata:/var/lib/postgresql/data -e POSTGRES_DB=shopdb -e POSTGRES_USER=shopuser -e POSTGRES_PASSWORD=ShopPass123! postgres:16-alpine'
+  o = await o4(DB); ok(/Unable to find image 'postgres:16-alpine' locally/.test(o) && /[0-9a-f]{64}/.test(o), 'run: the first run pulls the image and prints the container id', () => o)
+  o = await o4('docker logs db'); ok(/database system is ready to accept connections/.test(o), 'logs: db is ready', () => o)
+  const APP = 'docker run -d --name shop-app --network shopnet -p 8080:8080 -e DB_URL=jdbc:postgresql://db:5432/shopdb -e DB_USER=shopuser -e DB_PASSWORD=ShopPass123! shop:1.0'
+  o = await o4(APP); ok(/[0-9a-f]{64}/.test(o), 'run: the app container starts', () => o)
+  o = await o4('docker logs shop-app'); ok(/Tomcat started on port 8080/.test(o), 'logs: Tomcat started on port 8080', () => o)
+  o = await o4('curl localhost:8080/api/health'); ok(/"status":"UP"/.test(o), 'curl: the published port reaches the app', () => o)
+  o = await o4('docker ps'); ok(/0\.0\.0\.0:8080->8080\/tcp/.test(o) && /shop-app/.test(o) && /\bdb\b/.test(o) && /5432\/tcp/.test(o), 'ps: both containers with their ports', () => o)
+  o = await o4('sudo ss -tlnp | grep 8080'); ok(/docker-proxy/.test(o), 'ss shows docker-proxy on 8080', () => o)
+  o = await o4('docker exec shop-app java -version'); ok(/17\.0\.\d+/.test(o), 'exec: java -version inside the container', () => o)
+  o = await o4('docker exec db psql -U shopuser -d shopdb -c "CREATE TABLE probe(id int); INSERT INTO probe VALUES (1);"'); ok(/CREATE TABLE/.test(o) && /INSERT 0 1/.test(o), 'exec: psql inside the db container', () => o)
+  o = await o4('docker rm -f db'); ok(/^db$/m.test(o), 'rm -f removes the container')
+  o = await o4(DB.replace('docker run', 'docker run')); o = await o4('docker logs db'); ok(/Skipping initialization/.test(o), 'the volume keeps the database between containers', () => o)
+  o = await o4('docker exec db psql -U shopuser -d shopdb -c "SELECT * FROM probe;"'); ok(/\b1\b/.test(o) && /\(1 row\)/.test(o), 'persistence proof: the row survived docker rm', () => o)
+  o = await o4('docker volume ls'); ok(/local\s+pgdata/.test(o), 'volume ls shows pgdata', () => o)
+  o = await o4('docker run -d --name db2 -p 8080:8080 shop:1.0'); ok(/port is already allocated/.test(o), 'run: a taken host port is refused', () => o)
+  o = await o4('docker run -d --name db shop:1.0'); ok(/is already in use by container/.test(o), 'run: a taken name is refused', () => o)
+
+  // Chaos 4.1: OOMKilled
+  o = await o4('docker rm -f shop-app'); o = await o4('docker run -d --name shop-app --network shopnet -p 8080:8080 -m 512m -e DB_URL=jdbc:postgresql://db:5432/shopdb -e DB_USER=shopuser -e DB_PASSWORD=ShopPass123! shop:1.0')
+  o = await o4('docker stats --no-stream'); ok(/MiB \/ 512MiB/.test(o), 'stats: memory against the 512 MiB limit', () => o)
+  await o4('sleep 20'); o = await o4('docker ps -a'); ok(/Exited \(137\)/.test(o), 'chaos 4.1: the container is killed with exit 137', () => o)
+  o = await o4("docker inspect shop-app --format '{{.State.OOMKilled}}'"); ok(o.trim() === 'true', 'chaos 4.1: OOMKilled is true', () => o)
+  o = await o4("docker inspect shop-app --format '{{.HostConfig.Memory}}'"); ok(o.trim() === '536870912', 'chaos 4.1: the limit is 536870912', () => o)
+  o = await o4('docker rm shop-app && docker run -d --name shop-app --network shopnet -p 8080:8080 -m 1g -e DB_URL=jdbc:postgresql://db:5432/shopdb -e DB_USER=shopuser -e DB_PASSWORD=ShopPass123! shop:1.0'); await o4('sleep 30'); o = await o4('docker ps'); ok(/shop-app/.test(o) && /Up/.test(o), 'chaos 4.1: with 1g the container stays up', () => o)
+
+  // Chaos 4.2: no volume
+  await o4('docker rm -f db'); await o4('docker run -d --name db --network shopnet -e POSTGRES_DB=shopdb -e POSTGRES_USER=shopuser -e POSTGRES_PASSWORD=ShopPass123! postgres:16-alpine')
+  await o4('docker exec db psql -U shopuser -d shopdb -c "CREATE TABLE probe(id int); INSERT INTO probe VALUES (1);"')
+  o = await o4("docker inspect db --format '{{json .Mounts}}'"); ok(o.trim() === '[]', 'chaos 4.2: no mounts', () => o)
+  await o4('docker rm -f db'); await o4('docker run -d --name db --network shopnet -e POSTGRES_DB=shopdb -e POSTGRES_USER=shopuser -e POSTGRES_PASSWORD=ShopPass123! postgres:16-alpine')
+  o = await o4('docker exec db psql -U shopuser -d shopdb -c "SELECT * FROM probe;"'); ok(/relation "probe" does not exist/.test(o), 'chaos 4.2: the data is gone', () => o)
+  await o4('docker rm -f db'); await o4(DB.replace('--name db', '--name db')); o = await o4("docker inspect db --format '{{json .Mounts}}'"); ok(/pgdata/.test(o), 'chaos 4.2: the fixed container shows the volume', () => o)
+
+  // Chaos 4.3: the localhost trap, and the default bridge has no names
+  await o4('docker rm -f shop-app'); await o4('docker run -d --name shop-app --network shopnet -p 8080:8080 -e DB_URL=jdbc:postgresql://localhost:5432/shopdb -e DB_USER=shopuser -e DB_PASSWORD=ShopPass123! shop:1.0')
+  o = await o4('docker ps -a'); ok(/Exited \(1\)/.test(o) && /db/.test(o), 'chaos 4.3: the app exits 1 while the db is healthy', () => o)
+  o = await o4('docker logs shop-app'); ok(/Connection to localhost:5432 refused/.test(o), 'chaos 4.3: log says connection to localhost:5432 refused', () => o)
+  await o4('docker rm -f shop-app'); await o4('docker run -d --name shop-app --network shopnet -p 8080:8080 -e DB_URL=jdbc:postgresql://db:5432/shopdb -e DB_USER=shopuser -e DB_PASSWORD=ShopPass123! shop:1.0')
+  o = await o4('docker exec shop-app sh -c "nc -zv localhost 5432"'); ok(/Connection refused/.test(o), 'chaos 4.3: nc to localhost is refused', () => o)
+  o = await o4('docker exec shop-app sh -c "nc -zv db 5432"'); ok(/db \(172\.18\.0\.\d+:5432\) open/.test(o), 'chaos 4.3: nc to the container name works', () => o)
+  o = await o4("docker network inspect shopnet --format '{{json .Containers}}'"); ok(/shop-app/.test(o) && /"Name":"db"/.test(o), 'chaos 4.3: network inspect lists both members', () => o)
+  o = await o4('curl localhost:8080/api/health'); ok(/UP/.test(o), 'chaos 4.3: the fixed app answers', () => o)
+  // default bridge: no name resolution
+  await o4('docker rm -f shop-app'); await o4('docker run -d --name shop-app -p 8080:8080 -e DB_URL=jdbc:postgresql://db:5432/shopdb -e DB_USER=shopuser -e DB_PASSWORD=ShopPass123! shop:1.0')
+  o = await o4('docker logs shop-app'); ok(/UnknownHostException: db/.test(o), 'the default bridge does not resolve container names', () => o)
+  o = await o4('docker rmi shop:1.0'); ok(/conflict: unable to remove repository reference/.test(o), 'rmi: an image in use is refused', () => o)
+  o = await o4('docker network rm shopnet'); ok(/has active endpoints/.test(o), 'network rm: active endpoints are refused', () => o)
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

@@ -4,6 +4,8 @@ import { NET, sftpLine } from './netcmds'
 import { SVC, psqlLine, saveEdit } from './svccmds'
 import { STAGE2 } from './stage2cmds'
 import { STAGE3 } from './stage3cmds'
+import { DOCKER } from './dockercmds'
+import { dockerListeners, settleDocker } from './docker'
 import { runCron } from './cron'
 import './systemd'
 import { parse, type ListItem, type SimpleCmd } from './parse'
@@ -38,7 +40,7 @@ const exitCmd: CmdFn = (c) => {
   return 0
 }
 
-const COMMANDS: Record<string, CmdFn> = { ...CORE, ...NET, ...SVC, ...STAGE2, ...STAGE3, bash: bashCmd, sh: bashCmd, '[[': testCmd, '[': testCmd, test: testCmd, exit: exitCmd, logout: exitCmd }
+const COMMANDS: Record<string, CmdFn> = { ...CORE, ...NET, ...SVC, ...STAGE2, ...STAGE3, ...DOCKER, bash: bashCmd, sh: bashCmd, '[[': testCmd, '[': testCmd, test: testCmd, exit: exitCmd, logout: exitCmd }
 
 export const promptOf = (w: World, sh: Shell): string => {
   const r = sh.repl
@@ -256,6 +258,16 @@ export function interrupt(w: World, hold: Hold): OutLine[] {
 /** One heartbeat for `tail -f app.log`: a customer request, also written to the real log file so `cat` agrees. */
 export function followTick(w: World, hold: Hold): OutLine[] {
   const app = w.procs.find((p) => p.kind === 'app')
+  if (hold.kind === 'follow' && hold.path?.startsWith('docker:')) {
+    const ct = w.x.docker?.containers.find((x) => x.name === hold.path!.slice(7))
+    tick(w, 2)
+    syncWorld(w)
+    const seen = (hold as Hold & { seen?: number }).seen ?? ct?.logs.length ?? 0
+    const fresh: OutLine[] = (ct?.logs ?? []).slice(seen).map((s) => ({ t: 'out' as const, s }))
+    if (ct && ct.status === 'running' && !fresh.length) { const s = `${isoMs(w.clock, 233)}  INFO 1 --- [nio-8080-exec-${1 + (w.clock % 4)}] com.shop.web.OrderController            : GET ${['/api/orders', '/api/health'][w.clock % 2]} -> 200 (${9 + (w.clock % 13)} ms)`; ct.logs.push(s); fresh.push({ t: 'out', s }) }
+    ;(hold as Hold & { seen?: number }).seen = ct?.logs.length ?? 0
+    return fresh
+  }
   if (hold.kind === 'follow' && hold.path?.startsWith('journal:')) {
     const unit = hold.path.slice(8)
     tick(w, 2)
