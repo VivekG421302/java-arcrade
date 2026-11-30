@@ -285,10 +285,16 @@ export function startContainer(w: World, c: DContainer) {
     return
   }
   if (img.kind === 'app') {
-    const url = c.env.DB_URL ?? 'jdbc:postgresql://localhost:5432/shopdb'
+    const url = c.env.DB_URL ?? 'jdbc:postgresql://localhost:5432/shopdb'   // (unset is handled just below)
     const m = /^jdbc:postgresql:\/\/([^:/]+)(?::(\d+))?\/(\w+)/.exec(url)
     logApp(w, c, 'Starting ShopApplication v1.0.0 using Java 17.0.13 with PID 1 (/app/app.jar started by app in /app)')
     logApp(w, c, 'The following 1 profile is active: "prod"')
+    if (c.env.DB_URL === undefined) {   // no database configured: demo mode with the built-in in-memory database (Lab 4.1 runs the image on its own)
+      logApp(w, c, 'No DB_URL set: using the in-memory H2 database (demo mode)', 'main', 'com.shop.config.DataSourceConfig')
+      logApp(w, c, 'Tomcat started on port 8080 (http) with context path \'/\'', 'main', 'o.s.b.w.embedded.tomcat.TomcatWebServer')
+      logApp(w, c, 'Started ShopApplication in 3.104 seconds (process running for 3.512)')
+      return
+    }
     logApp(w, c, 'Tomcat initialized with port 8080 (http)', 'main', 'o.s.b.w.embedded.tomcat.TomcatWebServer')
     logApp(w, c, 'HikariPool-1 - Starting...', 'main', 'com.zaxxer.hikari.HikariDataSource')
     const host = m?.[1] ?? 'localhost', port = m?.[2] ?? '5432'

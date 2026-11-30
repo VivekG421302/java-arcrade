@@ -3,6 +3,7 @@
 import { PLAYGROUND_STAGE1, STAGE_1 } from '../data/stage1'
 import { PLAYGROUND_STAGE2, STAGE_2 } from '../data/stage2'
 import { PLAYGROUND_STAGE3, STAGE_3 } from '../data/stage3'
+import { PLAYGROUND_STAGE4, STAGE_4 } from '../data/stage4'
 import { emptyDocker } from './docker'
 import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
 import { enterStage3 } from './stage3world'
@@ -759,6 +760,58 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
     o = await run('docker rm -f shop-app && docker run -d --name shop-app --network shopnet -p 8080:8080 -e DB_URL=jdbc:postgresql://db:5432/shopdb -e DB_USER=shopuser -e DB_PASSWORD=ShopPass123! shop:1.0 && curl localhost:8080/api/health')
     ok(/UP/.test(o) && s.world.x.d.appDbHost === 'db', 'chaos 4.3: pointing DB_URL at the container name fixes it', () => o)
   }
+}
+
+// =====================================================================================================================
+// STAGE 4 WALKTHROUGH (Phase 4c): every lab and chaos step from data/stage4.ts, through the real Simulator and Tracker.
+// =====================================================================================================================
+{
+  const sim4 = new Simulator(PLAYGROUND_STAGE4, { stage: 4, key: 'devops:v1:sim:stage-4', init: enterStage4 })
+  const tr4 = new Tracker(STAGE_4, sim4)
+  const text4 = (id: number, n = 14) => stripAnsi(sim4.tab(id)!.lines.slice(-n).map((l) => (l.t === 'cmd' ? `${l.prompt}${l.s}` : l.s)).join('\n'))
+  const where4 = () => { const c = tr4.current(); return c ? `   at ${c.ref.id} step ${c.index + 1}/${c.total}: ${c.step.instruction}\n   last output:\n${text4(sim4.current.shell.id, 18)}` : '   (no active step)' }
+  ok(sim4.world.state.stage === 4 && !!sim4.world.x.docker?.installed, 'stage 4 world starts with docker installed')
+
+  async function play4(tab: number, st: { command?: string; snippet?: { text: string }; instruction: string }, label: string, at = -1) {
+    const before = tr4.current(); const idx = before?.index
+    const skipped = at >= 0 && !!before && before.index > at
+    if (st.snippet) {
+      await sim4.run(tab, st.command!)
+      ok(!!sim4.tab(tab)!.edit, `[s4] ${label}: ${st.command} opens the editor`, where4)
+      const r = sim4.saveEditor(tab, st.snippet.text); ok(r.ok, `[s4] ${label}: saving works`, () => r.msg); sim4.closeEditor(tab)
+    } else {
+      await sim4.run(tab, st.command!)
+      if (sim4.tab(tab)?.hold) sim4.interrupt(tab)
+    }
+    if (before && !skipped) { const after = tr4.current(); ok(!after || after.ref.id !== before.ref.id || after.index > idx!, `[s4] ${label}: "${st.command}" should complete the step`, where4) }
+  }
+
+  for (const lab of STAGE_4.labs) {
+    tr4.focus({ kind: 'lab', id: lab.id })
+    for (let i = 0; i < lab.steps.length; i++) await play4(sim4.current.shell.id, lab.steps[i], `${lab.id} step ${i + 1}`, i)
+    ok(tr4.labDone(lab.id), `${lab.id} done`, where4)
+  }
+  let bd = deriveBadges(sim4.world)
+  ok(bd.app === 'RUNNING' && bd.db === 'RUNNING' && bd.customer === 'RUNNING', 'all-green topology after the labs', () => JSON.stringify(bd))
+
+  for (const inc of STAGE_4.chaosLabs) {
+    tr4.inject(inc.id)
+    const tab = sim4.current.shell.id
+    if (!sim4.tab(tab)!.shell.ssh) await sim4.run(tab, 'ssh -i ~/.ssh/deploy.pem ubuntu@203.0.113.10')
+    bd = deriveBadges(sim4.world)
+    if (inc.id === 'chaos-4-1') ok(bd.app === 'CRASHED', 'chaos 4.1: the app badge is CRASHED', () => JSON.stringify(bd))
+    if (inc.id === 'chaos-4-3') ok(bd.app === 'DB_CONN_REFUSED' && bd.db === 'RUNNING', 'chaos 4.3: app DB_CONN_REFUSED while the db is RUNNING', () => JSON.stringify(bd))
+    const steps = [...inc.diagnosticTrail, ...inc.exactFix]
+    for (let i = 0; i < steps.length; i++) await play4(sim4.current.shell.id, steps[i], `${inc.id} step ${i + 1}`, i)
+    ok(tr4.chaosDone(inc.id), `${inc.id} done`, where4)
+  }
+  // gate checks (after the last incident the shop and the db run as containers again)
+  await sim4.run(sim4.current.shell.id, 'docker ps'); ok(tr4.p.gate['gate-containers'] === true, 'gate: both containers running', () => text4(sim4.current.shell.id, 5))
+  await sim4.run(sim4.current.shell.id, 'curl localhost:8080/api/health'); ok(tr4.p.gate['gate-health'] === true, 'gate: health UP', () => text4(sim4.current.shell.id, 4))
+  ok(!tr4.isComplete(), 'stage 4 incomplete before the quiz')
+  ok(!tr4.submitQuiz([0, 0, 0, 0, 0]).passed, 'stage 4 wrong answers fail')
+  ok(tr4.submitQuiz(STAGE_4.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 4 right answers pass')
+  ok(tr4.isComplete() && tr4.p.stageComplete, 'stage 4 complete', () => JSON.stringify(tr4.gateItems().filter((i) => !i.done)))
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

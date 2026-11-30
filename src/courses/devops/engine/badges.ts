@@ -17,7 +17,24 @@ export type Badges = Record<'customer' | 'laptop' | 'vps' | 'app' | 'db' | 'ngin
 /** nginx has at least one proxying server block whose upstream is not answering. */
 export const upstreamBroken = (w: World) => !!w.x.nginx.loaded?.servers.some((s) => s.proxy !== null && (s.proxy !== 8080 || !appProc(w)))
 
+/** From Stage 4 on the app and the database are containers, so their badges come from the container states. */
+function dockerBadges(w: World): Badges {
+  const cs = w.x.docker?.containers ?? []
+  const appC = cs.find((c) => c.name === 'shop-app'), dbC = cs.find((c) => c.name === 'db')
+  const badge = (c: typeof appC): HealthBadge => {
+    if (!c) return 'PENDING'
+    if (c.status === 'running') return 'RUNNING'
+    if (c.status === 'restarting') return 'CrashLoopBackOff'
+    if (c.exitCode === 1 && c.logs.some((l) => /refused|UnknownHost/.test(l))) return 'DB_CONN_REFUSED'
+    return 'CRASHED'
+  }
+  const app = badge(appC)
+  const published = !!appC && appC.status === 'running' && appC.ports.length > 0
+  return { customer: published ? 'RUNNING' : 'PENDING', laptop: 'RUNNING', vps: 'RUNNING', app, db: badge(dbC), nginx: 'PENDING', systemd: 'PENDING' }
+}
+
 export function deriveBadges(w: World): Badges {
+  if (w.state.stage >= 4 && w.x.docker) return dockerBadges(w)
   const s = w.state
   const appUp = !!appProc(w)
   const unit = w.x.sd.units.springboot
