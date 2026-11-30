@@ -4,6 +4,7 @@ import { PLAYGROUND_STAGE1, STAGE_1 } from '../data/stage1'
 import { PLAYGROUND_STAGE2, STAGE_2 } from '../data/stage2'
 import { PLAYGROUND_STAGE3, STAGE_3 } from '../data/stage3'
 import { emptyDocker } from './docker'
+import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
 import { enterStage3 } from './stage3world'
 import { JAR_NAME, LOCAL_PROJECT, PEM } from './world'
 import { enterStage2, ENV_FILE, SITE_FILE, UNIT_FILE } from './stage2world'
@@ -708,6 +709,56 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   o = await o4('docker logs shop-app'); ok(/UnknownHostException: db/.test(o), 'the default bridge does not resolve container names', () => o)
   o = await o4('docker rmi shop:1.0'); ok(/conflict: unable to remove repository reference/.test(o), 'rmi: an image in use is refused', () => o)
   o = await o4('docker network rm shopnet'); ok(/has active endpoints/.test(o), 'network rm: active endpoints are refused', () => o)
+}
+
+// =====================================================================================================================
+// STAGE 4 WORLD (Phase 4b): the starting shop, derived facts, and the three Docker incidents with their fixes. No Stage 4 content yet.
+// =====================================================================================================================
+{
+  const mk = (key: string, inject?: string) => { const s = new Simulator(PLAYGROUND_STAGE3, { stage: 4, key: `devops:v1:sim:stage-4w-${key}`, init: enterStage4 }); if (inject) s.inject(inject); const T = s.openRescue()!; const run = async (l: string) => { await s.run(T, l); if (s.tab(T)!.hold) s.interrupt(T); const ls = s.tab(T)!.lines; const i = [...ls].reverse().findIndex((q) => q.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((q) => q.s).join('\n')) }; return { s, run } }
+  const NET = 'docker run -d --name'
+  {
+    const { s, run } = mk('start')
+    let o = await run('ls /home/ubuntu/shop-app; systemctl is-active springboot; docker ps; docker images')
+    ok(/pom\.xml/.test(o) && /src/.test(o) && /inactive/.test(o) && /CONTAINER ID/.test(o), 'stage 4 start: project present, service stopped, no containers', () => o)
+    o = await run('curl -s localhost:8080/api/health; echo "rc=$?"'); ok(!/UP/.test(o), 'stage 4 start: port 8080 is free', () => o)
+    let d = s.world.state as unknown as { stage: number }; ok(d.stage === 4, 'stage 4 start: world stage is 4')
+    const x = s.world.x.d
+    ok(x.dockerfile === 'missing' && x.imageShop === false && x.appContainer === 'missing', 'derived facts at the start', () => JSON.stringify({ a: x.dockerfile, b: x.imageShop, c: x.appContainer }))
+    s.world.fs.remote['/home/ubuntu/shop-app/Dockerfile'] = { type: 'file', mode: '644', owner: 'ubuntu', size: DOCKERFILE_SHOP.length, content: DOCKERFILE_SHOP, mtime: s.world.clock }
+    s.world.fs.remote['/home/ubuntu/shop-app/.dockerignore'] = { type: 'file', mode: '644', owner: 'ubuntu', size: 10, content: DOCKERIGNORE, mtime: s.world.clock }
+    await run('cd /home/ubuntu/shop-app && docker build -t shop:1.0 .')
+    const y = s.world.x.d
+    ok(y.dockerfile === 'ok' && y.dockerignore === 'ok' && y.imageShop === true && y.imageSmall === true, 'derived facts after Lab 4.1', () => JSON.stringify({ a: y.dockerfile, b: y.dockerignore, c: y.imageShop, d: y.imageSmall }))
+  }
+  {
+    const { s, run } = mk('oom', 'oomKilled()')
+    let o = await run('docker ps -a'); ok(/Exited \(137\)/.test(o) && /shop-app/.test(o), 'chaos 4.1: starts with the app already killed (137)', () => o)
+    ok(s.world.x.d.appOom === true && s.world.x.d.appMemLimit === 536870912, 'chaos 4.1: derived facts oom + limit')
+    o = await run("docker inspect shop-app --format '{{.State.OOMKilled}}'"); ok(o.trim() === 'true', 'chaos 4.1: OOMKilled true', () => o)
+    o = await run('docker rm shop-app && docker run -d --name shop-app --network shopnet -p 8080:8080 -m 1g -e DB_URL=jdbc:postgresql://db:5432/shopdb -e DB_USER=shopuser -e DB_PASSWORD=ShopPass123! shop:1.0 && sleep 30; docker ps')
+    ok(/Up/.test(o) && /shop-app/.test(o), 'chaos 4.1: the fix keeps it up', () => o)
+    o = await run('curl localhost:8080/api/health'); ok(/UP/.test(o), 'chaos 4.1: and it answers', () => o)
+  }
+  {
+    const { s, run } = mk('lost', 'lostCrates()')
+    let o = await run('docker exec db psql -U shopuser -d shopdb -c "SELECT * FROM probe;"'); ok(/relation "probe" does not exist/.test(o), 'chaos 4.2: the table is gone', () => o)
+    o = await run("docker inspect db --format '{{json .Mounts}}'"); ok(o.trim() === '[]', 'chaos 4.2: no mounts', () => o)
+    ok(s.world.x.d.dbHasVolume === false, 'chaos 4.2: derived dbHasVolume false')
+    o = await run(`docker rm -f db && ${NET} db --network shopnet -v pgdata:/var/lib/postgresql/data -e POSTGRES_DB=shopdb -e POSTGRES_USER=shopuser -e POSTGRES_PASSWORD=ShopPass123! postgres:16-alpine`)
+    await run('docker exec db psql -U shopuser -d shopdb -c "CREATE TABLE probe(id int); INSERT INTO probe VALUES (1);"')
+    o = await run(`docker rm -f db && ${NET} db --network shopnet -v pgdata:/var/lib/postgresql/data -e POSTGRES_DB=shopdb -e POSTGRES_USER=shopuser -e POSTGRES_PASSWORD=ShopPass123! postgres:16-alpine && docker exec db psql -U shopuser -d shopdb -c "SELECT * FROM probe;"`)
+    ok(/\(1 row\)/.test(o), 'chaos 4.2: with the volume the data survives a recreate', () => o)
+    ok(s.world.x.d.dbHasVolume === true, 'chaos 4.2: derived dbHasVolume true')
+  }
+  {
+    const { s, run } = mk('trap', 'localhostTrap()')
+    let o = await run('docker ps -a'); ok(/Exited \(1\)/.test(o) && /\bdb\b/.test(o) && /Up/.test(o), 'chaos 4.3: app exited 1, db up', () => o)
+    ok(s.world.x.d.appDbHost === 'localhost' && s.world.x.d.appContainer === 'exited', 'chaos 4.3: derived app db host is localhost')
+    o = await run('docker logs shop-app'); ok(/Connection to localhost:5432 refused/.test(o), 'chaos 4.3: the log names localhost', () => o)
+    o = await run('docker rm -f shop-app && docker run -d --name shop-app --network shopnet -p 8080:8080 -e DB_URL=jdbc:postgresql://db:5432/shopdb -e DB_USER=shopuser -e DB_PASSWORD=ShopPass123! shop:1.0 && curl localhost:8080/api/health')
+    ok(/UP/.test(o) && s.world.x.d.appDbHost === 'db', 'chaos 4.3: pointing DB_URL at the container name fixes it', () => o)
+  }
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

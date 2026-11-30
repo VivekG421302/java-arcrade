@@ -406,5 +406,26 @@ export function dockerSql(w: World, c: DContainer, sql: string, user: string, db
   return { out, err }
 }
 
+/** Create and start a container the way `docker run -d` does (used by the incident builders, not by the CLI). */
+export function runContainer(w: World, o: { name: string; image: string; env?: Record<string, string>; net?: string; ports?: { host: number; ctr: number }[]; volume?: string; mem?: number }): DContainer {
+  const d = dk(w)
+  const img = findImage(w, o.image) ?? pullImage(w, o.image)
+  if (!img) throw new Error(`no image ${o.image}`)
+  const mounts: DMount[] = []
+  if (o.volume) { if (!d.volumes.some((v) => v.name === o.volume)) d.volumes.push({ name: o.volume, created: w.clock, initialized: false, tables: {} }); mounts.push({ type: 'volume', name: o.volume, src: '', dest: '/var/lib/postgresql/data' }) }
+  const ct: DContainer = {
+    id: nextId(w), name: o.name, image: `${img.repo}:${img.tag}`, status: 'running', exitCode: 0, oom: false, created: w.clock, startedAt: w.clock, finishedAt: 0,
+    ports: o.ports ?? [], env: o.env ?? {}, nets: [o.net ?? 'bridge'], mounts, memBytes: o.mem ?? 0, restart: 'no', restartCount: 0, logs: [], tmp: {}, cmd: '', proxyPid: 3100 + d.containers.length,
+  }
+  d.containers.push(ct)
+  startContainer(w, ct)
+  return ct
+}
+
+export function addNetwork(w: World, name: string) {
+  const d = dk(w)
+  if (!d.networks.some((n) => n.name === name)) d.networks.push({ name, id: nextId(w), created: w.clock, driver: 'bridge' })
+}
+
 hooks.listeners = dockerListeners
 hooks.http = dockerHttp

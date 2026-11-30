@@ -6,6 +6,7 @@ import { closeShell } from './shell'
 import type { OutLine, Shell } from './shellTypes'
 import { fullyHardened } from './stage2world'
 import { chaos31, chaos32, chaos33 } from './stage3world'
+import { chaos41, chaos42, chaos43 } from './stage4world'
 import { nginxReload } from './nginx'
 import { startUnit, stopUnit } from './systemd'
 import { tick, APP_DIR, fastForward, killProc, openSsh, PEM, PG_CONF, pgConfListen, spawnApp, startPostgresProcs, syncWorld, type World } from './world'
@@ -98,6 +99,21 @@ const INJECTIONS: Record<string, Injection> = {
   droppedOrders(w) {
     chaos33(w)
     return '💥 A trainee ran DROP TABLE orders on the production database. Last night\'s backup is in the backups folder.'
+  },
+  /** Chaos 4.1: the JVM may use more memory than its container; the kernel's OOM killer ends it. */
+  oomKilled(w) {
+    chaos41(w)
+    return '💥 The shop container keeps dying. Orders pages work for a moment, then everything goes quiet.'
+  },
+  /** Chaos 4.2: the db container was recreated without a volume. */
+  lostCrates(w) {
+    chaos42(w)
+    return '💥 Someone recreated the database container. The shop is up, but the tables are gone.'
+  },
+  /** Chaos 4.3: the app's DB_URL says localhost. */
+  localhostTrap(w) {
+    chaos43(w)
+    return '💥 The shop container exits seconds after it starts, while the database container looks perfectly healthy.'
   },
   /** Chaos 1.4: the key file is world-readable. */
   loosenKeyPermissions(w) {

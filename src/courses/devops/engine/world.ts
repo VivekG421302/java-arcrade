@@ -58,6 +58,8 @@ export interface Extras {
     /** Stage 3 facts (files under /opt/myapp, the crontab, logrotate): see `derive` in systemd.ts. */
     deployScript?: 'missing' | 'ok' | 'invalid'; deployExec?: boolean; rollbackScript?: 'missing' | 'ok' | 'invalid'; rollbackExec?: boolean
     logrotateConf?: 'missing' | 'ok' | 'invalid'; logrotateHardened?: boolean; backupScript?: 'missing' | 'ok' | 'invalid'; backupExec?: boolean
+    dockerfile?: 'missing' | 'ok' | 'invalid'; dockerignore?: 'missing' | 'ok' | 'invalid'; imageShop?: boolean; imageSmall?: boolean
+    appContainer?: string; dbContainer?: string; dbHasVolume?: boolean; appMemLimit?: number; appOom?: boolean; appHealthy?: boolean; appDbHost?: string; appOnShopnet?: boolean
     cronInstalled?: boolean; diskUnder70?: boolean; backupCount?: number; currentTarget?: string; currentBroken?: boolean; oldReleases?: number }
 }
 

@@ -47,6 +47,7 @@ engine/             Framework-free simulator (no React)
   stage3cmds.ts     rsync, du, gzip, pg_dump, crontab, logrotate (Stage 3)
   docker.ts         Docker model: images, build, containers, volumes, networks (Stage 4)
   dockercmds.ts     the docker command
+  stage4world.ts    enterStage4 and the Docker incident builders
   cron.ts           crontab parser and scheduler
   pgdump.ts         pg_dump text, restore, orders table presence
   stage3world.ts    enterStage3: releases layout world
@@ -113,4 +114,5 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 3c (done, engine/world only):** `cron.ts` (crontab parser + minute-by-minute scheduler, runs after each typed line and inside `sleep`), `crontab -e/-l/-r`, `logrotate`, `gzip/gunzip/zcat`, `pg_dump`, `pgdump.ts` (dump text, restore, orders table per database), `psql` reads pipes/`-f`/`~/.pgpass`, `date +FMT`, `find -mtime -delete`, `ls -t -S -r`; `df` derived from file sizes in Stage 3 worlds (`w.x.diskBase`); chaos injections `diskFull`, `demolishedTrack`, `droppedOrders`. Decision: the spec's 38 GB app.log does not fit the 19 GB disk, so Chaos 3.1 uses 15.9 GB.
 - **Phase 3d (done, Stage 3 is live):** `data/stage3.ts` (labs 3.1 to 3.4, chaos 3.1 to 3.3, quiz, gate), registered in `runtime.ts` and `catalog.ts`; derived rule facts `x.d.deployScript`, `rollbackScript`, `logrotateConf`, `logrotateHardened`, `backupScript`, `cronInstalled`, `backupCount`, `currentTarget`, `currentBroken`, `diskUnder70`, plus `state.releases`; incidents reset the shop first (`freshStage3`). No UI code changed. Verifier: 355 checks incl. a Stage 3 `Tracker` walkthrough.
 - **Phase 4a (done, engine only):** `docker.ts` (image/container/volume/network model, Dockerfile build with layer cache, OOM exit 137, localhost trap, named volumes), `dockercmds.ts` (`docker` CLI), hooks `listeners`/`http` in `world.ts`; no content or UI yet. Verifier: 397 checks.
-- **Next:** Phase 4b (Stage 4 world `enterStage4` + incidents), then 4c (content `data/stage4.ts`, playground, going live). See HANDOFF section 4. Known script-runner gaps: no here-doc, `printf`, `while`, `case`, `trap`, `read`.
+- **Phase 4b (done):** `stage4world.ts` (`enterStage4`, incident builders `oomKilled()`, `lostCrates()`, `localhostTrap()`), Stage 4 derived facts (`x.d.dockerfile`, `imageShop`, `appContainer`, `dbHasVolume`, `appOom`, `appDbHost`, ...). Verifier: 416 checks.
+- **Next:** Phase 4c (content `data/stage4.ts`, playground, catalog `live: true`, Tracker walkthrough). See HANDOFF section 4. Known script-runner gaps: no here-doc, `printf`, `while`, `case`, `trap`, `read`.

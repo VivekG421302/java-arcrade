@@ -212,6 +212,23 @@ function derive(w: World) {
   d.diskUnder70 = w.state.disks.rootUsedPct < 70
   const rels = Object.keys(r).filter((p) => /^\/opt\/myapp\/releases\/[^/]+$/.test(p) && r[p].type === 'dir')
   d.oldReleases = rels.filter((p) => p !== curTarget).length
+  // ---- Stage 4 facts (Docker)
+  const dfText = text('/home/ubuntu/shop-app/Dockerfile')
+  d.dockerfile = !sh('/home/ubuntu/shop-app/Dockerfile') ? 'missing' : (dfText.match(/^FROM\s/gim)?.length ?? 0) >= 2 && /^FROM\s+\S+\s+AS\s+\w+/im.test(dfText) && /COPY\s+--from=/i.test(dfText) && /^ENTRYPOINT/im.test(dfText) && /^EXPOSE\s+8080/im.test(dfText) ? 'ok' : 'invalid'
+  d.dockerignore = has('/home/ubuntu/shop-app/.dockerignore', /target\//, /\.git\//)
+  const dkr = w.x.docker
+  const shopImg = dkr?.images.find((i) => i.repo === 'shop' && i.tag === '1.0')
+  d.imageShop = !!shopImg
+  d.imageSmall = !!shopImg && shopImg.sizeMB < 300
+  const appC = dkr?.containers.find((c) => c.name === 'shop-app'), dbC = dkr?.containers.find((c) => c.name === 'db')
+  d.appContainer = appC?.status ?? 'missing'
+  d.dbContainer = dbC?.status ?? 'missing'
+  d.dbHasVolume = !!dbC?.mounts.some((m) => m.type === 'volume' && m.dest === '/var/lib/postgresql/data')
+  d.appMemLimit = appC?.memBytes ?? 0
+  d.appOom = !!appC?.oom
+  d.appHealthy = !!dkr && !!appC && appC.status === 'running'
+  d.appDbHost = /^jdbc:postgresql:\/\/([^:/]+)/.exec(appC?.env.DB_URL ?? '')?.[1] ?? ''
+  d.appOnShopnet = !!appC?.nets.includes('shopnet')
   if (w.x.cron) w.state.releases = { current: d.currentTarget || null, versions: rels.map((p) => p.split('/').pop()!).sort(), brokenSymlink: !!d.currentBroken }
 }
 
