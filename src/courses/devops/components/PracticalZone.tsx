@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Eye, FolderSync, Lightbulb, LifeBuoy, Plus, RotateCcw, SquareTerminal, X, type LucideIcon } from 'lucide-react'
 import { usePersisted } from '../../../hooks/usePersisted'
 import { useSim, useStageDef, useTracker } from '../runtime'
@@ -9,6 +9,19 @@ import TerminalPane from './TerminalPane'
 import TopologyMap from './TopologyMap'
 
 export type ZoneTab = 'ftp' | 'term'
+
+/** Width of an element, kept live. Layout choices below follow the width of the pane itself, not the screen, because the panes can be dragged. */
+function useWidth(ref: RefObject<HTMLElement>) {
+  const [w, setW] = useState(1000)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return undefined
+    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+  return w
+}
 
 const pill = (on: boolean) => `relative inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-medium ring-1 ${on ? 'bg-sky-600 text-white ring-sky-600' : 'text-slate-700 ring-slate-300 hover:bg-slate-200/70 dark:text-slate-300 dark:ring-white/15 dark:hover:bg-white/10'}`
 const iconTab = (on: boolean) => `relative grid h-11 w-11 shrink-0 place-items-center rounded-lg ring-1 ${on ? 'bg-sky-600 text-white ring-sky-600' : 'text-slate-700 ring-slate-300 hover:bg-slate-200/70 dark:text-slate-300 dark:ring-white/15 dark:hover:bg-white/10'}`
@@ -37,6 +50,9 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
   const [termW, setTermW] = usePersisted('ui:devops:termW', 0)
   const termRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLElement>(null)
+  const compact = useWidth(rootRef) < 480      // header: inactive tabs show only their icon
+  const stacked = useWidth(termRef) < 520      // terminal list: a strip above the terminal instead of a column beside it
   const showTerm = grid || tab === 'term'
   const showFtp = grid || tab === 'ftp'
   const hintVisible = stripOpen && showTerm && stripTab === 'hint'
@@ -66,7 +82,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
 
   const tabBtn = (id: ZoneTab, Icon: LucideIcon, text: string, tip: string) => (
     <button key={id} role="tab" type="button" id={`zone-tab-${id}`} aria-selected={tab === id} aria-controls={`zone-panel-${id}`} aria-label={text} data-tip={tip} onClick={() => setTab(id)} className={pill(tab === id)}>
-      <Icon size={16} aria-hidden /><span className={tab === id ? '' : 'hidden sm:inline'}>{text}</span>
+      <Icon size={16} aria-hidden /><span className={tab === id || !compact ? '' : 'hidden'}>{text}</span>
     </button>
   )
   const toggleBtn = (which: 'view' | 'hint', Icon: LucideIcon, text: string, tip: string, on: boolean, dot = false) => (
@@ -93,7 +109,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
   const zoneCls = (shown: boolean) => grid ? `flex min-h-0 min-w-0 flex-col ${card}` : shown ? 'flex min-h-0 flex-1 flex-col' : 'hidden'
 
   return (
-    <section id="playground" aria-label="Practice server" className="flex h-full min-h-0 min-w-0 flex-col px-2 pb-2">
+    <section ref={rootRef} id="playground" aria-label="Practice server" className="flex h-full min-h-0 min-w-0 flex-col px-2 pb-2">
       <header className="flex h-14 shrink-0 items-center gap-2">
         {lead}
         {grid
@@ -121,7 +137,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
       <div ref={gridRef} style={grid ? { gridTemplateColumns: `${termW ? `${termW}px` : 'minmax(0,1.15fr)'} 8px minmax(0,1fr)` } : undefined} className={grid ? 'grid min-h-0 flex-1' : `flex min-h-0 flex-1 flex-col ${card}`}>
         {/* Terminal zone: View + Hint share a collapsible strip on top, the terminal sits below */}
         <div key="term" ref={termRef} id="zone-panel-term" role={grid ? undefined : 'tabpanel'} aria-labelledby={grid ? undefined : 'zone-tab-term'} className={zoneCls(showTerm)}>
-          <div key="strip" style={{ height: stripH }} className={`${stripOpen ? 'flex' : 'hidden'} max-h-[55vh] min-h-[96px] shrink-0 flex-col`}>
+          <div key="strip" style={{ height: stripH }} className={`${stripOpen ? 'flex' : 'hidden'} max-h-[55dvh] min-h-[96px] [@media(max-height:520px)]:max-h-[38dvh] shrink-0 flex-col`}>
             <div role="tablist" aria-label="View and hint" className="flex h-10 shrink-0 items-center gap-1 bg-slate-200/60 px-2 dark:bg-white/5">
               {stripTabBtn('view', Eye, 'View')}
               {stripTabBtn('hint', Lightbulb, 'Hint', hintDot)}
@@ -137,18 +153,18 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
             </div>
           </div>
           {stripOpen && <Splitter key="strip-split" label="Resize view and hint" getValue={() => stripH} onChange={setStripH} onReset={() => setStripH(300)} min={96} max={() => Math.round(window.innerHeight * 0.55)} />}
-          <div key="terms" className="flex min-h-0 flex-1 flex-col md:flex-row">
+          <div key="terms" className={`flex min-h-0 flex-1 ${stacked ? 'flex-col' : 'flex-row'}`}>
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
               {sim.tabs.map((t, i) => <TerminalPane key={t.shell.id} tabId={t.shell.id} visible={termVisible && sim.active === i} />)}
             </div>
             {/* VS Code style list of terminals: a strip above the terminal on small screens, a column on the right otherwise */}
-            <aside aria-label="Terminals" className="order-first flex shrink-0 items-stretch gap-1 overflow-x-auto border-b border-white/10 bg-[#12151b] p-1 text-slate-300 no-scrollbar md:order-last md:w-44 md:flex-col md:overflow-y-auto md:overflow-x-hidden md:border-b-0 md:border-l">
-              <div className="flex gap-1 md:flex-col" role="list">
+            <aside aria-label="Terminals" className={`flex shrink-0 items-stretch gap-1 border-white/10 bg-[#12151b] p-1 text-slate-300 no-scrollbar ${stacked ? 'order-first overflow-x-auto border-b' : 'order-last w-44 flex-col overflow-y-auto overflow-x-hidden border-l'}`}>
+              <div className={`flex gap-1 ${stacked ? '' : 'flex-col'}`} role="list">
                 {sim.tabs.map((t, i) => {
                   const on = sim.active === i
                   return (
-                    <div key={t.shell.id} role="listitem" className={`flex shrink-0 items-center rounded-md border-l-2 md:shrink ${on ? 'border-sky-400 bg-white/10 text-white' : 'border-transparent hover:bg-white/5'}`}>
-                      <button type="button" aria-current={on ? 'true' : undefined} onClick={() => sim.selectTab(i)} className="flex min-h-[40px] min-w-0 flex-1 items-center gap-1.5 whitespace-nowrap px-2 text-left text-sm md:whitespace-normal">
+                    <div key={t.shell.id} role="listitem" className={`flex items-center rounded-md border-l-2 ${stacked ? 'shrink-0' : ''} ${on ? 'border-sky-400 bg-white/10 text-white' : 'border-transparent hover:bg-white/5'}`}>
+                      <button type="button" aria-current={on ? 'true' : undefined} onClick={() => sim.selectTab(i)} className={`flex min-h-[40px] min-w-0 flex-1 items-center gap-1.5 px-2 text-left text-sm ${stacked ? 'whitespace-nowrap' : ''}`}>
                         <SquareTerminal size={14} aria-hidden className="shrink-0" /><span className="min-w-0 truncate">{label(i)}</span>
                       </button>
                       <button type="button" aria-label={`Close ${label(i)}`} data-tip={t.shell.ssh ? 'Closing a PuTTY window hangs up its session' : 'Close terminal'} data-tip-end="" onClick={() => sim.closeTab(t.shell.id)} className="grid h-10 w-9 shrink-0 place-items-center rounded hover:bg-white/10"><X size={14} aria-hidden /></button>
@@ -156,7 +172,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
                   )
                 })}
               </div>
-              <button type="button" onClick={() => { sim.addTab(); setTab('term') }} disabled={sim.tabs.length >= 4} aria-label="New laptop terminal" data-tip="New laptop terminal" className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm hover:bg-white/10 disabled:opacity-40"><Plus size={15} aria-hidden /><span className="hidden md:inline">New terminal</span></button>
+              <button type="button" onClick={() => { sim.addTab(); setTab('term') }} disabled={sim.tabs.length >= 4} aria-label="New laptop terminal" data-tip="New laptop terminal" className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm hover:bg-white/10 disabled:opacity-40"><Plus size={15} aria-hidden />{!stacked && <span>New terminal</span>}</button>
               {def.spec.rescueConsole && <button type="button" onClick={() => { sim.openRescue(); setTab('term') }} disabled={sim.tabs.length >= 4} data-tip="Hosting company's out-of-band console: works even when the firewall blocks SSH" data-tip-end="" className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm hover:bg-white/10 disabled:opacity-40"><LifeBuoy size={15} aria-hidden />Rescue console</button>}
             </aside>
           </div>

@@ -45,8 +45,8 @@ export default function Splitter({ vertical, getValue, onChange, onReset, min, m
     <div role="separator" aria-orientation={vertical ? 'vertical' : 'horizontal'} aria-label={label} tabIndex={0}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} onDoubleClick={onReset}
       title={`${label} (drag, or arrow keys; double-click to reset)`}
-      className={`group relative z-10 shrink-0 touch-none select-none ${vertical ? 'w-2 cursor-col-resize' : 'h-2 cursor-row-resize'} ${className}`}>
-      <span aria-hidden className={`absolute rounded-full bg-slate-300/60 transition-colors dark:bg-white/10 group-hover:bg-sky-500/60 group-focus-visible:bg-sky-500/60 group-active:bg-sky-500 ${vertical ? 'inset-y-0 left-[3px] w-[2px]' : 'inset-x-0 top-[3px] h-[2px]'}`} />
+      className={`group relative z-10 shrink-0 touch-none select-none ${vertical ? 'w-2 cursor-col-resize [@media(pointer:coarse)]:w-4' : 'h-2 cursor-row-resize [@media(pointer:coarse)]:h-4'} ${className}`}>
+      <span aria-hidden className={`absolute rounded-full bg-slate-300/60 transition-colors dark:bg-white/10 group-hover:bg-sky-500/60 group-focus-visible:bg-sky-500/60 group-active:bg-sky-500 ${vertical ? 'inset-y-0 left-1/2 w-[2px] -translate-x-1/2' : 'inset-x-0 top-1/2 h-[2px] -translate-y-1/2'}`} />
     </div>
   )
 }
