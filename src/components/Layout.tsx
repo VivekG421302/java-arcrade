@@ -1,4 +1,4 @@
-import { Bell, BellOff, Printer, CheckCircle2, ChevronDown, ChevronRight, Coffee, Flame, ListTree, Lock, LogIn, LogOut, Menu, MoreHorizontal, RefreshCw, RotateCcw, SquareTerminal, X } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, Coffee, Flame, ListTree, Lock, LogIn, LogOut, Menu, RefreshCw, SlidersHorizontal, SquareTerminal, X } from 'lucide-react'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom'
@@ -8,9 +8,9 @@ import CourseSwitcher from './CourseSwitcher'
 import { useAuth } from '../hooks/useAuth'
 import { useProgress } from '../hooks/useProgress'
 import { useIde } from '../hooks/useIde'
-import { resetPreferences, usePersisted } from '../hooks/usePersisted'
+import { usePersisted } from '../hooks/usePersisted'
 import { NARROW, useMedia } from '../hooks/useMedia'
-import { ThemeToggle } from './ui'
+import SettingsDialog, { SwitchRow } from './SettingsDialog'
 import { tip, matches } from '../lib/shortcuts'
 import { disableReminders, enableReminders, reminderBlocked, reminderEnabled, reminderSupported, startLocalScheduler, subscribePush } from '../lib/reminder'
 
@@ -30,7 +30,7 @@ function ReminderEngine() {
   return null
 }
 
-function ReminderToggle() {
+function ReminderRow() {
   const { user } = useAuth()
   const [on, setOn] = useState(reminderEnabled)
   if (!reminderSupported()) return null
@@ -39,13 +39,7 @@ function ReminderToggle() {
     if (on) { await disableReminders(); setOn(false) } else setOn(await enableReminders(user?.id))
     window.dispatchEvent(new Event(CHANGE))
   }
-  const label = blocked ? 'Notifications are blocked in your browser settings' : on ? 'Daily 12:00 reminder on (click to turn off)' : 'Remind me daily at 12:00'
-  return (
-    <button type="button" onClick={toggle} disabled={blocked} aria-pressed={on} aria-label={label} data-tip={label} data-tip-end=""
-      className={`grid h-11 w-11 place-items-center rounded-md hover:bg-slate-200 disabled:opacity-40 dark:hover:bg-white/10 ${on ? 'text-sky-500' : ''}`}>
-      {on ? <Bell size={20} aria-hidden /> : <BellOff size={20} aria-hidden />}
-    </button>
-  )
+  return <SwitchRow label="Daily reminder at 12:00" hint={blocked ? 'Notifications are blocked in your browser settings' : 'A gentle nudge to keep your streak'} on={on} disabled={blocked} onChange={() => { void toggle() }} />
 }
 
 const statusIcon = { locked: Lock, in_progress: RefreshCw, completed: CheckCircle2 }
@@ -92,18 +86,7 @@ function TopBar({ onMenu, menuOpen, onToc, tocAvailable }: { onMenu: () => void;
   const { meta } = useCourse()
   const [modal, setModal] = useState(false)
   const [print, setPrint] = useState(false)
-  const [more, setMore] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
-  const moreBtnRef = useRef<HTMLButtonElement>(null)
-  // the settings box closes on a click outside it, or on Escape
-  useEffect(() => {
-    if (!more) return
-    const away = (e: PointerEvent) => { const t = e.target as Node; if (!menuRef.current?.contains(t) && !moreBtnRef.current?.contains(t)) setMore(false) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setMore(false) }
-    document.addEventListener('pointerdown', away)
-    document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
-  }, [more])
+  const [settings, setSettings] = useState(false)
   const btn = 'grid h-11 w-11 place-items-center rounded-md text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-slate-100'
   return (
     <header className={`relative z-30 flex h-14 shrink-0 items-center gap-1 px-2 ${ide.open ? '' : 'md:px-4'}`}>
@@ -113,21 +96,21 @@ function TopBar({ onMenu, menuOpen, onToc, tocAvailable }: { onMenu: () => void;
       <div className="flex items-center gap-1">
         {tocAvailable && <button type="button" onClick={onToc} aria-label="Contents of this phase" data-tip="Contents" className={btn}><ListTree size={20} aria-hidden /></button>}
         {meta.ide && <button type="button" onClick={() => ide.toggleSmart(narrow)} aria-pressed={ide.open && (!narrow || ide.hidden)} aria-label={`${meta.name} IDE`} {...tip(`${meta.name} IDE`, 'ide')} className={`${btn} ${ide.open && (!narrow || ide.hidden) ? 'text-sky-500' : ''}`}><SquareTerminal size={20} aria-hidden /></button>}
-        <button ref={moreBtnRef} type="button" onClick={() => setMore(!more)} aria-expanded={more} aria-label="Settings" data-tip="Settings" data-tip-end="" className={btn}><MoreHorizontal size={20} aria-hidden /></button>
+        <button type="button" onClick={() => setSettings(true)} aria-haspopup="dialog" aria-expanded={settings} aria-label="Settings" data-tip="Settings" data-tip-end="" className={btn}><SlidersHorizontal size={20} aria-hidden /></button>
       </div>
-      {more && (
-        <div ref={menuRef} className="absolute right-2 top-14 flex items-center gap-1 rounded-lg bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-[#171a21] dark:ring-white/10">
-          <span data-tip="Day streak" data-tip-end="" className="relative inline-flex items-center gap-1 px-2 text-sm text-slate-500"><Flame size={14} aria-hidden /> {streak}</span>
-          <ReminderToggle />
-          <ThemeToggle />
-          <button type="button" onClick={() => { setPrint(true); setMore(false) }} aria-label="Print this course (A4, with answers)" data-tip="Print course (A4)" data-tip-end="" className={btn}><Printer size={18} aria-hidden /></button>
-          <button type="button" onClick={() => { if (window.confirm('Reset layout and preferences (theme, sidebar, IDE size and text settings, reminder)? Your progress and code are kept.')) { resetPreferences(); window.location.reload() } }} aria-label="Reset layout and preferences" data-tip="Reset layout and preferences" data-tip-end="" className={btn}><RotateCcw size={17} aria-hidden /></button>
-          {user ? (
-            <button type="button" onClick={signOut} data-tip="Sign out" data-tip-end="" aria-label="Sign out" className={btn}><LogOut size={18} aria-hidden /></button>
-          ) : enabled ? (
-            <button type="button" onClick={() => { setModal(true); setMore(false) }} aria-label="Sign in" data-tip="Sign in" data-tip-end="" className={btn}><LogIn size={18} aria-hidden /></button>
-          ) : null}
-        </div>
+      {settings && (
+        <SettingsDialog onClose={() => setSettings(false)} onPrintCourse={() => { setSettings(false); setPrint(true) }}
+          extras={(
+            <div className="space-y-1">
+              <p className="flex min-h-[44px] items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><Flame size={16} aria-hidden /> Day streak: <strong>{streak}</strong></p>
+              <ReminderRow />
+              {user ? (
+                <button type="button" onClick={() => { setSettings(false); void signOut() }} className="flex min-h-[44px] w-full items-center gap-3 rounded-md text-left text-sm hover:bg-slate-100 dark:hover:bg-white/10"><LogOut size={18} aria-hidden /> Sign out</button>
+              ) : enabled ? (
+                <button type="button" onClick={() => { setSettings(false); setModal(true) }} className="flex min-h-[44px] w-full items-center gap-3 rounded-md text-left text-sm hover:bg-slate-100 dark:hover:bg-white/10"><LogIn size={18} aria-hidden /> Sign in to sync your progress</button>
+              ) : null}
+            </div>
+          )} />
       )}
       {modal && <AuthModal onClose={() => setModal(false)} />}
       {print && <Suspense fallback={null}><PrintCourse onClose={() => setPrint(false)} /></Suspense>}

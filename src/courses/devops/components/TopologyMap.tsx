@@ -36,7 +36,7 @@ export default function TopologyMap({ world, nodes }: { world: World; nodes: Top
   const badgeOf = (id: string): HealthBadge => (badges as Record<string, HealthBadge>)[id] ?? 'PENDING'
   const summary = `Topology health. ${nodes.map((n) => `${n.name} ${BADGE_META[badgeOf(n.id)].label}`).join(', ')}.`
   return (
-    <div className="px-2 pt-2">
+    <div className="dz overflow-x-auto px-2 pt-2">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} className="h-auto w-full">
         <title>{summary}</title>
         {nodes.flatMap((n) => n.edges.map((e) => {

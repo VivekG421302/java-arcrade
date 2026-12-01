@@ -18,7 +18,7 @@ const nodeText = { font: FONTS.node, textAnchor: 'middle' as const }
 
 function Frame({ vb, id, children }: { vb: [number, number, number, number]; id: string; children: React.ReactNode }) {
   return (
-    <div className="my-5 overflow-x-auto rounded-lg bg-slate-50 p-2 dark:bg-white/[0.03]">
+    <div className="dz my-5 overflow-x-auto rounded-lg bg-slate-50 p-2 dark:bg-white/[0.03]">
       <svg role="img" viewBox={vb.join(' ')} width={vb[2]} style={{ maxWidth: '100%', minWidth: Math.min(vb[2], vb[2] * 0.72), height: 'auto' }} className="mx-auto block text-slate-700 dark:text-slate-300">
         <defs><marker id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor" /></marker></defs>
         {children}

@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CheckCircle2, Coffee, Compass, Lock, Menu, MoreHorizontal, RotateCcw, X } from 'lucide-react'
+import { CheckCircle2, Coffee, Compass, Lock, Menu, SlidersHorizontal, X } from 'lucide-react'
 import CourseSwitcher from '../../../components/CourseSwitcher'
-import { ThemeToggle } from '../../../components/ui'
-import { resetPreferences } from '../../../hooks/usePersisted'
+import SettingsDialog from '../../../components/SettingsDialog'
 import { STAGE_CATALOG } from '../data/catalog'
 import { STAGES, useTracker } from '../runtime'
 
@@ -56,17 +55,7 @@ export default function DevOpsChrome({ children, extra }: { children: ReactNode;
   const [menu, setMenu] = useState(false)
   const [more, setMore] = useState(false)
   const loc = useLocation()
-  const pop = useRef<HTMLDivElement>(null)
-  const moreBtn = useRef<HTMLButtonElement>(null)
   useEffect(() => { setMenu(false) }, [loc.pathname])
-  useEffect(() => {
-    if (!more) return
-    const away = (e: PointerEvent) => { const t = e.target as Node; if (!pop.current?.contains(t) && !moreBtn.current?.contains(t)) setMore(false) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setMore(false) }
-    document.addEventListener('pointerdown', away)
-    document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
-  }, [more])
   return (
     <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <header className="relative z-30 flex h-14 shrink-0 items-center gap-1 px-2 md:px-4">
@@ -75,14 +64,9 @@ export default function DevOpsChrome({ children, extra }: { children: ReactNode;
         <div className="flex min-w-0 flex-1 justify-center"><CourseSwitcher /></div>
         <div className="flex items-center gap-1">
           {extra}
-          <button ref={moreBtn} type="button" onClick={() => setMore(!more)} aria-expanded={more} aria-label="Settings" data-tip="Settings" data-tip-end="" className={barBtn}><MoreHorizontal size={20} aria-hidden /></button>
+          <button type="button" onClick={() => setMore(true)} aria-haspopup="dialog" aria-expanded={more} aria-label="Settings" data-tip="Settings" data-tip-end="" className={barBtn}><SlidersHorizontal size={20} aria-hidden /></button>
         </div>
-        {more && (
-          <div ref={pop} className="absolute right-2 top-14 flex items-center gap-1 rounded-lg bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-[#171a21] dark:ring-white/10">
-            <ThemeToggle />
-            <button type="button" onClick={() => { if (window.confirm('Reset layout and preferences (theme, panels, sidebar)? Your progress and code are kept.')) { resetPreferences(); window.location.reload() } }} aria-label="Reset layout and preferences" data-tip="Reset layout and preferences" data-tip-end="" className={barBtn}><RotateCcw size={17} aria-hidden /></button>
-          </div>
-        )}
+        {more && <SettingsDialog onClose={() => setMore(false)} />}
       </header>
       <div className="relative min-h-0 flex-1">
         <AnimatePresence>{menu && <StageDrawer key="menu" onClose={() => setMenu(false)} />}</AnimatePresence>

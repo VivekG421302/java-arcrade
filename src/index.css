@@ -197,3 +197,32 @@ html:not(.dark) .ide-code .token.attr-name, html:not(.dark) .ide-code .token.pro
   }
 }
 @media (prefers-reduced-motion: reduce) { .pb-text, .pb-text > span { transition: none; } }
+
+/* ---------- display preferences (Settings): text size, diagram size, line spacing, reading mode ---------- */
+:root { --text-scale: 1; --diagram-scale: 1; }
+html { font-size: calc(100% * var(--text-scale)); }
+/* diagrams enlarge on their own scale; their scrollable frames let a big diagram be panned */
+.dz svg, .dz img, .dz-self { zoom: var(--diagram-scale); }
+html[data-spacing='relaxed'] :where(p, li, td, th, dd) { line-height: 1.75; }
+html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
+/* ambient reading light: a click-through, graded amber layer multiplied over everything */
+.reading-light { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; mix-blend-mode: multiply; animation: reading-in 0.8s ease both; }
+@keyframes reading-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .reading-light { animation: none; } }
+@media print {
+  html { font-size: 100% !important; }
+  .dz svg, .dz img, .dz-self { zoom: 1 !important; }
+  .reading-light { display: none !important; }
+  html[data-spacing] :where(p, li, td, th, dd) { line-height: inherit !important; }
+}
+
+/* pixel-sized text (code, terminal, small labels) follows the text size setting too */
+.text-\[8px\] { font-size: calc(8px * var(--text-scale)); }
+.text-\[10px\] { font-size: calc(10px * var(--text-scale)); }
+.text-\[10\.5px\] { font-size: calc(10.5px * var(--text-scale)); }
+.text-\[11px\] { font-size: calc(11px * var(--text-scale)); }
+.text-\[11\.5px\] { font-size: calc(11.5px * var(--text-scale)); }
+.text-\[12px\] { font-size: calc(12px * var(--text-scale)); }
+.text-\[12\.5px\] { font-size: calc(12.5px * var(--text-scale)); }
+.text-\[13px\] { font-size: calc(13px * var(--text-scale)); }
+.text-\[15px\] { font-size: calc(15px * var(--text-scale)); }

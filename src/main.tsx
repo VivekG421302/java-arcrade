@@ -6,9 +6,12 @@ import { AuthProvider } from './hooks/useAuth'
 import { ProgressProvider } from './hooks/useProgress'
 import { IdeProvider } from './hooks/useIde'
 import { CourseProvider } from './hooks/useCourse'
+import { DisplayProvider } from './hooks/useDisplay'
+import { applyDisplay, loadDisplay } from './lib/display'
 import './index.css'
 
 if (localStorage.getItem('theme') === 'light') document.documentElement.classList.remove('dark')
+applyDisplay(loadDisplay())   // text size, diagram size and reading mode are in place before the first paint
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => undefined))
@@ -17,6 +20,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
+      <DisplayProvider>
       <CourseProvider>
         <AuthProvider>
           <ProgressProvider>
@@ -26,6 +30,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           </ProgressProvider>
         </AuthProvider>
       </CourseProvider>
+      </DisplayProvider>
     </BrowserRouter>
   </React.StrictMode>
 )

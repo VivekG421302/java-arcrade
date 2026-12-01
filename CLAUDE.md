@@ -117,3 +117,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 4b (done):** `stage4world.ts` (`enterStage4`, incident builders `oomKilled()`, `lostCrates()`, `localhostTrap()`), Stage 4 derived facts (`x.d.dockerfile`, `imageShop`, `appContainer`, `dbHasVolume`, `appOom`, `appDbHost`, ...). Verifier: 416 checks.
 - **Phase 4c (done, Stage 4 is live):** `data/stage4.ts` (labs 4.1 and 4.2, chaos 4.1 to 4.3, quiz, gate), registered in `runtime.ts` and `catalog.ts`; `deriveBadges` is Docker-aware from Stage 4 (`dockerBadges`); no component code changed. Verifier: 481 checks incl. a Stage 4 `Tracker` walkthrough.
 - **Next:** Phase 5 (Stage 5, Docker Compose): engine first (compose parser, `docker compose` commands, healthchecks), then world and incidents, then content. See HANDOFF section 4. Known script-runner gaps: no here-doc, `printf`, `while`, `case`, `trap`, `read`.
+
+## Display settings (accessibility)
+
+- The top-bar gear opens `SettingsDialog` (theme, text size 80-200 %, diagram size 60-250 %, reading mode, line spacing, print, reset). State is in `lib/display.ts` + `hooks/useDisplay.tsx`, stored under `ui:display`, applied through `--text-scale`, `--diagram-scale`, `data-reading`, `data-spacing` on `<html>` (CSS at the end of `index.css`).
+- Rules: use rem (Tailwind defaults) or the `text-[Npx]` sizes that already have a scale rule (8, 10, 10.5, 11, 11.5, 12, 12.5, 13, 15); a new px size needs its own rule in `index.css`. New diagrams: class `dz` on a scroll frame around the SVG, or `dz-self` on a block inside one. `scripts/smoke-display.mjs` is the headless check.

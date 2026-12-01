@@ -22,5 +22,5 @@ export default function MermaidView({ code, onError }: { code: string; onError?:
     return () => { live = false }
   }, [code, dark, id, onError])
   if (!svg) return <p className="py-8 text-center text-sm text-slate-500" role="status">Drawing the diagram…</p>
-  return <div className="overflow-x-auto py-2 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: svg }} />
+  return <div className="dz overflow-x-auto py-2 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: svg }} />
 }

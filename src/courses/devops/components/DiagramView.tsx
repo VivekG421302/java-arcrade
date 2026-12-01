@@ -3,7 +3,9 @@ import type { DiagramSpec } from '../types'
 import MermaidView from './MermaidView'
 
 const Ascii = ({ text, label }: { text: string; label: string }) => (
-  <pre tabIndex={0} aria-label={label} className="overflow-x-auto rounded-lg bg-slate-900 p-4 font-mono text-[12px] leading-[1.35] text-slate-100 ring-1 ring-white/10">{text}</pre>
+  <div className="overflow-x-auto rounded-lg bg-slate-900 ring-1 ring-white/10">
+    <pre tabIndex={0} aria-label={label} className="dz-self w-max min-w-full p-4 font-mono text-[12px] leading-[1.35] text-slate-100">{text}</pre>
+  </div>
 )
 
 const seg = (on: boolean) => `min-h-[36px] rounded-md px-3 text-sm font-medium ${on ? 'bg-white text-slate-900 shadow-sm dark:bg-white/15 dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`
