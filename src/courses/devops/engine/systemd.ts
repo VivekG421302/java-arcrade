@@ -2,6 +2,7 @@
 // and Restart=on-failure really loops (one attempt per RestartSec of simulated time). Everything it does lands in the journal.
 import { startApp } from './app'
 import { settleDocker } from './docker'
+import { deriveCompose } from './composefacts'
 import { mkdirp, realpath, resolveLink, resolvePath, writeFile } from './fs'
 import { nginxStart } from './nginx'
 import { hooks, killProc, startPostgresProcs, tick, hhmm, pad, type UnitState, type World } from './world'
@@ -229,6 +230,7 @@ function derive(w: World) {
   d.appHealthy = !!dkr && !!appC && appC.status === 'running'
   d.appDbHost = /^jdbc:postgresql:\/\/([^:/]+)/.exec(appC?.env.DB_URL ?? '')?.[1] ?? ''
   d.appOnShopnet = !!appC?.nets.includes('shopnet')
+  if (w.state.stage >= 5 && w.x.docker) deriveCompose(w)
   if (w.x.cron) w.state.releases = { current: d.currentTarget || null, versions: rels.map((p) => p.split('/').pop()!).sort(), brokenSymlink: !!d.currentBroken }
 }
 

@@ -9,7 +9,7 @@ import { PLAYGROUND_STAGE3, STAGE_3 } from '../data/stage3'
 import { PLAYGROUND_STAGE4, STAGE_4 } from '../data/stage4'
 import { emptyDocker } from './docker'
 import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
-import { COMPOSE_BOOT_RACE, COMPOSE_LITERAL_PW, COMPOSE_SHOP, COMPOSE_WRONG_NET, NGINX_CONF } from './stage5world'
+import { COMPOSE_BOOT_RACE, COMPOSE_LITERAL_PW, COMPOSE_SHOP, COMPOSE_WRONG_NET, ENV_FILE_5, NGINX_CONF, enterStage5 } from './stage5world'
 import { enterStage3 } from './stage3world'
 import { JAR_NAME, LOCAL_PROJECT, PEM } from './world'
 import { enterStage2, ENV_FILE, SITE_FILE, UNIT_FILE } from './stage2world'
@@ -903,6 +903,59 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   o = await o5('docker compose up -d'); void o
   // port taken by a host service
   await reset(COMPOSE_SHOP); await o5('sudo systemctl start nginx'); o = await o5('docker compose up -d'); ok(/port is already allocated/.test(o), 'a host nginx on :80 blocks the nginx container', () => o)
+}
+
+// =====================================================================================================================
+// STAGE 5 WORLD (Phase 5b): the starting shop, derived facts, and the three compose incidents with their fixes. No Stage 5 content yet.
+// =====================================================================================================================
+{
+  const mk5 = async (key: string, inject?: string) => { const s = new Simulator(PLAYGROUND_STAGE4, { stage: 5, key: `devops:v1:sim:stage-5w-${key}`, init: enterStage5 }); if (inject) s.inject(inject); const T = s.openRescue()!; const run = async (l: string) => { await s.run(T, l); if (s.tab(T)!.hold) s.interrupt(T); const ls = s.tab(T)!.lines; const i = [...ls].reverse().findIndex((q) => q.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((q) => q.s).join('\n')) }; await s.run(T, 'cd /home/ubuntu/shop-app'); return { s, run } }
+  const D5 = '/home/ubuntu/shop-app'
+  {
+    const { s, run } = await mk5('start')
+    let o = await run(`ls ${D5}; ls ${D5}/nginx/conf.d; docker ps; systemctl is-active nginx`)
+    ok(/Dockerfile/.test(o) && /default\.conf/.test(o) && /CONTAINER ID/.test(o) && /inactive/.test(o), 'stage 5 start: Dockerfile and nginx config present, no containers, host nginx stopped', () => o)
+    o = await run(`cd ${D5} && docker compose ps`); ok(/no configuration file provided: not found/.test(o), 'stage 5 start: no compose file yet', () => o)
+    o = await run('curl localhost/api/health'); ok(!/UP/.test(o), 'stage 5 start: port 80 is free', () => o)
+    ok(s.world.state.stage === 5 && s.world.x.d.composeFile === 'missing' && s.world.x.d.envFile === 'missing' && s.world.x.d.svc_app === 'missing', 'stage 5 start: derived facts', () => JSON.stringify([s.world.x.d.composeFile, s.world.x.d.envFile, s.world.x.d.svc_app]))
+    s.world.fs.remote[`${D5}/docker-compose.yml`] = { type: 'file', mode: '644', owner: 'ubuntu', size: 10, content: COMPOSE_SHOP, mtime: s.world.clock }
+    s.world.fs.remote[`${D5}/.env`] = { type: 'file', mode: '644', owner: 'ubuntu', size: 10, content: ENV_FILE_5, mtime: s.world.clock }
+    await run('true'); let x = s.world.x.d
+    ok(x.composeFile === 'ok' && x.composeHealthGate === true && x.composeBackend === true && x.composeLiteralPw === false && x.envFile === 'ok' && x.envPrivate === false, 'derived facts for a good compose file and an open .env', () => JSON.stringify(x))
+    await run('chmod 600 .env'); await run(`cd ${D5} && docker compose up -d`); x = s.world.x.d
+    ok(x.envPrivate === true && x.svcAllUp === true && x.svcDbHealth === 'healthy' && x.svcAppOnBackend === true, 'derived facts after docker compose up -d', () => JSON.stringify(x))
+    ok(deriveBadges(s.world).app === 'RUNNING' && deriveBadges(s.world).db === 'RUNNING' && deriveBadges(s.world).customer === 'RUNNING', 'badges follow the compose containers', () => JSON.stringify(deriveBadges(s.world)))
+    o = await run('curl localhost/api/health'); ok(/UP/.test(o), 'the stack answers through the nginx container', () => o)
+  }
+  {
+    const { s, run } = await mk5('race', 'bootRace()')
+    let o = await run('docker compose ps'); ok(/shop-app-1.*Restarting/.test(o) && /shop-db-1/.test(o), 'chaos 5.1: app Restarting beside the db', () => o)
+    ok(s.world.x.d.composeHealthGate === false && deriveBadges(s.world).app === 'CrashLoopBackOff', 'chaos 5.1: derived health gate false, badge CrashLoopBackOff', () => JSON.stringify([s.world.x.d.composeHealthGate, deriveBadges(s.world).app]))
+    o = await run('docker compose logs app | head -20'); ok(/Connection to db:5432 refused/.test(o), 'chaos 5.1: logs show the refused connection', () => o)
+    s.world.fs.remote[`${D5}/docker-compose.yml`].content = COMPOSE_SHOP
+    await run('true'); ok(s.world.x.d.composeHealthGate === true, 'chaos 5.1: the fixed file has a health gate')
+    o = await run(`cd ${D5} && docker compose down -v && docker compose up -d`); ok(/Container shop-db-1  Healthy/.test(o) && /Container shop-app-1  Started/.test(o), 'chaos 5.1: down -v and up -d with the gate', () => o)
+    o = await run('docker compose ps; curl localhost/api/health'); ok(/\(healthy\)/.test(o) && /UP/.test(o), 'chaos 5.1: healthy and answering', () => o)
+  }
+  {
+    const { s, run } = await mk5('net', 'brokenAlias()')
+    let o = await run('docker compose ps'); ok(/shop-app-1.*Up/.test(o) && /shop-db-1.*Up/.test(o), 'chaos 5.2: everything shows Up', () => o)
+    o = await run('curl localhost/api/health'); ok(/DOWN/.test(o), 'chaos 5.2: but health says DOWN', () => o)
+    ok(s.world.x.d.composeBackend === false && s.world.x.d.svcAppOnBackend === false, 'chaos 5.2: derived facts say the app is not on backend', () => JSON.stringify([s.world.x.d.composeBackend, s.world.x.d.svcAppOnBackend]))
+    s.world.fs.remote[`${D5}/docker-compose.yml`].content = COMPOSE_SHOP; await run('true')
+    ok(s.world.x.d.composeBackend === true && s.world.x.d.svcAppOnBackend === false, 'chaos 5.2: fixing the file alone does not fix the running container')
+    await run(`cd ${D5} && docker compose up -d --force-recreate app`); ok(s.world.x.d.svcAppOnBackend === true, 'chaos 5.2: recreating the app puts it on backend')
+    o = await run('curl localhost/api/health'); ok(/UP/.test(o), 'chaos 5.2: health UP', () => o)
+  }
+  {
+    const { s, run } = await mk5('pw', 'placeholder()')
+    let o = await run('docker compose logs db | grep FATAL'); ok(/password authentication failed for user "shopuser"/.test(o), 'chaos 5.3: the db log shows the failed login', () => o)
+    ok(s.world.x.d.composeLiteralPw === true, 'chaos 5.3: derived literal password flag')
+    o = await run('docker compose config | grep -i password'); ok(/DB_PASSWORD: \$\{DB_PASSWORD\}/.test(o) && /POSTGRES_PASSWORD: ShopPass123!/.test(o), 'chaos 5.3: config shows the literal placeholder', () => o)
+    s.world.fs.remote[`${D5}/docker-compose.yml`].content = COMPOSE_SHOP; await run('true'); ok(s.world.x.d.composeLiteralPw === false, 'chaos 5.3: the fixed file has no $$')
+    await run(`cd ${D5} && docker compose up -d --force-recreate app`); await run('sleep 10')
+    o = await run('curl localhost/api/health'); ok(/UP/.test(o), 'chaos 5.3: recreating only the app is enough', () => o)
+  }
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

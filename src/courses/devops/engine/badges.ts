@@ -20,7 +20,8 @@ export const upstreamBroken = (w: World) => !!w.x.nginx.loaded?.servers.some((s)
 /** From Stage 4 on the app and the database are containers, so their badges come from the container states. */
 function dockerBadges(w: World): Badges {
   const cs = w.x.docker?.containers ?? []
-  const appC = cs.find((c) => c.name === 'shop-app'), dbC = cs.find((c) => c.name === 'db')
+  const svc = (s: string, n: string) => cs.find((c) => c.name === n || (c.labels?.['com.docker.compose.service'] === s && c.labels?.['com.docker.compose.project'] === 'shop'))
+  const appC = svc('app', 'shop-app'), dbC = svc('db', 'db')   // Stage 4 names, or the compose services of Stage 5
   const badge = (c: typeof appC): HealthBadge => {
     if (!c) return 'PENDING'
     if (c.status === 'running') return 'RUNNING'
@@ -29,7 +30,7 @@ function dockerBadges(w: World): Badges {
     return 'CRASHED'
   }
   const app = badge(appC)
-  const published = !!appC && appC.status === 'running' && appC.ports.length > 0
+  const published = cs.some((c) => c.status === 'running' && c.ports.length > 0 && (c === appC || c.labels?.['com.docker.compose.service'] === 'nginx'))   // the app itself, or the nginx container in front of it
   return { customer: published ? 'RUNNING' : 'PENDING', laptop: 'RUNNING', vps: 'RUNNING', app, db: badge(dbC), nginx: 'PENDING', systemd: 'PENDING' }
 }
 

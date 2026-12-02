@@ -60,6 +60,9 @@ export interface Extras {
     logrotateConf?: 'missing' | 'ok' | 'invalid'; logrotateHardened?: boolean; backupScript?: 'missing' | 'ok' | 'invalid'; backupExec?: boolean
     dockerfile?: 'missing' | 'ok' | 'invalid'; dockerignore?: 'missing' | 'ok' | 'invalid'; imageShop?: boolean; imageSmall?: boolean
     appContainer?: string; dbContainer?: string; dbHasVolume?: boolean; appMemLimit?: number; appOom?: boolean; appHealthy?: boolean; appDbHost?: string; appOnShopnet?: boolean
+    /** Stage 5 facts (docker compose): see composefacts.ts. */
+    envFile?: 'missing' | 'ok' | 'invalid'; envPrivate?: boolean; composeFile?: 'missing' | 'ok' | 'invalid'; composeHealthGate?: boolean; composeBackend?: boolean; composeLiteralPw?: boolean
+    svc_app?: string; svc_db?: string; svc_nginx?: string; svc_redis?: string; svcDbHealth?: string; svcAppOnBackend?: boolean; svcAllUp?: boolean; svcAppRestarts?: number
     cronInstalled?: boolean; diskUnder70?: boolean; backupCount?: number; currentTarget?: string; currentBroken?: boolean; oldReleases?: number }
 }
 

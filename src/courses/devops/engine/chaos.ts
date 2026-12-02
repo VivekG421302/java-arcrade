@@ -7,6 +7,7 @@ import type { OutLine, Shell } from './shellTypes'
 import { fullyHardened } from './stage2world'
 import { chaos31, chaos32, chaos33 } from './stage3world'
 import { chaos41, chaos42, chaos43 } from './stage4world'
+import { chaos51, chaos52, chaos53 } from './stage5world'
 import { nginxReload } from './nginx'
 import { startUnit, stopUnit } from './systemd'
 import { tick, APP_DIR, fastForward, killProc, openSsh, PEM, PG_CONF, pgConfListen, spawnApp, startPostgresProcs, syncWorld, type World } from './world'
@@ -114,6 +115,21 @@ const INJECTIONS: Record<string, Injection> = {
   localhostTrap(w) {
     chaos43(w)
     return '💥 The shop container exits seconds after it starts, while the database container looks perfectly healthy.'
+  },
+  /** Chaos 5.1: compose starts the app the moment the database container exists, before the database accepts connections. */
+  bootRace(w) {
+    chaos51(w)
+    return '💥 The stack starts, but the shop container keeps restarting. Sometimes it works, sometimes it does not.'
+  },
+  /** Chaos 5.2: the app is not on the backend network. */
+  brokenAlias(w) {
+    chaos52(w)
+    return '💥 Everything is Up in docker compose ps, but the health page says DOWN.'
+  },
+  /** Chaos 5.3: `$$` escaped the password placeholder. */
+  placeholder(w) {
+    chaos53(w)
+    return '💥 The database refuses the shop\'s login, although the password is in the .env file.'
   },
   /** Chaos 1.4: the key file is world-readable. */
   loosenKeyPermissions(w) {
