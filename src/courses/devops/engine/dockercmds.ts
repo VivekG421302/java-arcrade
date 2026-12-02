@@ -1,10 +1,11 @@
 // The `docker` command (Stage 4). Talks to the model in docker.ts; runs on the server only (the laptop has no daemon).
 import { base, can, join, resolveLink } from './fs'
 import {
-  buildImage, dbEnv, dbStore, dk, dockerSql, findImage, hex, MB, nextId, parseMem, pullImage, settleDocker, short, sizeLabel, splitRef, startContainer,
+  buildImage, dbEnv, dbStore, dk, dockerSql, findImage, hex, MB, nextId, parseMem, pullImage, resolveContainer, settleDocker, short, sizeLabel, splitRef, startContainer,
   type DContainer, type DImage, type DMount,
 } from './docker'
 import type { CmdCtx, CmdFn } from './shellTypes'
+import { composeMain, containerStatus } from './composecmds'
 
 const rel = (w: number, now: number) => {
   const s = Math.max(0, now - w)
@@ -58,7 +59,7 @@ function parseRun(args: string[]): RunOpts | string {
 
 // ---------- running a command inside a container ----------
 
-function execIn(c: CmdCtx, ct: DContainer, argv: string[], envExtra: Record<string, string> = {}): number {
+export function execIn(c: CmdCtx, ct: DContainer, argv: string[], envExtra: Record<string, string> = {}): number {
   const w = c.w
   const img = findImage(w, ct.image)
   const user = img?.user || 'root'
@@ -97,6 +98,14 @@ function execIn(c: CmdCtx, ct: DContainer, argv: string[], envExtra: Record<stri
       const r = dockerSql(w, ct, get('-c', ''), get('-U', 'root'), get('-d', get('-U', 'root') ?? e.db))
       r.out.forEach((l) => c.out(l)); r.err.forEach((l) => c.err(l)); return r.err.length ? 1 : 0
     }
+    case 'getent': {
+      const host = argv[2]
+      const t = host ? resolveContainer(w, ct, host) : undefined
+      const shared = t?.nets.find((n) => ct.nets.includes(n) && n !== 'bridge')
+      if (argv[1] !== 'hosts' || !t || !shared) return 2   // an empty answer, exit status 2: the name does not resolve here
+      c.out(`${ipOf(t, shared, dk(w).containers)}      ${host}`)
+      return 0
+    }
     case 'pg_isready': if (img?.kind === 'db') { c.out('/var/run/postgresql:5432 - accepting connections'); return 0 } c.err('sh: pg_isready: not found'); return 127
     case 'nc': {
       const args = argv.slice(1).filter((a) => !a.startsWith('-'))
@@ -107,7 +116,7 @@ function execIn(c: CmdCtx, ct: DContainer, argv: string[], envExtra: Record<stri
         if (own) { c.out(`${host} (127.0.0.1:${port}) open`); return 0 }
         c.err(`nc: connect to ${host} (127.0.0.1) port ${port} (tcp) failed: Connection refused`); return 1   // knocking on its own steel wall
       }
-      const t = dk(w).containers.find((x) => x.name === host)
+      const t = resolveContainer(w, ct, host)
       const shared = t?.nets.find((n) => ct.nets.includes(n) && n !== 'bridge')
       if (!t || !shared) { c.err(`nc: bad address '${host}'`); return 1 }
       const timg = findImage(w, t.image)
@@ -176,6 +185,7 @@ const docker: CmdFn = (c) => {
   const grp = (s: string, ...alias: string[]) => [s, ...alias].includes(sub)
 
   // docker container ls / docker image ls etc. are the long forms
+  if (sub === 'compose') return composeMain(c, rest)
   if (sub === 'container' || sub === 'image') {
     const map: Record<string, string> = { ls: sub === 'container' ? 'ps' : 'images', list: sub === 'container' ? 'ps' : 'images', rm: sub === 'container' ? 'rm' : 'rmi', remove: 'rm', inspect: 'inspect', logs: 'logs', stop: 'stop', start: 'start', prune: 'prune', history: 'history', pull: 'pull', build: 'build' }
     const next = map[rest[0]]
@@ -317,7 +327,7 @@ const docker: CmdFn = (c) => {
     const rows = [['CONTAINER ID', 'IMAGE', 'COMMAND', 'CREATED', 'STATUS', 'PORTS', 'NAMES'], ...list.map((x) => {
       const img = findImage(w, x.image)
       const cmd = cmdOf(x, img); const shortCmd = cmd.length > 22 ? `${cmd.slice(0, 20)}…"` : cmd
-      const st = x.status === 'running' ? `Up ${rel(x.startedAt, w.clock).toLowerCase()}` : x.status === 'restarting' ? `Restarting (${x.exitCode}) ${rel(x.finishedAt, w.clock)} ago` : `Exited (${x.exitCode}) ${rel(x.finishedAt || x.startedAt, w.clock)} ago`
+      const st = containerStatus(c, x)
       const ports = x.status !== 'running' ? '' : [...x.ports.map((p) => `0.0.0.0:${p.host}->${p.ctr}/tcp, :::${p.host}->${p.ctr}/tcp`), ...((img?.expose ?? []).filter((e) => !x.ports.some((p) => p.ctr === e)).map((e) => `${e}/tcp`))].join(', ')
       return [short(x.id), x.image, shortCmd, `${rel(x.created, w.clock)} ago`, st, ports, x.name]
     })]
@@ -356,11 +366,12 @@ const docker: CmdFn = (c) => {
     for (const ref of refs) {
       const ct = find(ref)
       if (!ct) { code = noSuch(ref); continue }
-      if (sub === 'stop' || sub === 'restart') { if (ct.status === 'running') { const img = findImage(w, ct.image); ct.status = 'exited'; ct.exitCode = img?.kind === 'db' ? 0 : 143; ct.finishedAt = w.clock } }
-      if (sub === 'kill') { if (ct.status !== 'running') { c.err(`Error response from daemon: cannot kill container: ${ref}: container ${short(ct.id)} is not running`); code = 1; continue } ct.status = 'exited'; ct.exitCode = 137; ct.finishedAt = w.clock }
+      if (sub === 'stop' || sub === 'restart') { if (ct.status === 'running' || ct.status === 'restarting') { const img = findImage(w, ct.image); ct.status = 'exited'; ct.exitCode = img?.kind === 'db' ? 0 : 143; ct.finishedAt = w.clock; ct.manualStop = true } }
+      if (sub === 'kill') { ct.manualStop = true; if (ct.status !== 'running') { c.err(`Error response from daemon: cannot kill container: ${ref}: container ${short(ct.id)} is not running`); code = 1; continue } ct.status = 'exited'; ct.exitCode = 137; ct.finishedAt = w.clock }
       if ((sub === 'start' || sub === 'restart') && ct.status !== 'running') {
         const taken = ct.ports.find((p) => w.state.listeners[String(p.host)] && !d.containers.some((x) => x !== ct && x.ports.some((q) => q.host === p.host) && false))
         if (taken && !d.containers.some((x) => x === ct)) { code = 1; continue }
+        ct.manualStop = false
         startContainer(w, ct)
         if (ct.status === 'exited') { c.err(`Error response from daemon: ${ct.logs[ct.logs.length - 1] ?? 'container exited'}`) }
       }

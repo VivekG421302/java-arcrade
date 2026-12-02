@@ -11,7 +11,7 @@ export interface DLayer { cmd: string; sizeMB: number; createdBy?: string }
 export interface DImage {
   id: string; repo: string; tag: string; sizeMB: number; created: number; layers: DLayer[]
   entrypoint: string[]; cmd: string[]; user: string; expose: number[]; env: Record<string, string>
-  kind: 'app' | 'db' | 'tool' | 'web'; xmxMB: number | null
+  kind: 'app' | 'db' | 'tool' | 'web' | 'cache'; xmxMB: number | null
 }
 export interface DMount { type: 'volume' | 'bind'; name: string; src: string; dest: string }
 export interface DContainer {
@@ -20,6 +20,8 @@ export interface DContainer {
   ports: { host: number; ctr: number }[]; env: Record<string, string>; nets: string[]; mounts: DMount[]
   memBytes: number; restart: string; restartCount: number; logs: string[]; tmp: Record<string, string[][]>   // tmp: tables of a db container without a volume
   cmd: string; proxyPid: number
+  /** Compose: labels, DNS aliases on the project networks, the health check, when the database will accept connections, and a stop done by hand (no restart policy brings it back). */
+  labels?: Record<string, string>; aliases?: string[]; health?: { test: string[]; interval: number; timeout: number; retries: number; startPeriod: number }; readyAt?: number; manualStop?: boolean; degraded?: boolean
 }
 export interface DVolume { name: string; created: number; initialized: boolean; tables: Record<string, string[][]> }
 export interface DNet { name: string; id: string; created: number; driver: 'bridge' }
@@ -50,6 +52,8 @@ export const CATALOG: Record<string, CatalogEntry> = {
   'eclipse-temurin:17-jre-alpine': { sizeMB: 148, kind: 'tool', cmd: ['jshell'], layers: ['/bin/sh -c #(nop) ADD file:alpine-3.20 rootfs', 'Install eclipse-temurin 17 JRE (alpine)'] },
   'eclipse-temurin:17-jdk': { sizeMB: 410, kind: 'tool', cmd: ['jshell'], layers: ['/bin/sh -c #(nop) ADD file:ubuntu-jammy rootfs', 'Install eclipse-temurin 17 JDK'] },
   'postgres:16-alpine': { sizeMB: 238, kind: 'db', user: 'postgres', entrypoint: ['docker-entrypoint.sh'], cmd: ['postgres'], expose: [5432], env: { PGDATA: '/var/lib/postgresql/data' }, layers: ['/bin/sh -c #(nop) ADD file:alpine-3.20 rootfs', 'Install PostgreSQL 16', 'VOLUME /var/lib/postgresql/data'] },
+  'nginx:1.27-alpine': { sizeMB: 52, kind: 'web', entrypoint: ['/docker-entrypoint.sh'], cmd: ['nginx', '-g', 'daemon off;'], expose: [80], layers: ['/bin/sh -c #(nop) ADD file:alpine-3.20 rootfs', 'Install nginx 1.27'] },
+  'redis:7-alpine': { sizeMB: 41, kind: 'cache', entrypoint: ['docker-entrypoint.sh'], cmd: ['redis-server'], expose: [6379], layers: ['/bin/sh -c #(nop) ADD file:alpine-3.20 rootfs', 'Install redis 7'] },
   'alpine:3.20': { sizeMB: 8, kind: 'tool', cmd: ['/bin/sh'], layers: ['/bin/sh -c #(nop) ADD file:alpine-3.20 rootfs'] },
   'nginx:alpine': { sizeMB: 52, kind: 'web', entrypoint: ['/docker-entrypoint.sh'], cmd: ['nginx', '-g', 'daemon off;'], expose: [80], layers: ['/bin/sh -c #(nop) ADD file:alpine-3.20 rootfs', 'Install nginx'] },
 }
@@ -266,13 +270,14 @@ const logApp = (w: World, c: DContainer, text: string, thread = 'main', cls = 'c
 /** Start (or restart) a container: boot the process inside it and decide whether it stays up. */
 export function startContainer(w: World, c: DContainer) {
   const img = findImage(w, c.image)
-  c.status = 'running'; c.exitCode = 0; c.oom = false; c.startedAt = w.clock; c.finishedAt = 0
+  c.status = 'running'; c.exitCode = 0; c.oom = false; c.startedAt = w.clock; c.finishedAt = 0; c.degraded = false
   const exit = (code: number) => { c.status = 'exited'; c.exitCode = code; c.finishedAt = w.clock }
   if (!img) { exit(127); return }
   if (img.kind === 'db') {
     const { db, user, pw } = dbEnv(c)
     const store = dbStore(w, c)
-    if (pw === undefined) {
+    c.readyAt = w.clock + (store.volume?.initialized ? 2 : 9)   // a first boot runs the init scripts, a later one only replays the log
+    if (pw === undefined || pw === '') {
       c.logs.push('Error: Database is uninitialized and superuser password is not specified.', '       You must specify POSTGRES_PASSWORD to a non-empty value for the superuser. For example,', '       "-e POSTGRES_PASSWORD=password" on "docker run".')
       exit(1); return
     }
@@ -300,6 +305,12 @@ export function startContainer(w: World, c: DContainer) {
     const host = m?.[1] ?? 'localhost', port = m?.[2] ?? '5432'
     const reason = dbReachFailure(w, c, host, db_of(m), c.env.DB_USER, c.env.DB_PASSWORD)
     if (reason) {
+      if (reason.kind === 'dns' && c.labels) {   // under compose the pool keeps retrying: the app stays up, the health page says DOWN
+        c.logs.push(`${isoMs(w.clock, 700)}  WARN 1 --- [main] com.zaxxer.hikari.pool.PoolBase          : HikariPool-1 - Exception during pool initialization (retrying).`, `org.postgresql.util.PSQLException: The connection attempt failed.`, `Caused by: java.net.UnknownHostException: ${host}`)
+        c.degraded = true
+        return
+      }
+      if (reason.kind === 'auth' && reason.target) reason.target.logs.push(`${stamp(w)} UTC [${40 + reason.target.logs.length}] FATAL:  ${reason.msg}`, `${stamp(w)} UTC [${40 + reason.target.logs.length}] DETAIL:  Connection matched pg_hba.conf line 100: "host all all all scram-sha-256"`)
       c.logs.push(`${isoMs(w.clock, 700)}  WARN 1 --- [main] com.zaxxer.hikari.pool.PoolBase          : HikariPool-1 - Exception during pool initialization.`)
       if (reason.kind === 'refused') c.logs.push(`org.postgresql.util.PSQLException: Connection to ${host}:${port} refused. Check that the hostname and port are correct and that the postmaster is accepting TCP/IP connections.`, 'Caused by: java.net.ConnectException: Connection refused')
       else if (reason.kind === 'dns') c.logs.push(`org.postgresql.util.PSQLException: The connection attempt failed.`, `Caused by: java.net.UnknownHostException: ${host}`)
@@ -312,6 +323,7 @@ export function startContainer(w: World, c: DContainer) {
     logApp(w, c, 'Started ShopApplication in 4.812 seconds (process running for 5.274)')
     return
   }
+  if (img.kind === 'cache') { c.logs.push('1:C 24 Nov 2026 09:00:11.000 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo', '1:M 24 Nov 2026 09:00:11.100 * Ready to accept connections tcp'); return }
   // anything else (nginx, alpine, tools): stays up when it is a server, exits at once when it is just a shell
   if (img.kind === 'web') { c.logs.push('/docker-entrypoint.sh: Configuration complete; ready for start up'); return }
   if (!c.cmd || /^\/bin\/sh$|^sh$|^jshell$|^mvn$/.test(c.cmd.trim())) { exit(0); return }
@@ -320,16 +332,17 @@ export function startContainer(w: World, c: DContainer) {
 const db_of = (m: RegExpExecArray | null) => m?.[3] ?? 'shopdb'
 
 /** Why the app container cannot reach its database, or null when it can. Mirrors real Docker: `localhost` is the container itself, names only resolve on a user-defined network. */
-function dbReachFailure(w: World, app: DContainer, host: string, dbName: string, user: string | undefined, pw: string | undefined): { kind: 'refused' | 'dns' | 'auth'; msg?: string } | null {
+function dbReachFailure(w: World, app: DContainer, host: string, dbName: string, user: string | undefined, pw: string | undefined): { kind: 'refused' | 'dns' | 'auth'; msg?: string; target?: DContainer } | null {
   if (host === 'localhost' || host === '127.0.0.1') return { kind: 'refused' }
-  const target = dk(w).containers.find((x) => x.name === host)
+  const target = resolveContainer(w, app, host)
   const shared = target ? target.nets.find((n) => app.nets.includes(n) && n !== 'bridge') : undefined
   if (!target || !shared) return { kind: 'dns' }
   if (target.status !== 'running') return { kind: 'refused' }
+  if (target.labels && !dbReady(w, target)) return { kind: 'refused' }   // compose: the database is up but still initialising
   const e = dbEnv(target)
-  if (user !== e.user) return { kind: 'auth', msg: `role "${user ?? ''}" does not exist` }
-  if (pw !== e.pw) return { kind: 'auth', msg: `password authentication failed for user "${user}"` }
-  if (dbName !== e.db) return { kind: 'auth', msg: `database "${dbName}" does not exist` }
+  if (user !== e.user) return { kind: 'auth', msg: `role "${user ?? ''}" does not exist`, target }
+  if (pw !== e.pw) return { kind: 'auth', msg: `password authentication failed for user "${user}"`, target }
+  if (dbName !== e.db) return { kind: 'auth', msg: `database "${dbName}" does not exist`, target }
   return null
 }
 
@@ -344,11 +357,17 @@ export function settleDocker(w: World) {
       c.logs.push(`${isoMs(w.clock, 311)}  INFO 1 --- [nio-8080-exec-3] com.shop.web.OrderController            : GET /api/orders -> 200 (212 ms)`)
       c.status = 'exited'; c.exitCode = 137; c.oom = true; c.finishedAt = w.clock
     }
-    if (c.status === 'exited' && c.restart !== 'no' && c.restart !== '' && c.finishedAt && w.clock - c.finishedAt >= 3 && !(c.restart === 'on-failure' && c.exitCode === 0) && c.exitCode !== 0) {
-      c.restartCount++
-      startContainer(w, c)
+    const wants = !!c.restart && c.restart !== 'no' && !c.manualStop && (c.restart === 'always' || c.restart === 'unless-stopped' || c.exitCode !== 0)
+    if ((c.status === 'exited' || c.status === 'restarting') && wants && c.finishedAt) {
+      c.status = 'restarting'
+      if (w.clock - c.finishedAt >= 3) {
+        c.restartCount++
+        startContainer(w, c)
+        if ((c.status as string) === 'exited' && (c.restart === 'always' || c.restart === 'unless-stopped' || c.exitCode !== 0)) c.status = 'restarting'
+      }
     }
   }
+  dockerListeners(w)   // so a port freed by `docker compose down` is free for the next command on the same line
 }
 
 /** Published ports show up as host listeners (docker-proxy). Runs after syncWorld has set the ports the host's own services own. */
@@ -360,22 +379,58 @@ export function dockerListeners(w: World) {
   for (const c of d.containers) for (const p of c.ports) if (c.status === 'running') { w.state.listeners[String(p.host)] = c.proxyPid; d.published.push(p.host) }
 }
 
-/** The HTTP service a container publishes on a host port (what `curl localhost:8080` reaches). */
-export function dockerHttp(w: World, port: number, path: string): { status: number; body: string } | null {
-  const d = w.x.docker
-  if (!d) return null
-  const c = d.containers.find((x) => x.status === 'running' && x.ports.some((p) => p.host === port))
-  if (!c) return null
+/** The service named `host` (or aliased so) that `from` can reach: same user-defined network. */
+export function resolveContainer(w: World, from: DContainer, host: string): DContainer | undefined {
+  return dk(w).containers.find((x) => x !== from && (x.name === host || x.aliases?.includes(host)) && x.nets.some((n) => n !== 'bridge' && from.nets.includes(n)))
+}
+
+/** Is the database inside `c` accepting connections yet? (Only compose containers model a start-up delay.) */
+export function dbReady(w: World, c: DContainer): boolean {
+  return c.readyAt === undefined || w.clock >= c.readyAt
+}
+
+/** '' (no health check), 'starting', 'healthy' or 'unhealthy'. */
+export function healthOf(w: World, c: DContainer): '' | 'starting' | 'healthy' | 'unhealthy' {
+  if (!c.health || c.status !== 'running') return ''
+  const img = findImage(w, c.image)
+  const elapsed = w.clock - c.startedAt
+  if (elapsed < c.health.interval) return 'starting'
+  const testCmd = c.health.test.slice(1).join(' ')
+  const ready = /pg_isready/.test(testCmd) ? img?.kind === 'db' && dbReady(w, c) : /redis-cli/.test(testCmd) ? img?.kind === 'cache' : true
+  if (ready) return 'healthy'
+  return elapsed >= c.health.interval * c.health.retries + c.health.startPeriod ? 'unhealthy' : 'starting'
+}
+
+const BAD_GATEWAY = '<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body>\r\n<center><h1>502 Bad Gateway</h1></center>\r\n<hr><center>nginx/1.27.2</center>\r\n</body>\r\n</html>'
+
+/** What a running container answers over HTTP on its own port. */
+export function containerHttp(w: World, c: DContainer, path: string, depth = 0): { status: number; body: string } | null {
   const img = findImage(w, c.image)
   const j = (status: number, body: unknown) => ({ status, body: JSON.stringify(body) })
   if (img?.kind === 'app') {
+    if (c.degraded) return path === '/' ? j(200, { service: 'shop-app', version: '1.0.0' }) : j(503, { status: 'DOWN' })
     if (path === '/') return j(200, { service: 'shop-app', version: '1.0.0' })
     if (path === '/api/health' || path === '/actuator/health') return j(200, { status: 'UP' })
     if (path === '/api/orders') return j(200, ORDERS)
     return j(404, { status: 404, error: 'Not Found', path })
   }
-  if (img?.kind === 'web') return { status: 200, body: '<!DOCTYPE html>\n<html><head><title>Welcome to nginx!</title></head>\n<body><h1>Welcome to nginx!</h1></body></html>' }
+  if (img?.kind === 'web') {
+    const conf = c.mounts.find((m) => m.type === 'bind' && m.dest === '/etc/nginx/conf.d')
+    if (!conf) return { status: 200, body: '<!DOCTYPE html>\n<html><head><title>Welcome to nginx!</title></head>\n<body><h1>Welcome to nginx!</h1></body></html>' }
+    const text = w.fs.remote[`${conf.src}/default.conf`]?.content ?? ''
+    const m = /proxy_pass\s+http:\/\/([\w.-]+)(?::(\d+))?/.exec(text)
+    if (!m) return { status: 404, body: '<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx/1.27.2</center>\r\n</body>\r\n</html>' }
+    const target = resolveContainer(w, c, m[1])
+    if (!target || target.status !== 'running' || depth > 2) return { status: 502, body: BAD_GATEWAY }
+    return containerHttp(w, target, path, depth + 1) ?? { status: 502, body: BAD_GATEWAY }
+  }
   return null
+}
+
+/** The HTTP service a container publishes on a host port (what `curl localhost:8080` reaches). */
+export function dockerHttp(w: World, port: number, path: string): { status: number; body: string } | null {
+  const c = w.x.docker?.containers.find((x) => x.status === 'running' && x.ports.some((p) => p.host === port))
+  return c ? containerHttp(w, c, path) : null
 }
 
 // ---------- a tiny SQL for `docker exec db psql -c "..."` ----------

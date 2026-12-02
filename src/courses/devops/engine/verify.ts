@@ -6,6 +6,7 @@ import { PLAYGROUND_STAGE3, STAGE_3 } from '../data/stage3'
 import { PLAYGROUND_STAGE4, STAGE_4 } from '../data/stage4'
 import { emptyDocker } from './docker'
 import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
+import { COMPOSE_BOOT_RACE, COMPOSE_LITERAL_PW, COMPOSE_SHOP, COMPOSE_WRONG_NET, NGINX_CONF } from './stage5world'
 import { enterStage3 } from './stage3world'
 import { JAR_NAME, LOCAL_PROJECT, PEM } from './world'
 import { enterStage2, ENV_FILE, SITE_FILE, UNIT_FILE } from './stage2world'
@@ -812,6 +813,93 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   ok(!tr4.submitQuiz([0, 0, 0, 0, 0]).passed, 'stage 4 wrong answers fail')
   ok(tr4.submitQuiz(STAGE_4.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 4 right answers pass')
   ok(tr4.isComplete() && tr4.p.stageComplete, 'stage 4 complete', () => JSON.stringify(tr4.gateItems().filter((i) => !i.done)))
+}
+
+// =====================================================================================================================
+// STAGE 5 ENGINE (Phase 5a): docker compose config / up / ps / logs / exec / down, health-gated start-up, and the three failure mechanics.
+// =====================================================================================================================
+{
+  const s5 = new Simulator(PLAYGROUND_STAGE4, { stage: 5, key: 'devops:v1:sim:stage-5-engine', init: enterStage4 })
+  const w5 = s5.world
+  const put5 = (path: string, content: string, mode = '644') => { w5.fs.remote[path] = { type: 'file', mode, owner: 'ubuntu', size: content.length, content, mtime: w5.clock } }
+  const D = '/home/ubuntu/shop-app'
+  w5.fs.remote[`${D}/nginx`] = { type: 'dir', mode: '755', owner: 'ubuntu', size: 4096, mtime: w5.clock }
+  w5.fs.remote[`${D}/nginx/conf.d`] = { type: 'dir', mode: '755', owner: 'ubuntu', size: 4096, mtime: w5.clock }
+  put5(`${D}/nginx/conf.d/default.conf`, NGINX_CONF); put5(`${D}/Dockerfile`, DOCKERFILE_SHOP); put5(`${D}/.dockerignore`, DOCKERIGNORE); put5(`${D}/docker-compose.yml`, COMPOSE_SHOP)
+  w5.state.stage = 5
+  const T5 = s5.openRescue()!
+  const o5 = async (line: string) => { await s5.run(T5, line); if (s5.tab(T5)!.hold) s5.interrupt(T5); const ls = s5.tab(T5)!.lines; const i = [...ls].reverse().findIndex((l) => l.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((l) => l.s).join('\n')) }
+  await o5('sudo systemctl stop nginx'); await o5('sudo systemctl disable nginx'); await o5(`cd ${D}`)
+
+  // 5.1.2 config: unresolved variables warn and become blank; with .env they resolve
+  let o = await o5('docker compose config')
+  ok(/The "DB_PASSWORD" variable is not set\. Defaulting to a blank string\./.test(o), 'config without .env warns about the unset variable', () => o)
+  o = await o5('echo "DB_PASSWORD=ShopPass123!" > .env && chmod 600 .env && docker compose config')
+  ok(/DB_PASSWORD: ShopPass123!/.test(o) && /POSTGRES_PASSWORD: ShopPass123!/.test(o) && /condition: service_healthy/.test(o) && /name: shop/.test(o), 'config renders the resolved score', () => o)
+  ok(/published: "80"/.test(o) && /name: shop_backend/.test(o) && /name: shop_pgdata/.test(o), 'config shows long-form ports and project-prefixed network and volume names', () => o)
+  o = await o5('docker compose config --services'); ok(/^app$/m.test(o) && /^db$/m.test(o) && /^nginx$/m.test(o) && /^redis$/m.test(o), 'config --services lists the four services', () => o)
+
+  // 5.1.3 up -d --build: the db is Healthy BEFORE the app is Started
+  o = await o5('docker compose up -d --build')
+  const iH = o.indexOf('Container shop-db-1  Healthy'), iS = o.indexOf('Container shop-app-1  Started')
+  ok(iH > 0 && iS > iH, 'up: Container shop-db-1 Healthy appears before shop-app-1 Started', () => o)
+  ok(/Network shop_backend  Created/.test(o) && /Volume "shop_pgdata"  Created/.test(o) && /Container shop-redis-1  Started/.test(o) && /Container shop-nginx-1  Started/.test(o), 'up: networks, volume and all four containers', () => o)
+  ok(/\[\+\] Building/.test(o), 'up --build builds the app image', () => o)
+  o = await o5('docker compose ps'); ok(/shop-db-1.*\(healthy\)/.test(o) && /shop-app-1.*Up/.test(o) && /shop-nginx-1.*0\.0\.0\.0:80->80\/tcp/.test(o) && /shop-redis-1/.test(o), 'ps: four services, db healthy', () => o)
+  o = await o5('curl localhost/api/health'); ok(/"status":"UP"/.test(o), 'curl through the nginx container reaches the app', () => o)
+  o = await o5('docker compose logs app'); ok(/shop-app-1\s+\| .*Tomcat started on port 8080/.test(o), 'logs app: prefixed lines', () => o)
+  o = await o5('docker compose logs -f app'); ok(/Tomcat started/.test(o), 'logs -f app prints and follows')
+  o = await o5('docker compose exec db psql -U shopuser -d shopdb -c "SELECT 1;"'); ok(/\b1\b/.test(o), 'exec db psql SELECT 1', () => o)
+  await o5('docker compose exec db psql -U shopuser -d shopdb -c "CREATE TABLE probe(id int); INSERT INTO probe VALUES (1);"')
+  o = await o5('docker compose down && docker compose up -d'); ok(/Container shop-nginx-1  Removed/.test(o) && /Network shop_frontend  Removed/.test(o) && /Container shop-db-1  Healthy/.test(o), 'down then up -d', () => o)
+  o = await o5('docker compose exec db psql -U shopuser -d shopdb -c "SELECT * FROM probe;"'); ok(/\(1 row\)/.test(o), 'the named volume keeps the data across down / up', () => o)
+  o = await o5('curl localhost/api/health'); ok(/UP/.test(o), 'everything returns after down / up', () => o)
+  o = await o5('docker volume ls'); ok(/shop_pgdata/.test(o), 'the volume is named after the project', () => o)
+
+  // errors
+  put5(`${D}/bad.yml`, 'services:\n  app:\n    image: x\n   bad: indentation\n'); o = await o5('docker compose -f bad.yml config'); ok(/yaml: line \d+:/.test(o), 'a YAML error names the line', () => o)
+  put5(`${D}/bad2.yml`, 'services:\n  app:\n    environment:\n      A: b\n'); o = await o5('docker compose -f bad2.yml config'); ok(/neither an image nor a build context/.test(o), 'a service without image or build is refused', () => o)
+  put5(`${D}/bad3.yml`, 'services:\n  app:\n    image: x\n    depends_on: [nope]\n'); o = await o5('docker compose -f bad3.yml config'); ok(/depends on undefined service "nope"/.test(o), 'depends_on an unknown service is refused', () => o)
+  put5(`${D}/bad4.yml`, 'services:\n  app:\n    image: x\n    environment:\n      A: ${MUST:?set MUST}\n'); o = await o5('docker compose -f bad4.yml config'); ok(/required variable MUST is missing a value: set MUST/.test(o), 'a ${VAR:?msg} placeholder is required', () => o)
+  o = await o5('docker compose -f missing.yml ps'); ok(/no such file or directory/.test(o), 'a missing compose file is reported', () => o)
+  await o5('docker compose down')
+  o = await o5('cd /tmp && docker compose ps'); ok(/no configuration file provided: not found/.test(o), 'no compose file in this folder', () => o); await o5(`cd ${D}`)
+
+  // Chaos 5.1: boot race, no healthcheck
+  const reset = async (compose: string) => { await o5('docker compose down -v'); put5(`${D}/docker-compose.yml`, compose); await o5('echo "DB_PASSWORD=ShopPass123!" > .env') }
+  await reset(COMPOSE_BOOT_RACE)
+  o = await o5('docker compose up -d'); ok(/Container shop-app-1  Started/.test(o) && !/Healthy/.test(o), 'chaos 5.1: without a healthcheck the app starts straight after the db', () => o)
+  o = await o5('docker compose ps'); ok(/shop-app-1.*Restarting/.test(o), 'chaos 5.1: the app is Restarting', () => o)
+  o = await o5('docker compose logs app | head -30'); ok(/Connection to db:5432 refused/.test(o), 'chaos 5.1: logs say Connection to db:5432 refused', () => o)
+  await o5('sleep 20'); o = await o5('docker compose ps'); ok(/shop-app-1.*Up/.test(o), 'chaos 5.1: the restart policy gets there eventually, by luck', () => o)
+  await reset(COMPOSE_SHOP)
+  for (let k = 1; k <= 3; k++) { o = await o5('docker compose up -d'); const a = o.indexOf('Container shop-db-1  Healthy'), b = o.indexOf('Container shop-app-1  Started'); ok(a > 0 && b > a, `chaos 5.1 fixed: fresh volume, ordering deterministic (run ${k}/3)`, () => o); await o5('docker compose down -v') }
+
+  // Chaos 5.2: the app cannot see the backstage network
+  await reset(COMPOSE_WRONG_NET); await o5('docker compose up -d')
+  o = await o5('docker compose ps'); ok(/shop-db-1.*\(healthy\)/.test(o) && /shop-app-1.*Up/.test(o), 'chaos 5.2: everything looks fine in ps', () => o)
+  o = await o5('curl localhost/api/health'); ok(/DOWN/.test(o), 'chaos 5.2: but the health page says DOWN', () => o)
+  o = await o5('docker compose logs app'); ok(/UnknownHostException: db/.test(o), 'chaos 5.2: UnknownHostException: db', () => o)
+  o = await o5('docker compose exec app getent hosts db; echo "rc=$?"'); ok(/rc=2/.test(o), 'chaos 5.2: getent hosts db is empty', () => o)
+  o = await o5("docker network inspect shop_backend --format '{{json .Containers}}'"); ok(/shop-db-1/.test(o) && !/shop-app-1/.test(o), 'chaos 5.2: only the db is on shop_backend', () => o)
+  put5(`${D}/docker-compose.yml`, COMPOSE_SHOP); await o5('docker compose up -d --force-recreate app')
+  o = await o5('docker compose exec app getent hosts db'); ok(/172\.18\.0\.\d+\s+db/.test(o), 'chaos 5.2 fixed: db resolves', () => o)
+  o = await o5('curl localhost/api/health'); ok(/UP/.test(o), 'chaos 5.2 fixed: health UP', () => o)
+
+  // Chaos 5.3: $${DB_PASSWORD}
+  await reset(COMPOSE_LITERAL_PW); await o5('docker compose up -d')
+  o = await o5('docker compose config | grep -i password'); ok(/DB_PASSWORD: \$\{DB_PASSWORD\}/.test(o) && /POSTGRES_PASSWORD: ShopPass123!/.test(o), 'chaos 5.3: config shows one resolved, one literal password', () => o)
+  o = await o5('docker compose logs db'); ok(/FATAL:\s+password authentication failed for user "shopuser"/.test(o), 'chaos 5.3: the db log shows the failed login', () => o)
+  o = await o5('docker compose exec app env | grep DB_PASSWORD'); void o
+  put5(`${D}/docker-compose.yml`, COMPOSE_SHOP); await o5('docker compose up -d --force-recreate db app'); await o5('sleep 10')
+  o = await o5('curl localhost/api/health'); ok(/UP/.test(o), 'chaos 5.3 fixed: login succeeds, health UP', () => o)
+  // missing .env: blank password, the db refuses to initialise
+  await reset(COMPOSE_SHOP); await o5('rm .env'); o = await o5('docker compose up -d')
+  ok(/variable is not set/.test(o), 'a missing .env warns on up', () => o)
+  o = await o5('docker compose logs db'); ok(/superuser password is not specified/.test(o), 'a blank POSTGRES_PASSWORD stops the db from initialising', () => o)
+  o = await o5('docker compose up -d'); void o
+  // port taken by a host service
+  await reset(COMPOSE_SHOP); await o5('sudo systemctl start nginx'); o = await o5('docker compose up -d'); ok(/port is already allocated/.test(o), 'a host nginx on :80 blocks the nginx container', () => o)
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

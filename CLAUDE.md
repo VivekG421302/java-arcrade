@@ -48,6 +48,10 @@ engine/             Framework-free simulator (no React)
   docker.ts         Docker model: images, build, containers, volumes, networks (Stage 4)
   dockercmds.ts     the docker command
   stage4world.ts    enterStage4 and the Docker incident builders
+  yaml.ts           YAML subset parser/dumper
+  compose.ts        docker-compose loader, validator, config renderer, up/down
+  composecmds.ts    docker compose command
+  stage5world.ts    compose file text and broken variants (world builder in 5b)
   cron.ts           crontab parser and scheduler
   pgdump.ts         pg_dump text, restore, orders table presence
   stage3world.ts    enterStage3: releases layout world
@@ -116,7 +120,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 4a (done, engine only):** `docker.ts` (image/container/volume/network model, Dockerfile build with layer cache, OOM exit 137, localhost trap, named volumes), `dockercmds.ts` (`docker` CLI), hooks `listeners`/`http` in `world.ts`; no content or UI yet. Verifier: 397 checks.
 - **Phase 4b (done):** `stage4world.ts` (`enterStage4`, incident builders `oomKilled()`, `lostCrates()`, `localhostTrap()`), Stage 4 derived facts (`x.d.dockerfile`, `imageShop`, `appContainer`, `dbHasVolume`, `appOom`, `appDbHost`, ...). Verifier: 416 checks.
 - **Phase 4c (done, Stage 4 is live):** `data/stage4.ts` (labs 4.1 and 4.2, chaos 4.1 to 4.3, quiz, gate), registered in `runtime.ts` and `catalog.ts`; `deriveBadges` is Docker-aware from Stage 4 (`dockerBadges`); no component code changed. Verifier: 481 checks incl. a Stage 4 `Tracker` walkthrough.
-- **Next:** Phase 5 (Stage 5, Docker Compose): engine first (compose parser, `docker compose` commands, healthchecks), then world and incidents, then content. See HANDOFF section 4. Known script-runner gaps: no here-doc, `printf`, `while`, `case`, `trap`, `read`.
+- **Phase 5a (done, engine only):** `yaml.ts`, `compose.ts`, `composecmds.ts` (`docker compose` config/up/down/ps/logs/exec/...), health-gated start-up, compose-aware `docker.ts` (aliases, health, readiness, nginx proxy, restart policies); `stage5world.ts` holds the compose file and the three broken variants. Verifier: 523 checks.
+- **Next:** Phase 5b (`enterStage5` + incidents `bootRace()`, `brokenAlias()`, `placeholder()` + derived facts + compose-aware badges), then 5c (content). See HANDOFF section 4. Known script-runner gaps: no here-doc, `printf`, `while`, `case`, `trap`, `read`.
 
 ## Display settings (accessibility)
 
