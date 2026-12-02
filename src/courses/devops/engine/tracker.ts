@@ -1,5 +1,6 @@
 // Tracks the learner's progress through a stage and validates every action against the active step's TerminalCommandRule.
 // Enforces the unlock gate (spec 4.4.5): labs complete + chaos labs fixed + quiz pass + stage-specific checks.
+import { devopsAccess } from '../config'
 import type { ChaosIncident, CourseStage, InteractiveLab, LabStep } from '../types'
 import { evaluateRule, isStateRule } from './rules'
 import type { SimEvent, Simulator } from './session'
@@ -68,10 +69,10 @@ export class Tracker {
 
   labDone = (id: string) => !!this.p.labs[id]?.done
   allLabsDone = () => this.stage.labs.every((l) => this.labDone(l.id))
-  labUnlocked(id: string) { const i = this.stage.labs.findIndex((l) => l.id === id); return i <= 0 || this.labDone(this.stage.labs[i - 1].id) }
-  chaosUnlocked = () => this.allLabsDone()
+  labUnlocked(id: string) { if (devopsAccess.unlockAll) return true; const i = this.stage.labs.findIndex((l) => l.id === id); return i <= 0 || this.labDone(this.stage.labs[i - 1].id) }
+  chaosUnlocked = () => devopsAccess.unlockAll || this.allLabsDone()
   chaosDone = (id: string) => !!this.p.chaos[id]?.done
-  quizUnlocked = () => this.allLabsDone() && this.stage.unlockGate.requiredChaosIds.every((id) => this.chaosDone(id))
+  quizUnlocked = () => devopsAccess.unlockAll || this.allLabsDone() && this.stage.unlockGate.requiredChaosIds.every((id) => this.chaosDone(id))
 
   gateItems() {
     const g = this.stage.unlockGate

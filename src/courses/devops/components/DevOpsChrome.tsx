@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { devopsAccess } from '../config'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CheckCircle2, Coffee, Compass, Lock, Menu, SlidersHorizontal, X } from 'lucide-react'
@@ -30,7 +31,7 @@ function StageDrawer({ onClose }: { onClose: () => void }) {
         <NavLink to="/devops" end className={({ isActive }) => `${link} ${isActive ? active : idle}`}><Compass size={16} aria-hidden className="shrink-0 text-slate-400" />Course map</NavLink>
         {STAGE_CATALOG.map((s) => {
           const t = trackers[s.number]
-          const prevDone = s.number === 1 || !!trackers[s.number - 1]?.p.stageComplete
+          const prevDone = devopsAccess.unlockAll || s.number === 1 || !!trackers[s.number - 1]?.p.stageComplete
           const live = s.live && !!STAGES[s.number]
           if (!live || !prevDone) {
             return <span key={s.number} aria-disabled="true" className={`${link} cursor-not-allowed border-transparent text-slate-400 opacity-60`} data-tip={live ? `Complete Stage ${s.number - 1} to unlock` : 'Content arrives in a later phase'} data-tip-start=""><Lock size={16} aria-hidden className="shrink-0" />Stage {s.number}: {s.title}</span>

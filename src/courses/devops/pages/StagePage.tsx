@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { devopsAccess } from '../config'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { BookOpen, Lock, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, SquareTerminal } from 'lucide-react'
 import { useMedia } from '../../../hooks/useMedia'
@@ -37,8 +38,8 @@ function StageBody({ no }: { no: number }) {
   const zoneRef = useRef<HTMLDivElement>(null)
   const [side, setSide] = useState<'left' | 'right'>('left')
   const stage = t.stage
-  const read = t.p.imagineRead
-  const locked = no > 1 && !prev.p.stageComplete
+  const read = t.p.imagineRead || devopsAccess.unlockAll
+  const locked = !devopsAccess.unlockAll && no > 1 && !prev.p.stageComplete
 
   const hasZone = read
   const showLeft = !hasZone || (wide ? leftSaved || !rightSaved : side === 'left')

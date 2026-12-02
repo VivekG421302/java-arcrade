@@ -1,6 +1,9 @@
 // Headless walkthrough of Stage 1 (run via scripts/verify-devops.mjs). Types every lab and chaos command from the curriculum data
 // into the real Simulator and asserts the Tracker advances, so content and engine can never silently drift apart.
+import { devopsAccess } from '../config'
 import { PLAYGROUND_STAGE1, STAGE_1 } from '../data/stage1'
+
+devopsAccess.unlockAll = false   // the verifier checks the real progression
 import { PLAYGROUND_STAGE2, STAGE_2 } from '../data/stage2'
 import { PLAYGROUND_STAGE3, STAGE_3 } from '../data/stage3'
 import { PLAYGROUND_STAGE4, STAGE_4 } from '../data/stage4'

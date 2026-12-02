@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { devopsAccess } from '../config'
 import { CheckCircle2, ChevronRight, Lock } from 'lucide-react'
 import { STAGE_CATALOG } from '../data/catalog'
 import { resetAllDevops, STAGES, useTracker } from '../runtime'
@@ -12,7 +13,7 @@ export default function Hub() {
       <ol className="badge-box mt-8 divide-y divide-slate-200/70 dark:divide-white/10">
         {STAGE_CATALOG.map((s) => {
           const t = trackers[s.number]
-          const prevDone = s.number === 1 || !!trackers[s.number - 1]?.p.stageComplete
+          const prevDone = devopsAccess.unlockAll || s.number === 1 || !!trackers[s.number - 1]?.p.stageComplete
           const done = !!t?.p.stageComplete
           const live = s.live && !!STAGES[s.number]
           const body = (
