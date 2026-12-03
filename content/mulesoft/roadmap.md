@@ -569,6 +569,19 @@ The `minMuleVersion` of `4.6.0` in the example above is the 4.6 LTS line, which 
 
 ### 4.2 API-First Workflow
 
+
+API-first means the contract is written and agreed before any flow exists, and everything else is built from it.
+
+> **Imagine:** Building a bridge from two banks. Both teams agree the blueprint first, then each builds its own side to match. A cardboard model of the bridge lets drivers plan their routes long before the real one opens.
+
+#### The picture: the API-first workflow
+
+```diagram
+{"n":"D:Design the contract:0:0|M:Mock it:1:0|P:Publish to Exchange:2:0|I:Implement with APIKit:2:1|G:!Manage in API Manager:1:1","e":"D>M:instant mock|M>P:versioned asset|P>I:scaffold flows|I>G:deploy and govern"}
+```
+
+The contract stays the source of truth through all five steps. If the implementation and the contract disagree, the implementation is wrong.
+
 1. **Design** the contract (RAML 1.0 or OAS 3.x) collaboratively in Design Center — the contract is the source of truth.
 2. **Mock** it instantly (mocking service) so consumer teams can develop against it before the backend exists.
 3. **Publish** to Exchange with a version (`1.0.0`), lifecycle stage, and documentation.
@@ -804,6 +817,16 @@ types:
         enum: [ CONFIRMED, CANCELLED ]
 ```
 
+> **Imagine:** A box of Lego. Standard bricks (`types`) and standard connectors (`traits` and `resource types`) live in a shared box that every model borrows from. The model itself, the API file, only says which pieces it uses.
+
+#### The picture: one API file built from shared pieces
+
+```diagram
+{"n":"T:types.raml: Order, Shipment, Error:0:0|R:traits.raml: pageable, hasRequestId:0:1|Q:resource types: collection:0:2|A:!orders-process-api.raml:1:1","e":"T>A:uses|R>A:is|Q>A:type"}
+```
+
+Change a trait once in the library and every API that uses it picks up the change at its next version.
+
 Key RAML features exercised above: `uses` to compose libraries, **resource types** (`collection`) parameterized with `<<...>>` including filters (`!singularize`), **traits** (`pageable`, `hasRequestId`), **security schemes**, URI parameter validation via `pattern`, and rich data types with constraints that APIKit will enforce at runtime.
 
 ### 4.4 OpenAPI (OAS) Equivalents
@@ -859,6 +882,16 @@ components:
             orders:write: Create or update orders
 ```
 
+> **Imagine:** The same house plan drawn in metric or in imperial. Both describe the same house, and the builder (`APIKit`) can read either. Choose the one your office already uses.
+
+#### The picture: two languages, one implementation path
+
+```diagram
+{"n":"R:RAML 1.0: MuleSoft-native, strong reuse:0:0|O:OAS 3.x: broad tooling support:0:1|K:!APIKit scaffolds flows from either:1:0","e":"R>K:reads|O>K:reads"}
+```
+
+Design Center can convert between the two, so the choice is about your organisation's standards, not about what Mule can run.
+
 APIKit supports both RAML and OAS; MuleSoft's Design Center can convert between them. Choose based on organizational standards (RAML is MuleSoft-native and more expressive for reuse; OAS has broader tooling adoption).
 
 ### 4.5 The Mocking Service
@@ -869,9 +902,32 @@ In Design Center, enable "Mocking service" — it serves a live endpoint like:
 https://mocksvc.mulesoft.com/mocks/XXXX/orders/v1/orders
 ```
 
+> **Imagine:** A show flat. Buyers walk through before the building exists, but only if the rooms are furnished. An empty room tells them nothing, and a mock without `examples` is an empty room.
+
+#### The picture: a consumer calls the mock
+
+```sequence
+{"p":"C:Consumer team|M:Mocking service|S:Examples in the spec","m":"C>M:GET /orders|M>S:read the example response|S>M:~example order data|M>C:~200 with realistic data"}
+```
+
+The consumer team builds against this response today, while the real implementation is still being written.
+
 Add examples to responses (use `examples:` on types or `body: example:`) so the mock returns realistic data. Consumers integrate against the mock immediately, enabling parallel development.
 
 ### 4.6 Publishing to Exchange & Consuming Fragments
+
+
+Fragments and API specs are published as separate Exchange assets, each with its own version.
+
+> **Imagine:** A parts catalogue. A builder does not photocopy a bolt design into every drawing. The drawing cites the part by name and version, so everyone using version 1.0.0 gets the same bolt.
+
+#### The picture: publish fragments and specs separately
+
+```diagram
+{"n":"F:Fragment: acme/traits-library 1.0.0:0:0|X:Exchange:1:0|S:API spec: orders-process-api 1.0.0:2:0|L:!Studio caches the fragment locally:1:1","e":"F>X:publish|S>X:publish|X>L:referenced via exchange_modules"}
+```
+
+The API spec points at the fragment by path and version, so a new fragment version never changes an API unless you change that path.
 
 - Publish each fragment with its own lifecycle (`acme/traits-library/1.0.0`), then reference via `exchange_modules/acme/traits-library/1.0.0/traits.raml` in the API spec — the fragment is cached locally in Studio (`src/main/resources/api/exchange_modules`).
 - Publish the API as an "API Spec" asset with version `1.0.0`; tag it with categories (`orders`, `process-tier`) for discoverability.
@@ -884,14 +940,28 @@ Import the published API (or local RAML) in Studio → right-click → **Mule > 
 - An `api-console` (API Console) flow serving interactive docs at `/console`.
 - An `api-error-handler` mapping APIKit validation errors (400/404/405/406/415…) to consistent JSON errors.
 
+> **Imagine:** A club doorman with a written list of rules: age, ID, dress code. Anyone who fails is turned away at the door with a clear reason, and the staff inside never have to deal with them.
+
+#### The picture: contract enforcement at the edge
+
+```sequence
+{"p":"C:Client|R:APIKit router|F:Your flow","m":"C>R:POST /orders with a bad body|R>C:~400 error defined by the spec|C>R:POST /orders with a valid body|R>F:validated request|F>R:~result|R>C:~201 Created"}
+```
+
+Messages 1 and 2 never reach your flow. Messages 3 to 6 do, and your flow can assume the input already matches the spec.
+
 Runtime behavior: **APIKit validates** URI params, query params, headers, and body against the spec *before* your flow runs — rejecting malformed input with spec-defined errors. This is contract enforcement at the edge.
 
 ### 4.8 Common Pitfalls
 
-- **Spec drift:** never hand-edit the APIKit-scaffolded flows' signature (`get:\orders:...` naming must match the spec); regenerate after spec changes instead.
-- **Missing examples:** mocks without `examples` return empty bodies and break consumer development.
-- **Over-constraining with patterns** that production data violates (e.g., over-strict `orderId` pattern); validate against real data samples early.
-- **Chaining API versions in the same asset:** a breaking change requires `v2` as a separate Exchange version, not in-place edits.
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| Spec drift | Hand-editing the signature of APIKit-scaffolded flows breaks the match with the spec (`get:\orders:...` names must match) | Regenerate the flows after spec changes |
+| Missing examples | Mocks without `examples` return empty bodies and block consumer development | Add `examples:` on types or `body: example:` |
+| Over-constraining with patterns | Production data violates a strict pattern, such as an over-strict `orderId` | Validate patterns against real data samples early |
+| Chaining versions in one asset | A breaking change edited in place breaks existing consumers | Publish `v2` as a separate Exchange version |
 
 ### 4.9 Practice Exercise
 
@@ -923,6 +993,16 @@ Extend `orders-process-api`: add `GET /orders/{orderId}/shipments` returning a l
 </flow>
 ```
 
+> **Imagine:** Chores at home. Some chores start when the doorbell rings (a `public flow`, started by a source). Some you do yourself in the same room, using the same phone and answering to the same boss (a `sub-flow`). Some you hand to a housekeeper who has their own way of handling problems (a `private flow`).
+
+#### The picture: who starts what, and who handles errors
+
+```diagram
+{"n":"S:Source event: HTTP, scheduler:0:0|F:Public flow: started by a source:1:0|B:Sub-flow: reuse, caller owns errors:2:0|P:Private flow: reuse plus own error handling:2:1","e":"S>F:starts|F>B:flow-ref|F>P:flow-ref"}
+```
+
+Use `flow-ref` to call either kind. The difference is whose `error-handler` catches a failure inside.
+
 Decision guide:
 
 - **Sub-flow:** pure reuse of steps, caller owns error handling and threading.
@@ -932,6 +1012,16 @@ Decision guide:
 ### 5.3 Choice Router
 
 Evaluates routes in order; first match wins; `<otherwise>` is the fallback.
+
+> **Imagine:** A sorting-office clerk reading the postcode on each letter and dropping it into the first bag that matches. Letters that match no bag go into the "other" bag so nothing is lost.
+
+#### The picture: first match wins
+
+```diagram
+{"n":"E:Event in:0:1|A:when route 1 matches:1:0|B:when route 2 matches:1:1|O:otherwise: the fallback:1:2","e":"E>A:checked first|E>B:checked second|E>O:checked last"}
+```
+
+Only one route runs. The first `when` that evaluates to true is taken and the rest are skipped, and `otherwise` runs only if none matched.
 
 ```xml
 <flow name="route-by-channel">
@@ -957,6 +1047,16 @@ Evaluates routes in order; first match wins; `<otherwise>` is the fallback.
 ### 5.4 Scatter-Gather
 
 Sends the event to **all** routes **in parallel** and aggregates results into a list of `Message` objects, in route order. Each route gets a copy of the event; variables set inside routes do not leak out; the payload becomes `Array<Message>`:
+
+> **Imagine:** Asking three friends to check three shops for the same item at the same moment, and phoning you back with all three answers in the order you asked, however fast each one was.
+
+#### The picture: fan out, then gather in route order
+
+```sequence
+{"p":"F:Your flow|S:scatter-gather|A:Customer API|B:Orders API","m":"F>S:event|S>A:copy of the event, route 1|S>B:copy of the event, route 2|A>S:~result 1|B>S:~result 2|S>F:~payload is an array of 2 messages"}
+```
+
+Read the first result with `payload[0].payload`. The routes run in parallel, but the array is always in route order.
 
 ```xml
 <scatter-gather doc:name="Enrich from three systems">
@@ -1009,11 +1109,31 @@ Try routes in order; first one that *succeeds* provides the result; remaining ro
 </first-successful>
 ```
 
+> **Imagine:** Ringing the main number first. If nobody answers, ring the backup, and stop as soon as someone picks up. You never ring the backup if the main number answered.
+
+#### The picture: failover in order
+
+```diagram
+{"n":"E:Event:0:0|P:Route 1: primary service:1:0|S:Route 2: secondary service:2:0|R:!First success is the result:1:1","e":"E>P:try first|P>S:fails, try next|P>R:succeeds|S>R:succeeds"}
+```
+
+This is real failover because a failed route hands over to the next one. `round-robin` does not.
+
 If all routes fail, the last error propagates.
 
 ### 5.6 Round Robin
 
 Cycles one event through routes one at a time — simple load spreading without health awareness (unlike First Successful). Rarely used in production APIs; prefer load-balanced HTTP Request connector targets.
+
+> **Imagine:** A dealer handing out cards one at a time around the table. Each player gets the next card whether or not they are ready for it.
+
+#### The picture: one route per event, in turn
+
+```diagram
+{"n":"R:round-robin router:0:1|A:Route A: events 1, 3, 5:1:0|B:Route B: events 2, 4, 6:1:1","e":"R>A:odd events|R>B:even events"}
+```
+
+Each event goes to exactly one route, and nothing checks whether that route is healthy.
 
 ### 5.7 Async Scope
 
@@ -1026,6 +1146,16 @@ Processes the enclosed scope **without blocking** the main flow (fire-and-forget
 </async>
 ```
 
+> **Imagine:** Dropping a postcard in the box and walking away. You do not wait to see it delivered, and if it gets lost the post office tells nobody at your front door.
+
+#### The picture: the response does not wait for the async scope
+
+```sequence
+{"p":"C:Caller|M:Main flow|A:Async scope","m":"C>M:request|M>A:copy of the event|M>C:~response now, without waiting|A>A:side effect runs on another thread"}
+```
+
+Message 3 is sent before message 4 finishes. That is why an error inside the scope can never become the caller's response.
+
 The main flow does not wait; exceptions inside async are logged by the async exception strategy and never reach the caller's error handler. Use for side effects (logging, metrics) only — never for things the response depends on.
 
 ### 5.8 Until Successful
@@ -1037,6 +1167,16 @@ Retries an operation until it succeeds or max attempts are exhausted, with a del
     <http:request method="POST" path="/payments" config-ref="Payments_HTTP_Request_config"/>
 </until-successful>
 ```
+
+> **Imagine:** Redialling a busy number every two seconds, up to five times, then giving up and telling somebody. You keep the same number and the same message every time.
+
+#### The picture: retry with a fixed delay
+
+```sequence
+{"p":"F:Your flow|U:until-successful|P:Payment service","m":"F>U:event|U>P:attempt 1|P>U:~fails|U>P:attempt 2 after the delay|P>U:~succeeds|U>F:~continue with the result"}
+```
+
+If every attempt fails, the scope raises an error after `maxRetries` attempts and your error handler takes over.
 
 The retry budget uses an exponential strategy in some connector-level retry configs; the scope itself uses fixed delay. Note: non-repeatable payloads must be repeatable streams for retry to resend the body.
 
@@ -1056,6 +1196,16 @@ Gives any block its own error handler *and* can demarcate transactions:
 </try>
 ```
 
+> **Imagine:** A safety net under one trapeze act. If the performer falls, the net catches them locally and the rest of the show goes on. A different act has a different net, or relies on the big one stretched under the whole circus.
+
+#### The picture: a local error handler
+
+```diagram
+{"n":"F:Flow:0:0|T:try scope: block with its own error handler:1:0|H:on-error-continue: recover locally:2:0|P:on-error-propagate: error goes up:2:1","e":"F>T:event|T>H:error handled here|T>P:error rethrown"}
+```
+
+With `on-error-continue` the flow carries on after the scope. With `on-error-propagate` the error continues to the next handler up.
+
 ### 5.10 ForEach vs Parallel-ForEach vs Batch
 
 **ForEach:** iterates sequentially; payload becomes one item per iteration; the final payload is the *original* payload (processors inside see items). Use for ordered, dependent processing.
@@ -1069,7 +1219,27 @@ Gives any block its own error handler *and* can demarcate transactions:
 </foreach>
 ```
 
+> **Imagine:** Ticking items off a shopping list with a pen, one at a time and in order. When you finish, the list is exactly as it was handed to you.
+
+#### The picture: foreach, one after another
+
+```diagram
+{"n":"L:Payload: a list of items:0:0|I1:Item 1:1:0|I2:Item 2:2:0|I3:Item 3:3:0|R:!Original payload after the loop:3:1","e":"L>I1:start|I1>I2:then|I2>I3:then|I3>R:done"}
+```
+
+Each iteration sees one item, and the payload after the scope is the original one.
+
 **Parallel-ForEach:** same as foreach but concurrent with a configurable `maxConcurrency`; the aggregate payload is an array of item results (order preserved). Note: shared mutable `vars` across threads need care — avoid writing the same variable from parallel threads.
+
+> **Imagine:** Three cashiers serving three customers at once. It is faster, but if all three scribble on the same notepad (a shared `vars` entry) they overwrite each other.
+
+#### The picture: parallel-foreach
+
+```diagram
+{"n":"L:Array of items:0:1|A:Item 1 on thread A:1:0|B:Item 2 on thread B:1:1|C:Item 3 on thread C:1:2|R:!Array of results, order preserved:2:1","e":"L>A:maxConcurrency limits how many run at once|L>B:|L>C:|A>R:|B>R:|C>R:"}
+```
+
+The results come back as an array in the original order, even if item 3 finished first.
 
 **Batch Job:** for *large* volumes (thousands to millions) with chunked processing, load-and-phase semantics (`onComplete` reports statistics), and built-in failure handling:
 
@@ -1100,13 +1270,27 @@ Gives any block its own error handler *and* can demarcate transactions:
 
 Batch steps execute over record *groups*; `acceptPolicy="ONLY_FAILURE"` routes failures to a dedicated step; block sizes auto-tune.
 
+> **Imagine:** A postal sorting centre. Millions of parcels are loaded onto a belt, processed in stages by groups, failures are set aside for a special desk, and a final report says how many were delivered and how many were not.
+
+#### The picture: a batch job
+
+```diagram
+{"n":"L:Load phase: records into the queue:0:0|P:Process phase: steps over record groups:1:0|F:Step for failed records: ONLY_FAILURE:1:1|C:!onComplete: statistics:2:0","e":"L>P:records|P>F:a record fails|P>C:all done|F>C:all done"}
+```
+
+Use a batch job to sync data in volume. It is not meant for answering an API request that is waiting for a response.
+
 ### 5.11 Common Pitfalls
 
-- **Scatter-gather assumption of payload shape:** after the router, payload is `Array<Message>`, not your data — access `payload[N].payload`.
-- **Async for required work:** if the response needs the result, use request-reply (VM/HTTP) not `<async>`.
-- **Round-robin for failover:** it is not failover; use First Successful.
-- **Batch for request-reply:** batch is designed for triggering data-sync jobs, not synchronous API processing.
-- **Parallel-foreach shared vars:** two threads writing `vars.x` cause race conditions; write into a per-iteration accumulator or the payload array.
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| Assuming the payload shape after scatter-gather | The payload is `Array<Message>`, not your data | Access results as `payload[N].payload` |
+| Using `<async>` for required work | The response cannot wait for it, and its errors never reach the caller | Use request-reply (VM or HTTP) when the response needs the result |
+| Using round-robin for failover | It only spreads load and does not react to failure | Use First Successful |
+| Using batch for request-reply | Batch is designed to trigger data-sync jobs, not synchronous API processing | Keep batch for volume jobs and answer API calls with ordinary flows |
+| Sharing `vars` in parallel-foreach | Two threads writing `vars.x` cause race conditions | Write into a per-iteration accumulator or the payload array |
 
 ### 5.12 Self-Check
 
