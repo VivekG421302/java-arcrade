@@ -2682,6 +2682,16 @@ A complete test for an order-creation flow (in `src/test/munit/orders-process-te
 </munit:test>
 ```
 
+> **Imagine:** A driving test. The examiner first sets up the situation (the behavior section), then you drive the route (execution), then the examiner ticks the checklist (validation). The road is a closed track, so nothing real can be damaged.
+
+#### The picture: the three parts of an MUnit test
+
+```diagram
+{"n":"B:Behavior: set-event and mocks:0:0|E:Execution: run the flow under test:1:0|V:!Validation: assert-that and verify-call:2:0","e":"B>E:|E>V:"}
+```
+
+Keeping the three parts separate makes every test read the same way: given this input and these mocks, running the flow gives this result.
+
 ### 10.3 Mocking Processors & Connectors
 
 Mock any processor/connector so the test runs without real systems:
@@ -2714,6 +2724,16 @@ Mock any processor/connector so the test runs without real systems:
 </munit:behavior>
 ```
 
+> **Imagine:** A film set. The prop phone is not a real phone: it rings on cue and gives the scripted answer. The actors (your flow) behave exactly as they would with a real one.
+
+#### The picture: a mocked connector call
+
+```sequence
+{"p":"T:MUnit test|F:Flow under test|M:mock-when on http:request","m":"T>M:mock returns a fixed payload|T>F:run the flow|F>M:call http:request|M>F:~the fixed payload|F>T:~result to assert"}
+```
+
+The flow does not know the call was mocked, so the same test passes with no network and no real system.
+
 **Error testing:** to assert that a flow raises an expected error, set `expectedErrorType` on the `munit:test`:
 
 ```xml
@@ -2726,6 +2746,16 @@ Mock any processor/connector so the test runs without real systems:
 ```
 
 `expectedErrorType` asserts the raised error type — exactly what you raise with `raise-error`.
+
+> **Imagine:** A fire drill. You raise the alarm on purpose and check that the building reacts exactly as planned. A test that expects a specific error passes only when that error is really raised.
+
+#### The picture: testing the error path
+
+```diagram
+{"n":"T:munit:test with expectedErrorType:0:0|F:Flow raises APP:ORDER_NOT_FOUND:1:0|P:!Test passes only if that error type is raised:2:0","e":"T>F:run|F>P:matches"}
+```
+
+Test the error path as carefully as the happy path, because production sends you both.
 
 **DataWeave unit testing:** the practical pattern is a dedicated test that calls a flow or sub-flow containing the transform and asserts its output with `MunitTools`:
 
@@ -2744,6 +2774,16 @@ Mock any processor/connector so the test runs without real systems:
 ### 10.4 The MUnit Test Recorder
 
 In Studio: right-click a flow → **MUnit → Record test for this flow** — it captures the event as it passes each processor, then generates a suite with set-event, mocks (with real captured payloads), and a skeleton of assertions. Use it to bootstrap coverage, then: replace captured payloads with minimal fixtures, replace broad mocks with targeted ones, and add meaningful assertions — never leave recorded data (PII!) in test resources.
+
+> **Imagine:** A dashcam. You drive normally and it records everything. Afterwards you can replay the journey as a test.
+
+#### The picture: from a recording to a test suite
+
+```diagram
+{"n":"R:Record test for this flow:0:0|C:Captures the event at each processor:1:0|G:!Generates set-event, mocks with real payloads, assertion skeleton:2:0","e":"R>C:|C>G:"}
+```
+
+Recorded payloads can hold personal data, so sanitize them before you commit the fixtures.
 
 ### 10.5 Maven Build Configuration
 
@@ -2792,7 +2832,30 @@ Run: `mvn clean deploy -Denv=sandbox -Dap.clientId=... -Dap.clientSecret=... -Dm
 
 Local test: `mvn clean test` (MUnit runs, artifact not deployed).
 
+> **Imagine:** A relay race with one baton. The first leg tests it, the second packs it, and the third carries it to the stadium chosen by a flag. The baton (the artifact) is the same in every leg.
+
+#### The picture: test, package, deploy
+
+```diagram
+{"n":"T:mvn clean test: MUnit runs, nothing deployed:0:0|P:mvn package: the deployable JAR:1:0|D:mvn clean deploy -Denv=sandbox: Mule Maven Plugin:2:0","e":"T>P:tests pass|P>D:artifact is built once"}
+```
+
+Pass the environment with `-Denv`, and pass secrets such as `-DmasterKey` from your pipeline's secret store, never from a file in the project.
+
 ### 10.6 Environment Properties Strategy
+
+
+Each environment gets its own values, and secrets stay out of files.
+
+> **Imagine:** One uniform for every office, with a name tag pinned on at the door. The suit (the artifact) is identical everywhere, and the tag (the config file) says which office you are in.
+
+#### The picture: one artifact, one config file per environment
+
+```diagram
+{"n":"A:One artifact:0:1|D:config/dev.yaml:1:0|S:config/sandbox.yaml:1:1|P:config/prod.yaml:1:2","e":"A>D:env=dev|A>S:env=sandbox|A>P:env=prod"}
+```
+
+The `env` property picks the file at start-up, and passwords come from `${secure::...}` instead of the yaml.
 
 - One config directory: `src/main/resources/config/dev.yaml`, `sandbox.yaml`, `prod.yaml` — select via `<configuration-properties file="config/${env}.yaml"/>`.
 - Secrets never in files: `${secure::db.password}` resolved at runtime from env vars / Runtime Manager properties / Secrets Manager.
@@ -2816,9 +2879,32 @@ anypoint-cli-v4 runtime-mgr cloudhub2 application restart orders-process-api-san
 anypoint-cli-v4 runtime-mgr cloudhub2 application logs orders-process-api-sandbox --follow
 ```
 
+> **Imagine:** A remote control for the platform. Instead of clicking through the console, you press the same buttons from a script, the same way every time.
+
+#### The picture: one CLI, three platform tools
+
+```diagram
+{"n":"S:Script or pipeline:0:1|C:Anypoint CLI with a Connected App:1:1|R:Runtime Manager: deploy:2:0|A:API Manager: manage instances:2:1|X:Exchange: publish assets:2:2","e":"S>C:|C>R:|C>A:|C>X:"}
+```
+
+Authenticate with a Connected App so the pipeline survives staff changes.
+
 CLI also manages API Manager instances, Exchange publishing, and MQ. Use Connected Apps (client credentials) — never user passwords in CI.
 
 ### 10.8 Reference CI/CD Pipeline (Jenkins/GitHub Actions-style stages)
+
+
+A reference pipeline has seven stages, and a failure at any stage stops the line.
+
+> **Imagine:** A factory line with quality gates. Nothing moves to the next station until the previous one passes, and a person signs off before anything is shipped to customers.
+
+#### The picture: the seven stages
+
+```diagram
+{"n":"C:Checkout and verify:0:0|P:Package:1:0|S:Deploy to Sandbox:2:0|T:Contract tests:3:0|A:Manual approval:3:1|D:Deploy to Production, smoke test:2:1|R:!Rollback: redeploy the previous JAR:1:1","e":"C>P:|P>S:|S>T:|T>A:|A>D:approved|D>R:smoke test fails"}
+```
+
+Keep every artifact in Nexus or Artifactory with an immutable version, because the rollback stage needs the previous JAR.
 
 1. **Checkout** → `mvn clean verify` (MUnit + static checks).
 2. **Package** → `mvn package` produces the deployable JAR.
@@ -2849,11 +2935,15 @@ pipeline {
 
 ### 10.9 Common Pitfalls
 
-- **Tests hitting real systems** in CI — every connector must be mocked or pointed at containerized fakes; CI must not depend on the network.
-- **Recorded payloads with PII** committed to Git — sanitize fixtures.
-- **`latest` tag or mutable versions in Exchange dependencies** — pin fragment/connector versions for reproducible builds.
-- **Deploying with a personal user's credentials** — rotate-resistant Connected Apps only.
-- **No smoke test post-deploy** — a green pipeline that deploys a broken app is worse than a red one; always run a synthetic transaction.
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| Tests hitting real systems in CI | The pipeline depends on the network and fails for reasons unrelated to your code | Mock every connector or point it at containerized fakes |
+| Recorded payloads with personal data committed to Git | Private data leaks into the repository | Sanitize fixtures |
+| `latest` or mutable versions in Exchange dependencies | Builds are not reproducible | Pin fragment and connector versions |
+| Deploying with a personal user's credentials | The pipeline breaks when the person leaves or rotates the password | Use Connected Apps only |
+| No smoke test after deploy | A green pipeline that deploys a broken app is worse than a red one | Always run a synthetic transaction |
 
 ### 10.10 Practice Exercise
 
@@ -2880,6 +2970,16 @@ Structured, contextual, sampled logging:
     ++ ' lineCount=' ++ sizeOf(payload.lines)
 ]"/>
 ```
+
+> **Imagine:** A ship's logbook. The captain writes at departures, arrivals and incidents, not every wave. Passengers' passport numbers never go in it, and each section of the ship has its own heading so the captain can ask for more detail about one area only.
+
+#### The picture: log at the boundaries
+
+```diagram
+{"n":"E:Entry log: correlationId and path:0:0|X:External call log: duration:1:0|R:Exit log: status and duration:2:0|F:!Error log: errorType and correlationId:1:1","e":"E>X:|X>R:ok|X>F:on failure"}
+```
+
+Four well-chosen lines per request tell the story. A line per item in a loop hides it.
 
 Rules:
 
@@ -2908,11 +3008,31 @@ Propagate a correlation ID across every hop — generated at the edge, forwarded
 </flow>
 ```
 
+> **Imagine:** A parcel tracking number. Every depot scans the same number, so the whole journey can be rebuilt afterwards, even when the parcel changes vans.
+
+#### The picture: a correlation ID across an async boundary
+
+```sequence
+{"p":"C:Client|E:Experience API|P:Process API|Q:Queue|W:Consumer flow","m":"C>E:request with x-correlation-id|E>P:forward the same ID|P>Q:publish with the ID as a message property|Q>W:deliver|W>W:rehydrate the ID from the properties"}
+```
+
+Message 5 is the one people forget. Without it the trace stops at the queue.
+
 In Anypoint Monitoring, trace by the ID; in logs, grep `correlationId=...`. For JMS/AMQ publish, carry it as a message property and rehydrate in the consumer flow from `attributes.properties.userProperties` — do not let the ID die at asynchronous boundaries.
 
 ### 11.4 Idempotency & Reliability Patterns
 
 **Idempotent receiver** (see §7.6 Object Store pattern): store key → process → store result; on duplicate return stored result. Combined with `failIfPresent`, the store acts as a lock.
+
+> **Imagine:** A cashier who sees the same receipt number twice and refuses to refund it twice. The first time the sale is processed and recorded, the second time the recorded answer is returned.
+
+#### The picture: an idempotent receiver
+
+```sequence
+{"p":"C:Client|F:Flow|O:Object Store","m":"C>F:request with key K|F>O:store key K with failIfPresent|O>F:~stored, first time|F>C:~process and return the result|C>F:retry with key K|F>O:store key K with failIfPresent|O>F:~already present|F>C:~return the stored result"}
+```
+
+Messages 1 to 4 are the first request. Messages 5 to 8 are a retry that does no work twice.
 
 **Watermarking** for polling (databases, files, SFTP):
 
@@ -2925,11 +3045,54 @@ In Anypoint Monitoring, trace by the ID; in logs, grep `correlationId=...`. For 
 
 The runtime persists the watermark in Object Store (or memory with `autoPersist` off); on restart, processing resumes from the last persisted watermark — with at-least-once semantics, so make consumers idempotent.
 
+> **Imagine:** A bookmark in a book. After a break you resume at the bookmark, but you might re-read the last page. That is at-least-once reading.
+
+#### The picture: a watermark
+
+```diagram
+{"n":"P:Poll the source:0:0|W:Watermark persisted in Object Store:1:0|R:Restart resumes from the last watermark:2:0|D:!Last records may be seen twice, so make consumers idempotent:2:1","e":"P>W:save|W>R:after a restart|R>D:at-least-once"}
+```
+
+The watermark guarantees nothing is skipped. It cannot promise nothing is repeated.
+
 **Guaranteed delivery:** durable queue + MANUAL ack + retry + DLQ; transactional outbox pattern for DB→MQ atomicity (write event row in the same TX as state change, relay publishes to MQ).
+
+> **Imagine:** Registered post. The parcel waits at the depot until it is signed for, is retried when nobody is home, and after enough failed tries goes to the problem shelf for a person to look at.
+
+#### The picture: guaranteed delivery
+
+```diagram
+{"n":"Q:Durable queue:0:0|C:Consumer with MANUAL ack:1:0|R:Retry:2:0|D:!Dead-letter queue:2:1","e":"Q>C:deliver|C>R:fails|R>D:retries used up"}
+```
+
+Nothing is acknowledged until the work is durable, and nothing is retried forever.
 
 **Circuit breaker:** wrap unstable calls with retry + fallback + metrics; use First Successful for known alternates.
 
+> **Imagine:** A fuse box. When a faulty appliance keeps tripping the circuit, you stop feeding it and switch to a backup instead of letting it burn the house.
+
+#### The picture: a circuit breaker
+
+```diagram
+{"n":"C:Call an unstable service:0:0|R:Retry with limits:1:0|F:Fallback or First Successful alternate:2:0|M:!Metrics record the failure rate:2:1","e":"C>R:fails|R>F:still failing|F>M:record"}
+```
+
+Put a limit on retries and decide in advance what the fallback is, so a sick dependency does not take your API down with it.
+
 ### 11.5 Sizing: Workers, vCores, Memory
+
+
+Sizing is a trade between memory, concurrency and availability.
+
+> **Imagine:** One big truck or two smaller ones. The big truck carries more, but while it is in the garage no deliveries happen. With two smaller trucks one keeps working while the other is serviced.
+
+#### The picture: availability during a deploy
+
+```diagram
+{"n":"L:Load:0:1|A:One 1 vCore worker: down during a deploy:1:0|B:Two 0.5 vCore replicas: one is always serving:1:1","e":"L>A:|L>B:"}
+```
+
+Replicas also make rolling updates possible on CloudHub 2.0.
 
 - **1 vCore** ≈ 1 GB total heap region guidance; 0.1/0.2 vCore options for dev/low traffic (Studio/CloudHub 2 sizing differs — check current docs; the rule of thumb: more vCores → more heap and more scheduler pool capacity).
 - Heap drivers: payload size × concurrent requests (streaming lowers this sharply), DataWeave complexity, MUnit not relevant at runtime.
@@ -2938,7 +3101,28 @@ The runtime persists the watermark in Object Store (or memory with `autoPersist`
 
 JVM flags (customer-hosted) tune via wrapper.conf; on CloudHub, rely on vCore scaling rather than flags.
 
+#### Which Mule version? (quick reference)
+
+| Feature | Applies from |
+| --- | --- |
+| Java 17 manages memory differently from Java 8, and in some cases it commits to heap earlier, so heap graphs can look different after an upgrade | Mule 4.6 |
+
+Check your heap and GC dashboards again after you upgrade from Java 8 or 11 to Java 17, before you decide the app needs a bigger size.
+
 ### 11.6 Monitoring & Alerting
+
+
+Monitoring has four layers: platform dashboards, alerts, API analytics, and health endpoints that you build yourself.
+
+> **Imagine:** A car dashboard. Gauges show what is happening now (dashboards), warning lights call for attention (alerts), the trip computer shows the history (analytics), and the engine's self-check lamp tells you if it can start (health endpoints).
+
+#### The picture: four ways to notice a problem
+
+```diagram
+{"n":"M:Anypoint Monitoring: dashboards and log search:0:0|R:Runtime Manager alerts:1:0|A:API Manager analytics:2:0|H:/health and /ready endpoints in your app:3:0|O:!You find out before your users do:1:1","e":"M>O:graphs|R>O:alerts|A>O:analytics|H>O:probes"}
+```
+
+Wire the load balancer's health checks to `/ready` so a replica whose dependencies are down is taken out of rotation.
 
 - **Anypoint Monitoring:** log search by correlationId, dashboards (CPU, heap, request counts, response codes), and alerts on thresholds.
 - **Runtime Manager alerts:** application down, high memory, high CPU, custom notification events (`<notification>` element) for business conditions.
@@ -2973,7 +3157,30 @@ JVM flags (customer-hosted) tune via wrapper.conf; on CloudHub, rely on vCore sc
 **Intermittent 5xx:**
 1. First Successful / Until Successful configs; error types being caught too broadly (ANY swallowing real bugs — audit `on-error-continue` handlers).
 
+> **Imagine:** A doctor's differential diagnosis. Start from the symptom, check the most likely causes in order, narrow it down, treat the cause, then confirm the patient got better.
+
+#### The picture: the troubleshooting loop
+
+```diagram
+{"n":"S:Symptom: latency, memory, message loss, 5xx:0:0|D:Check Monitoring dashboards and logs by correlationId:1:0|C:Narrow it: streaming, thread pools, heap dump, ack modes:2:0|F:!Fix the cause, then confirm on the dashboards:3:0","e":"S>D:start here|D>C:narrow|C>F:fix"}
+```
+
+Change one thing at a time. If you change three, you will not know which one helped.
+
 ### 11.8 Deployment & Reliability Tactics
+
+
+Reliability comes from how you deploy as much as from how you build.
+
+> **Imagine:** Changing a train's driver at a station without stopping the line. A spare train is always ready, so passengers are never left on the platform.
+
+#### The picture: deploying without downtime
+
+```diagram
+{"n":"U:Rolling update on CloudHub 2.0:0:0|R:Replicas replaced one at a time:1:0|N:N plus 1 capacity keeps serving:2:0|Q:!Queue-based load leveling and edge rate limits absorb bursts:2:1","e":"U>R:one at a time|R>N:capacity stays|N>Q:and for bursts"}
+```
+
+Practise the failure before production depends on it: kill a worker in Sandbox and watch failover and the DLQ.
 
 - **Zero-downtime:** CloudHub 2 rolling updates across replicas; keep N+1 capacity.
 - **Backpressure:** rate limiting at the edge (policy) + queue-based load leveling for downstreams that can't burst.
@@ -2981,10 +3188,14 @@ JVM flags (customer-hosted) tune via wrapper.conf; on CloudHub, rely on vCore sc
 
 ### 11.9 Common Pitfalls
 
-- **Repeatable in-memory streams as the default** on memory-constrained workers → OOM under load; choose the strategy per flow.
-- **Logging inside parallel-foreach per item** at INFO — log floods hide signal; aggregate after the scope.
-- **No DLQ monitoring** — messages silently pile up until the queue expires.
-- **Autoscaling without idempotency** — a retried request creates duplicate business records.
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| Repeatable in-memory streams as the default | Memory-constrained workers run out of memory under load | Choose the streaming strategy per flow |
+| Logging per item inside `parallel-foreach` at INFO | Log floods hide the signal | Aggregate and log after the scope |
+| No DLQ monitoring | Messages pile up silently until the queue expires | Alert on dead-letter queue depth |
+| Autoscaling without idempotency | A retried request creates duplicate business records | Make receivers idempotent first |
 
 ### 11.10 Self-Check
 
