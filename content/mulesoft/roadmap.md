@@ -33,11 +33,31 @@ Inventory System --> Shipping System
 
 With `n` systems, the number of potential point-to-point connections approaches `n × (n − 1)`, each with its own protocol, data format, error semantics, and ownership. Every change ripples unpredictably.
 
+> **Imagine:** A town where every shop owner phones every other shop owner on a separate line, and each speaks a different language. One new shop means a new line and a new interpreter for every neighbour. An integration platform is the central telephone exchange with interpreters built in: each shop connects once and can reach everyone.
+
+#### The picture: from spaghetti to one hub
+
+```diagram
+{"n":"A:Order system:0:0|B:Sales system:0:1|C:Inventory system:2:0|D:Shipping system:2:1|H:!Integration layer: connect, transform, route, secure:1:0","e":"A>H:connect once|B>H:connect once|H>C:routes|H>D:routes"}
+```
+
+Four systems need four connections to the hub instead of up to twelve direct ones, and adding a fifth system adds one connection, not four.
+
 Integration platforms solve this by centralizing connectivity, transformation, routing, security, and observability in one governed layer.
 
 ### 1.3 ESB vs. API-Led Connectivity
 
 **Enterprise Service Bus (ESB).** A classic ESB is a centralized middleware bus through which all systems communicate. Messages are routed, transformed, and mediated on the bus. Strengths: decoupling, protocol bridging. Weaknesses: the bus becomes a single monolith, ownership is centralized in one team, changes require redeployment of shared artifacts, and reuse is limited to "the bus team."
+
+> **Imagine:** One bus company runs every route in the city. Any change to any route must be approved, scheduled and redeployed by the single depot that owns the buses, so that depot becomes the bottleneck for the whole city. That is a classic `ESB`: powerful, but one shared machine owned by one team.
+
+#### The picture: everything queues behind one bus
+
+```diagram
+{"n":"S1:Sales:0:0|S2:Orders:0:1|S3:Inventory:0:2|B:!One central ESB owned by one team:1:1|T1:Billing:2:0|T2:Shipping:2:1|T3:CRM:2:2","e":"S1>B|S2>B|S3>B|B>T1|B>T2|B>T3"}
+```
+
+Every arrow passes through the same box, so every change, however small, waits in the same queue.
 
 **API-led connectivity.** MuleSoft's architectural approach treats every integration as a product — an API with a contract, owner, SLAs, and lifecycle. APIs are organized in three layers:
 
@@ -47,17 +67,52 @@ Integration platforms solve this by centralizing connectivity, transformation, r
 | **Process API** | Orchestrate multiple System APIs into business processes | `order-fulfillment-process-api`, `payment-process-api` | Experience APIs |
 | **Experience API** | Tailor data for a specific consumer channel | `mobile-order-experience-api`, `partner-portal-experience-api` | Mobile apps, web apps, partners |
 
+> **Imagine:** A restaurant. Customers talk to the waiter (`Experience API`), the waiter talks to the head chef who coordinates the meal (`Process API`), and the chef talks to the specialist stations: grill, pastry, cold store (`System API`). A customer never walks into the freezer, and the grill never takes table orders.
+
+#### The picture: each layer calls the one below
+
+```diagram
+{"n":"M:Mobile app or partner portal:0:0|E:Experience API:1:0|P:Process API:2:0|S:System API:3:0|R:!System of record:3:1","e":"M>E:calls|E>P:calls|P>S:calls|S>R:wraps"}
+```
+
+Each arrow points exactly one layer down. An arrow that jumps a layer, such as an Experience API calling a System API directly, breaks the rule.
+
 Key principle: **a layer only calls the layer directly below it.** Experience APIs call Process APIs; Process APIs call System APIs. System APIs never call Experience APIs. This layering eliminates circular dependencies and makes the network composable.
 
 ### 1.4 Application Networks
 
-An Application Network is the emergent graph of applications and APIs connected through API-led connectivity. Each new API increases the value of every other API because it becomes available for composition. Governance is achieved through:
+An Application Network is the emergent graph of applications and APIs connected through API-led connectivity. Each new API increases the value of every other API because it becomes available for composition.
+
+> **Imagine:** A street of shops that lend each other tools. Every new shop can borrow everything already on the shelves and adds its own tools to them, so the whole street gets more useful with each newcomer. An `application network` works the same way: each new `API` is built partly from finished ones.
+
+#### The picture: a new API reuses what already exists
+
+```diagram
+{"n":"A:Customer API:0:0|B:Order API:1:0|C:Pricing API:2:0|D:Shipping API:0:1|E:!New Loyalty API:1:1","e":"E>A:reuses|E>B:reuses|E>C:reuses|D>B:reuses"}
+```
+
+The Loyalty API is mostly composition, so it ships in days instead of weeks. That is the value that grows with every published API.
+
+Governance is achieved through:
 
 - **API contracts** (RAML/OAS) published to Exchange.
 - **Reusable API fragments** (data types, traits, security schemes) shared across teams.
 - **API Manager policies** (throttling, authentication, threat protection) applied centrally without changing code.
 
 ### 1.5 Integration Patterns Mapped to Mule 4
+
+
+Every classic integration pattern has a matching Mule 4 construct, so you choose the pattern first and the construct follows.
+
+> **Imagine:** Posting things. A registered letter makes you wait for the signed receipt (`request-reply`). Dropping a postcard in the box lets you walk away (`fire-and-forget`). A newspaper subscription delivers to everyone who signed up (`publish-subscribe`). A sorting office reads the postcode and picks the van (`content-based routing`).
+
+#### The picture: request-reply and fire-and-forget in one flow
+
+```sequence
+{"p":"C:Client|M:Mule flow|S:Order system|Q:Queue","m":"C>M:POST /orders|M>S:create the order|S>M:~order id|M>Q:publish ORDER_CREATED|M>C:~201 with order id"}
+```
+
+Steps 1 to 4 are request-reply: the client waits for the answer. Step 4 is fire-and-forget: the flow hands the event to the queue and does not wait for anyone who reads it.
 
 | Pattern | Mule 4 implementation |
 |---|---|
@@ -73,9 +128,13 @@ An Application Network is the emergent graph of applications and APIs connected 
 
 ### 1.6 Common Pitfalls
 
-- **Skipping the contract.** Writing flows before the API contract leads to drift between design and implementation. Always design the API in Design Center first (API-first).
-- **Layer violations.** An Experience API calling a System API directly works on day one and becomes an unmaintainable dependency graph by month three.
-- **Treating System APIs as databases.** System APIs should expose business capabilities (e.g., "create order"), not raw CRUD over tables.
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| Skipping the contract | Flows are written before the `API` is designed, so design and implementation drift apart | Design the API first in `Design Center` (API-first) |
+| Layer violations | An `Experience API` that calls a `System API` directly works on day one and is an unmaintainable dependency graph by month three | Call only the layer directly below |
+| Treating System APIs as databases | They expose raw CRUD over tables instead of business capabilities | Expose capabilities such as "create order" |
 
 ### 1.7 Self-Check
 
