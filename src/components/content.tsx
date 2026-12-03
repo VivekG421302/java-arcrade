@@ -21,7 +21,7 @@ if (!('variable' in Prism.languages.java)) {
   })
 }
 
-const ALIAS: Record<string, string> = { xml: 'markup', html: 'markup', sh: 'bash', shell: 'bash', yml: 'yaml' }
+const ALIAS: Record<string, string> = { xml: 'markup', html: 'markup', sh: 'bash', shell: 'bash', yml: 'yaml', dataweave: 'javascript', dw: 'javascript', groovy: 'clike' }   // DataWeave has no Prism grammar; its syntax is close to JavaScript
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export function highlight(code: string, lang: string) {

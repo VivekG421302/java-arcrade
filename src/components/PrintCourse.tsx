@@ -1,4 +1,4 @@
-import { BookOpen, ChevronLeft, ChevronRight, Coffee, Cog, Database, Printer, ScrollText, X } from 'lucide-react'
+import { BookOpen, ChevronLeft, ChevronRight, Coffee, Cog, Database, Plug, Printer, ScrollText, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useCourse } from '../hooks/useCourse'
@@ -10,6 +10,7 @@ const THEME = {
   java: { accent: '#f59e0b', soft: '#fcd34d', Icon: Coffee, label: 'Java Backend Mastery' },
   rust: { accent: '#fb923c', soft: '#fdba74', Icon: Cog, label: 'Rust Backend Mastery' },
   postgres: { accent: '#38bdf8', soft: '#7dd3fc', Icon: Database, label: 'PostgreSQL & pgAdmin 4' },
+  mulesoft: { accent: '#22d3ee', soft: '#67e8f9', Icon: Plug, label: 'MuleSoft & Mule 4' },
 } as const
 
 type PartId = 'roadmap' | 'tests' | 'questions' | 'anti' | 'scen' | 'proj' | 'papers' | 'key'

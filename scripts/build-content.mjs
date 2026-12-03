@@ -239,7 +239,15 @@ const postgres = {
   projects: loadProjects('content/postgres/projects.md'),
 }
 
-fs.writeFileSync('src/content.json', JSON.stringify({ java, rust, postgres }))
+// MuleSoft: roadmap only (module tests live in src/lib/tests.ts); the IDE is hidden for this course.
+const muleRoad = parseRoadmap('content/mulesoft/roadmap.md', 'mu')
+const mulesoft = {
+  phases: muleRoad.phases, questions: [],
+  antiPatterns: muleRoad.antiPatterns, antiMatrix: muleRoad.antiMatrix, scenarios: muleRoad.scenarios, scenarioMatrix: muleRoad.scenarioMatrix,
+  projects: loadProjects('content/mulesoft/projects.md'),
+}
+
+fs.writeFileSync('src/content.json', JSON.stringify({ java, rust, postgres, mulesoft }))
 // Hands-on exercises placed between roadmap sections: src/exercises.json = { java: [...], rust: [...], postgres: [...] }
 const exercises = { java: loadExercises('content/exercises/java'), rust: loadExercises('content/exercises/rust'), postgres: loadExercises('content/exercises/postgres') }
 fs.writeFileSync('src/exercises.json', JSON.stringify(exercises))
@@ -248,3 +256,4 @@ const sum = (c) => `phases=${c.phases.length} sections=${c.phases.reduce((s, p) 
 console.log('java: ' + sum(java))
 console.log('rust: ' + sum(rust))
 console.log('postgres: ' + sum(postgres))
+console.log('mulesoft: ' + sum(mulesoft))

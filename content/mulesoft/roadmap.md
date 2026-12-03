@@ -1,0 +1,2178 @@
+# PART 1: THE MULESOFT ROADMAP
+
+## Module 1: Course Overview, Prerequisites & Integration Fundamentals
+
+### Before you start
+
+**Version:** 1.0 | **Format:** Standalone Markdown Course | **Audience:** Integration developers, solutions architects, DevOps engineers
+
+**Prerequisites:** Basic knowledge of REST APIs and HTTP, JSON and XML basics, general Java ecosystem familiarity (not required to write Mule apps, but useful for classloading and troubleshooting), familiarity with Maven concepts, and a working Anypoint Platform trial account.
+
+
+### 1.1 Learning Objectives
+
+By the end of this module you will be able to:
+
+- Explain the difference between point-to-point integration, Enterprise Service Bus (ESB) integration, and API-led connectivity.
+- Describe the three API-led connectivity layers: System, Process, and Experience.
+- Explain what an Application Network is and why it matters for enterprise architecture.
+- Identify the main integration patterns (request-reply, fire-and-forget, publish-subscribe, content-based routing) and map them to MuleSoft constructs.
+
+### 1.2 Why Integration Is Hard
+
+Enterprise systems are heterogeneous: a retail bank may run a COBOL core-banking system, a Salesforce CRM, a Snowflake data warehouse, and a dozen REST and SOAP services written in different decades by different teams. Integrating them with direct point-to-point connections produces a fragile "spaghetti architecture":
+
+```
+Order System --> Sales System
+Order System --> Inventory System
+Order System --> Shipping System
+Sales System --> Inventory System
+Sales System --> Shipping System
+Inventory System --> Shipping System
+```
+
+With `n` systems, the number of potential point-to-point connections approaches `n × (n − 1)`, each with its own protocol, data format, error semantics, and ownership. Every change ripples unpredictably.
+
+Integration platforms solve this by centralizing connectivity, transformation, routing, security, and observability in one governed layer.
+
+### 1.3 ESB vs. API-Led Connectivity
+
+**Enterprise Service Bus (ESB).** A classic ESB is a centralized middleware bus through which all systems communicate. Messages are routed, transformed, and mediated on the bus. Strengths: decoupling, protocol bridging. Weaknesses: the bus becomes a single monolith, ownership is centralized in one team, changes require redeployment of shared artifacts, and reuse is limited to "the bus team."
+
+**API-led connectivity.** MuleSoft's architectural approach treats every integration as a product — an API with a contract, owner, SLAs, and lifecycle. APIs are organized in three layers:
+
+| Layer | Purpose | Examples | Consumer |
+|---|---|---|---|
+| **System API** | Expose raw capability of a system of record, one-to-one with the system | `customers-system-api`, `orders-system-api` | Process APIs (and other System APIs) |
+| **Process API** | Orchestrate multiple System APIs into business processes | `order-fulfillment-process-api`, `payment-process-api` | Experience APIs |
+| **Experience API** | Tailor data for a specific consumer channel | `mobile-order-experience-api`, `partner-portal-experience-api` | Mobile apps, web apps, partners |
+
+Key principle: **a layer only calls the layer directly below it.** Experience APIs call Process APIs; Process APIs call System APIs. System APIs never call Experience APIs. This layering eliminates circular dependencies and makes the network composable.
+
+### 1.4 Application Networks
+
+An Application Network is the emergent graph of applications and APIs connected through API-led connectivity. Each new API increases the value of every other API because it becomes available for composition. Governance is achieved through:
+
+- **API contracts** (RAML/OAS) published to Exchange.
+- **Reusable API fragments** (data types, traits, security schemes) shared across teams.
+- **API Manager policies** (throttling, authentication, threat protection) applied centrally without changing code.
+
+### 1.5 Integration Patterns Mapped to Mule 4
+
+| Pattern | Mule 4 implementation |
+|---|---|
+| Request-reply synchronous | HTTP Listener + flow processing + HTTP response |
+| Fire-and-forget | One-way JMS/AMQ publish, VM queue hand-off, or `<async>` scope |
+| Publish-subscribe | Anypoint MQ/JMS topic, Kafka consumer groups |
+| Content-based routing | `<choice>` router |
+| Scatter-gather (fan-out/aggregate) | `<scatter-gather>` router |
+| Retry with backoff | `<until-successful>` scope, or retry mechanism on connectors |
+| Idempotent receiver | Idempotency key stored in Object Store / Database before processing |
+| Claim check | Store payload in Object Store, pass reference ID onward |
+| Dead letter channel | Anypoint MQ/JMS dead-letter queue |
+
+### 1.6 Common Pitfalls
+
+- **Skipping the contract.** Writing flows before the API contract leads to drift between design and implementation. Always design the API in Design Center first (API-first).
+- **Layer violations.** An Experience API calling a System API directly works on day one and becomes an unmaintainable dependency graph by month three.
+- **Treating System APIs as databases.** System APIs should expose business capabilities (e.g., "create order"), not raw CRUD over tables.
+
+### 1.7 Self-Check
+
+1. Name the three API-led layers and state which layer may call which.
+2. Why does a classic ESB scale poorly as an organizational model even when it scales technically?
+3. Which Mule router implements the scatter-gather pattern? Which scope implements retry-with-backoff?
+
+*(Answers: 1. System→Process→Experience; a layer calls only the one directly below. 2. Centralized ownership and a shared monolithic artifact. 3. Scatter-Gather router; Until Successful scope.)*
+
+---
+## Module 2: The Anypoint Platform Ecosystem
+
+### 2.1 Learning Objectives
+
+- Identify every major component of Anypoint Platform and its role in the API lifecycle.
+- Navigate between Design Center, Exchange, API Manager, Runtime Manager, and Access Management.
+- Understand where each platform capability lives (cloud control plane vs. data plane / runtime).
+
+### 2.2 Platform Map
+
+Anypoint Platform is a unified platform for designing, building, deploying, operating, and governing APIs and integrations. Conceptually it splits into:
+
+- **Control plane (cloud/SaaS):** Design Center, Exchange, API Manager, Runtime Manager UI, Access Management, Monitoring, Secrets Manager, Anypoint MQ control plane.
+- **Data plane (runtime):** Mule runtime engines (CloudHub workers, customer-hosted runtimes, Runtime Fabric), Object Store v2, Anypoint MQ brokers.
+
+#### 2.2.1 Anypoint Studio
+
+Eclipse-based desktop IDE for building Mule 4 applications. Provides the visual drag-and-drop flow editor, DataWeave editor with live preview, MUnit test runner, debugger, and embedded Mule runtime for local testing. Apps are Maven projects (`pom.xml` + `src/main/mule/*.xml` + `src/main/resources`).
+
+#### 2.2.2 Design Center
+
+Web-based tool with two modes:
+
+- **API designer:** author RAML 1.0 or OAS 3.x specs, use the mocking service for a live mock, generate API fragments, and publish to Exchange.
+- **Flow designer:** browser-based flow authoring aimed at citizen integrators (MuleSoft Composer adjacent). Pro developers use Studio; the course uses Design Center primarily for API specs.
+
+#### 2.2.3 Exchange
+
+The enterprise asset repository. Holds APIs, connectors, templates, examples, fragments, policies, and custom assets. Every asset has a versioned lifecycle (development → stable / deprecated) and visibility controlled by business groups. Publishing to Exchange is how teams discover and reuse assets across business groups.
+
+#### 2.2.4 API Manager
+
+Centrally manage APIs: create API instances (tracked via API Autodiscovery), apply policies (rate limiting, JWT validation, client ID enforcement, IP allow-listing), manage SLAs and client applications, register alert rules, and view analytics. API Manager registers a lightweight proxy/agent in the runtime that enforces policies at request time without redeploying the app.
+
+#### 2.2.5 Runtime Manager
+
+Deploy and manage Mule applications and API proxies to:
+
+- **CloudHub:** MuleSoft-managed AWS/GCP/Azure-hosted workers (1 vCore = 0.5 GB heap default sizing guidance).
+- **CloudHub 2.0:** Kubernetes-based managed runtime with replicas, autoscaling, and private space support.
+- **Customer-hosted / Hybrid:** runtime you install on your own servers, registered with the platform via an agent, controlled from Runtime Manager.
+- **Runtime Fabric (RTF):** containerized self-managed runtime for your own Kubernetes/OpenShift.
+
+Runtime Manager handles logs, insights, alerts, scheduled jobs (via scheduler configs), worker sizing, and zero-downtime deployments on supported targets.
+
+#### 2.2.6 Access Management
+
+Central identity and access: users, business groups (hierarchical tenancy), environments (Design/Sandbox/Production), roles and permissions, identity providers (SAML/OIDC SSO), connected apps (OAuth-based programmatic access — required for CLI and CI/CD), and client providers for API Manager OAuth.
+
+#### 2.2.7 Anypoint Monitoring
+
+Logs, dashboards, and tracing across deployed apps. Supports log search, custom dashboards, and (with Titanium subscription) advanced tracing and business insights. Data retention and metrics depth depend on subscription tier.
+
+#### 2.2.8 Anypoint MQ
+
+Cloud-native messaging: FIFO and standard queues, message exchanges (topics), dead-letter queues, and Scheduled Delivery / Delay Delivery. Uses an Anypoint MQ connector in Mule, with REST admin API and CLI for management. Billing is based on API requests and message units (1 unit ≈ 64 KB chunk).
+
+### 2.3 End-to-End API Lifecycle on the Platform
+
+1. Design the API in Design Center (RAML/OAS) → publish to Exchange.
+2. Implement in Studio using APIKit (scaffolds flows from the spec).
+3. Test locally with MUnit.
+4. Deploy via Runtime Manager or CI/CD (Maven plugin / CLI).
+5. Register via API Autodiscovery in API Manager.
+6. Apply policies; manage client apps and SLAs.
+7. Monitor with Anypoint Monitoring; iterate.
+
+### 2.4 Common Pitfalls
+
+- **Environments confusion:** API instances and deployments are scoped per environment. Copying an app to production without updating `env` and the API instance ID breaks Autodiscovery. Use Maven profiles / environment properties.
+- **Connected apps:** CI/CD pipelines must use Connected Apps (client credentials grant) with the right scopes, not personal user credentials.
+- **Exchange versioning:** Changing a published API's major contract requires a new major version (`/customers/v2`), not editing the stable asset in place.
+
+### 2.5 Practice Exercise
+
+Sign up for an Anypoint Platform trial. Create a business group structure: `Acme Corp` → `Retail BG`. Inside it, create three environments (Design, Sandbox, Production). In Design Center, create a blank API specification named `inventory-system-api` using RAML 1.0 with one resource `GET /items`. Enable the mocking service, call the mock with `curl`, and publish version `1.0.0` to Exchange. Confirm you can see it in Exchange under your business group.
+
+---
+## Module 3: Mule 4 Architecture & Core Concepts
+
+### 3.1 Learning Objectives
+
+- Describe the Mule Event model: payload, attributes, variables.
+- Distinguish between event processors, scopes, routers, and components.
+- Explain Mule 4's execution engine and thread pools.
+- Understand classloading isolation and domain projects.
+
+### 3.2 The Mule Event
+
+Everything in Mule revolves around a **Mule Event** — the immutable data structure that flows through processors. A Mule Event has three parts:
+
+```
+MuleEvent
+├── Message
+│    ├── Attributes   (metadata: headers, query params, remote address — read-only, type varies per connector)
+│    └── Payload      (the body: Object — can be String, JSON, XML, POJO, stream, etc.)
+└── Variables         (name → value map you set with set-variable / set-payload-family operations)
+```
+
+Key rules:
+
+- **Attributes are read-only.** HTTP request attributes (`method`, `headers`, `queryParams`, `requestUri`, `listenerPath`, `remoteAddress`, `localAddress`, `scheme`, `version`) are exposed as a typed object; to change what goes out, you set outbound properties via the connector config (e.g., HTTP Request headers) or a response builder.
+- **Payload is the main body.** `set-payload` replaces it. After an HTTP Listener, the payload is the request body.
+- **Variables are scoped to the event and flow.** `set-variable` creates `vars.name`. A `flow-ref` passes the whole event, so variables set before the reference are visible inside the referenced flow or sub-flow. Without a `target` variable, changes the referenced flow makes to the payload or variables persist after it returns; with a `target`, the result is stored in that variable and the original payload and variables are left unchanged. Use variables for correlation IDs and derived values that later processors need.
+
+Example flow showing all three:
+
+```xml
+<flow name="demo-event-parts">
+    <http:listener path="/demo" config-ref="HTTP_Listener_config"/>
+    <set-variable variableName="correlationId" value="#[attributes.headers['x-correlation-id'] default uuid()]"/>
+    <set-variable variableName="customerTier"
+                  value="#[attributes.queryParams.tier default 'STANDARD']"/>
+    <set-payload value='#[{"receivedAt": now(), "tier": vars.customerTier}]'/>
+    <logger level="INFO" message="#['correlationId=' ++ vars.correlationId ++ ' payload=' ++ payload]"/>
+</flow>
+```
+
+Note `#[ ... ]` is a **DataWeave 2.0 expression** — Mule 4 uses DataWeave everywhere expressions are allowed (no more MEL from Mule 3).
+
+### 3.3 Event Processors Categories
+
+| Category | Examples |
+|---|---|
+| Sources (triggers) | HTTP Listener, Scheduler, JMS/AMQ Listener, File on-new-or-modified, VM Listener, Anypoint MQ subscriber |
+| Scopes | `<async>`, `<until-successful>`, `<try>`, `<foreach>`, `<parallel-foreach>`, `<batch:job>`, `<cache>`, `<transactional>` |
+| Routers | `<choice>`, `<scatter-gather>`, `<first-successful>`, `<round-robin>`, `<split-aggregate>` |
+| Components | `<transform>` (set payload/var/session), `<flow-ref>` (call another flow), `<raise-error>`, `<logger>`, `<parse-template>` |
+| Connectors | Operations of HTTP, DB, JMS, AMQ, File, FTP, S3, Salesforce, Object Store, VM, Kafka, etc. |
+
+**`<flow-ref>` vs sub-flow semantics:**
+- **Sub-flow (`<sub-flow>`):** no event source; executes *inline* within the caller's thread and event context; exceptions propagate to the caller's error handler.
+- **Private flow (`<flow>` without source):** executes with its own **error handling context** and its own processing strategy/threading; exceptions are handled by its own error handler. Use private flows when you need independent error handling or transactions.
+
+### 3.4 Execution Engine & Threading
+
+Mule 4 uses a **non-blocking execution engine** with proactor-style thread pools:
+
+- **CPU Light pool** — small (default ≈ 2× cores) for non-blocking tasks: message routing, DataWeave on in-memory data, expression evaluation, non-blocking I/O processing.
+- **CPU Intensive pool** — default ≈ cores for compute-heavy work (large transformations, crypto).
+- **Blocking (I/O) pool** — for blocking operations (JDBC drivers, JMS, file I/O); sized heuristically, growable (`org.mule.runtime.default.scheduler.poolSize` etc.).
+- **Custom pools** — define via `<configuration>`:
+
+```xml
+<configuration defaultErrorHandler-ref="global-error-handler">
+    <scheduler-pools>
+        <scheduler-pool name="myCustomPool" type="CUSTOM" poolSize="16" queueSize="256"/>
+    </scheduler-pools>
+</configuration>
+```
+
+Processor scheduling annotations (`@Execution`, `non-blocking`) determine which pool executes an operation. Practical implications:
+
+- Don't block the CPU Light thread with synchronous `Thread.sleep` in custom Java; use non-blocking patterns or run in `<async>`/custom pool.
+- Streaming (repeatable vs. non-repeatable) interacts with threading; a non-repeatable stream consumed once is gone.
+
+### 3.5 Streaming
+
+Mule 4 auto-manages streams. Strategies:
+
+- **Repeatable file store stream** — spills to disk; allows re-reading; good for large payloads.
+- **Repeatable in-memory stream** — re-read from memory.
+- **Non-repeatable stream** — single pass, lowest memory; required for true streaming use cases (e.g., route without buffering).
+
+Configure on the connector (e.g., HTTP listener advanced tab) or globally via `<configuration>`:
+
+```xml
+<configuration>
+    <http:default-streaming-strategy initialBufferSize="256" bufferSizeIncrement="256"
+        maxInMemorySize="1024" bufferUnit="KB" />
+</configuration>
+```
+
+### 3.6 Classloading & Domain Projects
+
+Mule 4 isolates application classloaders: each app loads its own connector JARs; apps cannot see each other's classes. Consequence: sharing configuration (e.g., one HTTP connector config, shared keystores) across apps requires a **Domain project** (`mule-domain-project`), deployed first, referenced via `<domain:name>` in apps, or **shared resources** mechanisms. In CloudHub, you can also use a domain deployed to the same workers.
+
+```xml
+<!-- domain config: src/main/mule/mule-domain-config.xml -->
+<domain:mule-domain xmlns:domain="http://www.mulesoft.org/schema/mule/domain">
+    <http:listener-config name="sharedHttpListenerConfig">
+        <http:listener-connection host="0.0.0.0" port="8081"/>
+    </http:listener-config>
+</domain:mule-domain>
+```
+
+```xml
+<!-- app references it -->
+<http:listener config-ref="sharedHttpListenerConfig" path="/orders"/>
+```
+
+### 3.7 Application Structure (Maven-based)
+
+```
+my-app/
+├── pom.xml
+├── mule-artifact.json          # secure properties keys, exported resources
+└── src/main/
+    ├── mule/
+    │   ├── global-configs.xml
+    │   ├── api.xml             # APIKit scaffolding
+    │   └── implementation.xml
+    └── resources/
+        ├── api/orders-api.raml
+        ├── config/dev.yaml / sandbox.yaml / prod.yaml
+        └── keystore.jks
+```
+
+`mule-artifact.json` example:
+
+```json
+{
+  "minMuleVersion": "4.6.0",
+  "secureProperties": ["encryption.key", "db.password"],
+  "redeploymentEnabled": true,
+  "configs": ["global-configs.xml", "implementation.xml"]
+}
+```
+
+Properties come from `${property.name}` and are resolved from system properties, environment variables, or `*.yaml` config files imported via `<configuration-properties file="config/dev.yaml"/>`.
+
+### 3.8 Common Pitfalls
+
+- **Mutating attributes doesn't change the response.** Attributes inbound to the HTTP listener are request metadata; to control response headers use the HTTP Listener's "Response" tab with DataWeave.
+- **Variables in `<async>`:** the async scope *copies* the event; variables set inside async are not guaranteed to be visible after it. Pass data explicitly via publish to VM/MQ if needed.
+- **ClassCastException across apps:** two apps bundling different connector versions cannot share POJOs; design integrations around serializable payloads (JSON/XML).
+
+### 3.9 Self-Check
+
+1. What are the three parts of a Mule event and which parts are read-only?
+2. When should you use a private flow instead of a sub-flow?
+3. Which scheduler pool runs a Database SELECT (a blocking operation) by default?
+
+*(Answers: 1. Message (attributes + payload) and variables; attributes are read-only. 2. When you need independent error handling, transactions, or processing strategy. 3. The Blocking (I/O) pool.)*
+
+---
+## Module 4: API Design & API-First Development
+
+### 4.1 Learning Objectives
+
+- Author a complete RAML 1.0 specification with data types, resource types, traits, and security schemes.
+- Convert between RAML and OAS thinking; understand when each is appropriate.
+- Use the mocking service, design API fragments, and publish versioned assets to Exchange.
+- Scaffolding a Mule implementation with APIKit from the contract.
+
+### 4.2 API-First Workflow
+
+1. **Design** the contract (RAML 1.0 or OAS 3.x) collaboratively in Design Center — the contract is the source of truth.
+2. **Mock** it instantly (mocking service) so consumer teams can develop against it before the backend exists.
+3. **Publish** to Exchange with a version (`1.0.0`), lifecycle stage, and documentation.
+4. **Implement** in Studio via APIKit (auto-scaffolds flows, request validation, error mapping).
+5. **Manage** the deployed API in API Manager with Autodiscovery and policies.
+
+### 4.3 Complete RAML 1.0 Example — Orders Process API
+
+```yaml
+#%RAML 1.0
+title: Orders Process API
+version: v1
+baseUri: https://mock-server/orders/v1
+mediaType: application/json
+protocols: [HTTPS]
+description: Orchestrates order creation across the order, inventory, and pricing system APIs.
+
+uses:
+  traitsLib: exchange_modules/acme/traits-library/1.0.0/traits.raml
+  typesLib: exchange_modules/acme/types-library/1.0.0/types.raml
+
+securedBy: [oauth_2_0]
+
+securitySchemes:
+  oauth_2_0:
+    description: OAuth 2.0 client credentials grant issued by Acme IdP.
+    type: OAuth 2.0
+    describedBy:
+      headers:
+        Authorization:
+          description: Bearer access token.
+          type: string
+      responses:
+        401:
+          description: Token missing, invalid, or expired.
+        403:
+          description: Token valid but lacks required scope.
+    settings:
+      accessTokenUri: https://idp.acme.com/oauth/token
+      authorizationGrants: [ client_credentials ]
+      scopes: [ orders:read, orders:write ]
+
+resourceTypes:
+  collection:
+    get:
+      description: Retrieve a list of <<resourcePathName>>.
+      is: [ traitsLib.pageable ]
+      responses:
+        200:
+          body:
+            application/json:
+              type: <<collectionResponseType>>
+    post:
+      description: Create a new <<resourcePathName | !singularize>>.
+      is: [ traitsLib.hasRequestId ]
+      body:
+        application/json:
+          type: <<createRequestType>>
+      responses:
+        201:
+          body:
+            application/json:
+              type: <<itemResponseType>>
+        400:
+          body:
+            application/json:
+              type: traitsLib.ErrorResponse
+
+/orders:
+  type:
+    collection:
+      collectionResponseType: typesLib.OrderSummary[]
+      createRequestType: typesLib.OrderRequest
+      itemResponseType: typesLib.Order
+  get:
+    queryParameters:
+      status?:
+        enum: [ PENDING, CONFIRMED, SHIPPED, CANCELLED ]
+        description: Filter by order lifecycle status.
+      customerId?: string
+  /{orderId}:
+    uriParameters:
+      orderId:
+        type: string
+        pattern: ^ORD-[0-9]{8}$
+        description: Order identifier in format ORD-YYYYMMDD.
+    get:
+      description: Retrieve a single order with line items and totals.
+      responses:
+        200:
+          body:
+            application/json:
+              type: typesLib.Order
+        404:
+          body:
+            application/json:
+              type: traitsLib.ErrorResponse
+    /status:
+      put:
+        description: Transition order to a new lifecycle status (CONFIRMED or CANCELLED).
+        body:
+          application/json:
+            type: typesLib.StatusUpdate
+        responses:
+          200:
+            body:
+              application/json:
+              type: typesLib.Order
+          409:
+            body:
+              application/json:
+              type: traitsLib.ErrorResponse
+```
+
+A reusable **fragment — `traits.raml`**:
+
+```yaml
+#%RAML 1.0 Library
+
+traits:
+  pageable:
+    queryParameters:
+      offset?:
+        type: integer
+        default: 0
+        minimum: 0
+      limit?:
+        type: integer
+        default: 25
+        maximum: 200
+    responses:
+      200:
+        headers:
+          X-Total-Count:
+            type: integer
+
+  hasRequestId:
+    headers:
+      X-Request-Id?:
+        type: string
+        pattern: ^[0-9a-fA-F-]{36}$
+
+  acceptsJsonOnly:
+    headers:
+      Accept:
+        enum: [ application/json ]
+
+types:
+  ErrorResponse:
+    type: object
+    properties:
+      error:
+        type: object
+        properties:
+          code: string
+          message: string
+          correlationId: string
+          timestamp: datetime
+```
+
+A reusable **fragment — `types.raml`**:
+
+```yaml
+#%RAML 1.0 Library
+
+types:
+  Address:
+    type: object
+    properties:
+      line1: string
+      line2?: string
+      city: string
+      state: string
+      postalCode: string
+      country: string
+
+  Money:
+    type: object
+    properties:
+      amount:
+        type: number
+        minimum: 0
+      currency:
+        type: string
+        enum: [ USD, EUR, GBP ]
+
+  OrderLine:
+    type: object
+    properties:
+      sku: string
+      quantity:
+        type: integer
+        minimum: 1
+      unitPrice: Money
+      lineTotal: Money
+
+  Order:
+    type: object
+    properties:
+      orderId: string
+      customerId: string
+      status:
+        enum: [ PENDING, CONFIRMED, SHIPPED, CANCELLED ]
+      shippingAddress: Address
+      lines: OrderLine[]
+      subtotal: Money
+      tax: Money
+      total: Money
+      createdAt: datetime
+
+  OrderSummary:
+    type: object
+    properties:
+      orderId: string
+      status: string
+      total: Money
+      createdAt: datetime
+
+  OrderRequest:
+    type: object
+    properties:
+      customerId: string
+      shippingAddress: Address
+      lines:
+        type: array
+        minItems: 1
+        items: OrderLine
+
+  StatusUpdate:
+    type: object
+    properties:
+      status:
+        enum: [ CONFIRMED, CANCELLED ]
+```
+
+Key RAML features exercised above: `uses` to compose libraries, **resource types** (`collection`) parameterized with `<<...>>` including filters (`!singularize`), **traits** (`pageable`, `hasRequestId`), **security schemes**, URI parameter validation via `pattern`, and rich data types with constraints that APIKit will enforce at runtime.
+
+### 4.4 OpenAPI (OAS) Equivalents
+
+OAS 3.x is JSON/YAML-first; the same contract in OAS 3.0:
+
+```yaml
+openapi: 3.0.0
+info:
+  title: Orders Process API
+  version: v1
+servers:
+  - url: https://mock-server/orders/v1
+paths:
+  /orders:
+    get:
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [PENDING, CONFIRMED, SHIPPED, CANCELLED] }
+      responses:
+        '200':
+          description: Order list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderList' }
+components:
+  schemas:
+    OrderList:
+      type: array
+      items: { $ref: '#/components/schemas/OrderSummary' }
+    OrderSummary:
+      type: object
+      properties:
+        orderId: { type: string }
+        status: { type: string }
+        total: { $ref: '#/components/schemas/Money' }
+        createdAt: { type: string, format: date-time }
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: number, minimum: 0 }
+        currency: { type: string, enum: [USD, EUR, GBP] }
+  securitySchemes:
+    oauth_2_0:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://idp.acme.com/oauth/token
+          scopes:
+            orders:read: Read orders
+            orders:write: Create or update orders
+```
+
+APIKit supports both RAML and OAS; MuleSoft's Design Center can convert between them. Choose based on organizational standards (RAML is MuleSoft-native and more expressive for reuse; OAS has broader tooling adoption).
+
+### 4.5 The Mocking Service
+
+In Design Center, enable "Mocking service" — it serves a live endpoint like:
+
+```
+https://mocksvc.mulesoft.com/mocks/XXXX/orders/v1/orders
+```
+
+Add examples to responses (use `examples:` on types or `body: example:`) so the mock returns realistic data. Consumers integrate against the mock immediately, enabling parallel development.
+
+### 4.6 Publishing to Exchange & Consuming Fragments
+
+- Publish each fragment with its own lifecycle (`acme/traits-library/1.0.0`), then reference via `exchange_modules/acme/traits-library/1.0.0/traits.raml` in the API spec — the fragment is cached locally in Studio (`src/main/resources/api/exchange_modules`).
+- Publish the API as an "API Spec" asset with version `1.0.0`; tag it with categories (`orders`, `process-tier`) for discoverability.
+
+### 4.7 APIKit Scaffolding
+
+Import the published API (or local RAML) in Studio → right-click → **Mule > Generate Flows from Local REST API**. APIKit generates:
+
+- One flow per method/resource (e.g., `get:\orders:orders-process-api-config`).
+- An `api-console` (API Console) flow serving interactive docs at `/console`.
+- An `api-error-handler` mapping APIKit validation errors (400/404/405/406/415…) to consistent JSON errors.
+
+Runtime behavior: **APIKit validates** URI params, query params, headers, and body against the spec *before* your flow runs — rejecting malformed input with spec-defined errors. This is contract enforcement at the edge.
+
+### 4.8 Common Pitfalls
+
+- **Spec drift:** never hand-edit the APIKit-scaffolded flows' signature (`get:\orders:...` naming must match the spec); regenerate after spec changes instead.
+- **Missing examples:** mocks without `examples` return empty bodies and break consumer development.
+- **Over-constraining with patterns** that production data violates (e.g., over-strict `orderId` pattern); validate against real data samples early.
+- **Chaining API versions in the same asset:** a breaking change requires `v2` as a separate Exchange version, not in-place edits.
+
+### 4.9 Practice Exercise
+
+Extend `orders-process-api`: add `GET /orders/{orderId}/shipments` returning a list of `Shipment` (define `Shipment` in `types.raml` with `carrier`, `trackingNumber`, `status`, `estimatedDelivery`), add the `acceptsJsonOnly` trait to the collection GET, add one realistic JSON example for `Order`, re-publish the spec as `1.1.0`, and verify the mock returns your example.
+
+---
+## Module 5: Core Flows, Routing & Scopes
+
+### 5.1 Learning Objectives
+
+- Choose correctly between flow, sub-flow, and private flow.
+- Route with `<choice>`, fan out with `<scatter-gather>`, and implement failover with `<first-successful>` and load-spreading with `<round-robin>`.
+- Use `<async>`, `<until-successful>`, `<try>`, `<foreach>`, `<parallel-foreach>`, and Batch for different processing semantics.
+
+### 5.2 Flow vs. Sub-flow vs. Private Flow
+
+```xml
+<sub-flow name="map-order-subflow">        <!-- inline: caller's thread & error context -->
+    <set-payload value="#[payload map (line) -> {...}]"/>
+</sub-flow>
+
+<flow name="order-orchestration-flow">      <!-- private: own error handling, own processing strategy -->
+    <flow-ref name="map-order-subflow"/>
+</flow>
+
+<flow name="orders-api-main">               <!-- public: has a source -->
+    <http:listener path="/orders" config-ref="HTTP_Listener_config"/>
+    <flow-ref name="order-orchestration-flow"/>
+</flow>
+```
+
+Decision guide:
+
+- **Sub-flow:** pure reuse of steps, caller owns error handling and threading.
+- **Private flow:** reuse *plus* independent error handling, transactions, or isolation (its exceptions are caught by its own `<error-handler>`, not the caller's).
+- **Public flow:** triggered by a source event.
+
+### 5.3 Choice Router
+
+Evaluates routes in order; first match wins; `<otherwise>` is the fallback.
+
+```xml
+<flow name="route-by-channel">
+    <http:listener path="/notifications" config-ref="HTTP_Listener_config"/>
+    <choice>
+        <when expression="#[attributes.queryParams.channel == 'sms']">
+            <flow-ref name="send-sms-subflow"/>
+        </when>
+        <when expression="#[attributes.queryParams.channel == 'email']">
+            <flow-ref name="send-email-subflow"/>
+        </when>
+        <when expression="#[attributes.queryParams.channel == 'push']">
+            <flow-ref name="send-push-subflow"/>
+        </when>
+        <otherwise>
+            <set-payload value='#[{"error": "Unsupported channel"}]'/>
+            <set-property propertyName="httpStatus" value="400"/>
+        </otherwise>
+    </choice>
+</flow>
+```
+
+### 5.4 Scatter-Gather
+
+Sends the event to **all** routes **in parallel** and aggregates results into a list of `Message` objects, in route order. Each route gets a copy of the event; variables set inside routes do not leak out; the payload becomes `Array<Message>`:
+
+```xml
+<scatter-gather doc:name="Enrich from three systems">
+    <route>
+        <flow-ref name="get-customer-subflow"/>
+    </route>
+    <route>
+        <flow-ref name="get-order-history-subflow"/>
+    </route>
+    <route>
+        <flow-ref name="get-loyalty-subflow"/>
+    </route>
+</scatter-gather>
+<set-payload value="#[
+    {
+        customer: payload[0].payload,
+        orders:   payload[1].payload,
+        loyalty:  payload[2].payload
+    }
+]"/>
+```
+
+**Error semantics:** by default a route failure fails the whole scatter-gather (rolled into a `MULE:COMPOSITE_ROUTING` error carrying route errors). Use a `<try>` scope *inside* the failing route with its own error handler to produce a fallback result and keep the aggregate going.
+
+```xml
+<route>
+    <try>
+        <flow-ref name="get-loyalty-subflow"/>
+        <error-handler>
+            <on-error-continue type="APP:LOYALTY_UNAVAILABLE">
+                <set-payload value="#[null]"/>
+            </on-error-continue>
+        </error-handler>
+    </try>
+</route>
+```
+
+### 5.5 First Successful
+
+Try routes in order; first one that *succeeds* provides the result; remaining routes are skipped. Perfect for primary/secondary failover:
+
+```xml
+<first-successful doc:name="Primary then fallback pricing">
+    <route>
+        <http:request method="GET" path="/pricing" config-ref="Pricing_Primary_HTTP_Request_config"/>
+    </route>
+    <route>
+        <http:request method="GET" path="/pricing" config-ref="Pricing_Fallback_HTTP_Request_config"/>
+    </route>
+</first-successful>
+```
+
+If all routes fail, the last error propagates.
+
+### 5.6 Round Robin
+
+Cycles one event through routes one at a time — simple load spreading without health awareness (unlike First Successful). Rarely used in production APIs; prefer load-balanced HTTP Request connector targets.
+
+### 5.7 Async Scope
+
+Processes the enclosed scope **without blocking** the main flow (fire-and-forget):
+
+```xml
+<async doc:name="Audit asynchronously">
+    <logger level="INFO" message="#['AUDIT ' ++ vars.correlationId]"/>
+    <http:request method="POST" path="/audit" config-ref="Audit_HTTP_Request_config"/>
+</async>
+```
+
+The main flow does not wait; exceptions inside async are logged by the async exception strategy and never reach the caller's error handler. Use for side effects (logging, metrics) only — never for things the response depends on.
+
+### 5.8 Until Successful
+
+Retries an operation until it succeeds or max attempts are exhausted, with a delay between attempts:
+
+```xml
+<until-successful maxRetries="5" millisBetweenRetries="2000">
+    <http:request method="POST" path="/payments" config-ref="Payments_HTTP_Request_config"/>
+</until-successful>
+```
+
+The retry budget uses an exponential strategy in some connector-level retry configs; the scope itself uses fixed delay. Note: non-repeatable payloads must be repeatable streams for retry to resend the body.
+
+### 5.9 Try Scope
+
+Gives any block its own error handler *and* can demarcate transactions:
+
+```xml
+<try transactionalAction="ALWAYS_BEGIN" transactionType="LOCAL">
+    <db:update config-ref="Database_Config">...</db:update>
+    <jms:publish config-ref="JMS_Config" destination="orders.confirmed"/>
+    <error-handler>
+        <on-error-propagate type="DB:QUERY_EXECUTION">
+            <logger level="ERROR" message="Order update failed, transaction rolled back"/>
+        </on-error-propagate>
+    </error-handler>
+</try>
+```
+
+### 5.10 ForEach vs Parallel-ForEach vs Batch
+
+**ForEach:** iterates sequentially; payload becomes one item per iteration; the final payload is the *original* payload (processors inside see items). Use for ordered, dependent processing.
+
+```xml
+<foreach collection="#[payload.lines]" batchSize="50">
+    <set-variable variableName="line" value="#[payload]"/>
+    <http:request method="POST" path="/inventory/reserve" config-ref="Inventory_HTTP_Request_config">
+        <http:body>#[{sku: vars.line.sku, qty: vars.line.quantity}]</http:body>
+    </http:request>
+</foreach>
+```
+
+**Parallel-ForEach:** same as foreach but concurrent with a configurable `maxConcurrency`; the aggregate payload is an array of item results (order preserved). Note: shared mutable `vars` across threads need care — avoid writing the same variable from parallel threads.
+
+**Batch Job:** for *large* volumes (thousands to millions) with chunked processing, load-and-phase semantics (`onComplete` reports statistics), and built-in failure handling:
+
+```xml
+<batch:job jobName="sync-customers-batch" maxFailedRecords="10">
+    <batch:process-records >
+        <batch:step name="validate">
+            <choice>
+                <when expression="#[payload.email == null]">
+                    <batch:set-record-variable variableName="valid" value="#[false]"/>
+                </when>
+                <otherwise>
+                    <batch:set-record-variable variableName="valid" value="#[true]"/>
+                </otherwise>
+            </choice>
+        </batch:step>
+        <batch:step name="push-to-crm" acceptPolicy="ONLY_SUCCESS" filter-expression="#[recordVars.valid == true]">
+            <salesforce:create config-ref="Salesforce_Config" type="Contact">
+                <salesforce:records>#[ [{ Name: payload.name, Email: payload.email }] ]</salesforce:records>
+            </salesforce:create>
+        </batch:step>
+    </batch:process-records>
+    <batch:on-complete>
+        <logger level="INFO" message="#['Batch finished: loaded=' ++ payload.loadedRecords ++ ' failed=' ++ payload.failedRecords ++ ' processed=' ++ payload.processedRecords]"/>
+    </batch:on-complete>
+</batch:job>
+```
+
+Batch steps execute over record *groups*; `acceptPolicy="ONLY_FAILURE"` routes failures to a dedicated step; block sizes auto-tune.
+
+### 5.11 Common Pitfalls
+
+- **Scatter-gather assumption of payload shape:** after the router, payload is `Array<Message>`, not your data — access `payload[N].payload`.
+- **Async for required work:** if the response needs the result, use request-reply (VM/HTTP) not `<async>`.
+- **Round-robin for failover:** it is not failover; use First Successful.
+- **Batch for request-reply:** batch is designed for triggering data-sync jobs, not synchronous API processing.
+- **Parallel-foreach shared vars:** two threads writing `vars.x` cause race conditions; write into a per-iteration accumulator or the payload array.
+
+### 5.12 Self-Check
+
+1. After `<scatter-gather>` with 2 routes, what is the payload type and how do you read the first route's result?
+2. Which scope retries a failing HTTP call with a fixed delay?
+3. Why does an exception inside `<async>` not reach the caller's error handler?
+
+*(Answers: 1. Array<Message>; `payload[0].payload`. 2. `<until-successful>`. 3. Async runs on a different thread with its own exception handling.)*
+
+---
+## Module 6: DataWeave 2.0 Mastery
+
+### 6.1 Learning Objectives
+
+- Read and write DataWeave in all its contexts (transform, expressions, body/headers builders).
+- Master selectors, functions, higher-order functions, pattern matching, and modules.
+- Transform JSON ↔ XML ↔ CSV ↔ Java objects with full type control.
+- Apply performance and correctness best practices.
+
+### 6.2 Where DataWeave Lives
+
+| Context | Example |
+|---|---|
+| Transform Message processor | full multi-line script defining output |
+| Expression `#[...]` | `<set-payload value="#[payload.name]"/>` |
+| HTTP/connector params | `path="#['/customers/' ++ vars.id]"`, headers, query params |
+| Foreach/choice conditions | `#[payload.amount > 1000]` |
+| Logger | `#[payload]` |
+| MUnit assertions | expected value expressions |
+
+Output format comes from the target context: Transform sets the MIME type (e.g., `application/json`); `set-payload` with a string keeps `text/plain` unless you add `output application/json --- ...`.
+
+### 6.3 Syntax Fundamentals
+
+```dataweave
+%dw 2.0
+output application/json
+
+var input = {
+  "customer": { "id": "C-1001", "name": "Ada Lovelace", "vip": true },
+  "orders": [
+    { "id": "O-1", "total": 199.99, "currency": "USD" },
+    { "id": "O-2", "total": 55.50,  "currency": "EUR" }
+  ]
+}
+
+---
+{
+  customerId: input.customer.id,
+  displayName: upper(input.customer.name),
+  isVip: input.customer.vip,
+  orderCount: sizeOf(input.orders),
+  grandTotal: sum(input.orders map $.total)
+}
+```
+
+Core facts:
+
+- Body after `---` is the output expression; everything is an expression.
+- `var name = value` defines variables (order matters — no forward references).
+- Object construction: `{ key: value, "complex key": value }`.
+- Arrays: `[1, 2, 3]`, and range `[1 to 5]`.
+- Field access: `.` for direct fields, `.*` to select an array of values, `[&...]` for dynamic keys, `$.field` shorthand inside functions.
+- Conditional field: `(condition) ? value : absent` — use `if (cond)` guard pattern: `errorCode: if (vars.err != null) vars.err.code`.
+- Coercion: `payload as String`, `"42" as Number`, `payload as Date {format: "yyyy-MM-dd"}`.
+
+### 6.4 Selectors Deep Dive
+
+```dataweave
+%dw 2.0
+output application/json
+var doc = {
+  "store": {
+    "book": [
+      { "title": "A", "price": 10, "tags": ["x","y"] },
+      { "title": "B", "price": 20, "tags": ["z"] }
+    ]
+  }
+}
+---
+{
+  single:        doc.store.book[0].title,        // "A"
+  multi:         doc.store.book.title,           // ["A","B"]  (multi-value selector)
+  filter:        doc.store.book[?($.price > 15)], // book B object
+  index:         doc.store.book[-1],              // last element
+  navigation:    doc.store.*book[0].*tags[0],    // "x"
+  defaulting:    doc.missingField default "N/A"
+}
+```
+
+Key selectors: `.` single value; `.*` multi-value (returns array); `[?()]` filter selector; `[n]` index; `..` descendants search.
+
+### 6.5 Higher-Order Functions: map, filter, reduce, pluck, groupBy
+
+```dataweave
+%dw 2.0
+output application/json
+
+var lines = [
+  { "sku": "A1", "qty": 2, "price": 10.0 },
+  { "sku": "B2", "qty": 1, "price": 5.5 },
+  { "sku": "A1", "qty": 3, "price": 10.0 }
+]
+---
+{
+  // map: transform each element (index available as $$)
+  priced: lines map (line, idx) -> {
+    lineNo: idx + 1,
+    sku: line.sku,
+    lineTotal: line.qty * line.price
+  },
+
+  // filter: keep matching elements
+  cheapLines: lines filter ($.price < 10),
+
+  // reduce: fold to single value (acc, item)
+  orderTotal: lines reduce ((line, acc = 0) -> acc + line.qty * line.price),
+
+  // pluck: turn object values into array
+  objectToArray: { a: 1, b: 2 } pluck { key: $$, value: $ },
+
+  // groupBy: partition into object keyed by function result
+  groupedBySku: lines groupBy $.sku
+}
+```
+
+Also essential: `orderBy`, `distinctBy`, `flatMap`, `flatten`, `splitBy`, `joinBy`, `splitWhere`, `take`, `takeWhile`, `drop`, `zip`, `unzip`, `sum`, `min`, `max`, `avg`, `sizeOf`, `isEmpty`, `trim`, `lower/upper`, `capitalize`, `replace`, `substring`, `split`, `concatWith` (array append), `mod`, `abs`, `round`, `ceil`, `floor`, `uuid`, `now`.
+
+### 6.6 Pattern Matching (match...case)
+
+```dataweave
+%dw 2.0
+output application/json
+fun statusLabel(s) = s match {
+  case "PENDING"   -> "Awaiting payment"
+  case "CONFIRMED" -> "Being prepared"
+  case "SHIPPED"   -> "On the way"
+  case s if (s startsWith "CANCEL") -> "Cancelled order"
+  else -> "Unknown status: " ++ s
+}
+---
+{
+  label: statusLabel("SHIPPED"),
+  numberType: 42 match {
+    case n if (n mod 2 == 0) -> "even"
+    else -> "odd"
+  }
+}
+```
+
+Guarded cases and literal matching give readable business rules without nested ternaries.
+
+### 6.7 Functions & Recursion
+
+```dataweave
+%dw 2.0
+output application/json
+
+fun factorial(n: Number): Number =
+  if (n <= 1) 1 else n * factorial(n - 1)
+
+fun paginate(items: Array, page: Number, size: Number) = do {
+  var start = (page - 1) * size
+  ---
+  {
+    page: page,
+    size: size,
+    total: sizeOf(items),
+    items: items[start to (start + size - 1)] default []
+  }
+}
+
+fun cents(amount: Number): Number = (amount * 100) as Number {roundingMode: "HALF_UP"}
+---
+{ fact5: factorial(5), centsValue: cents(19.995) }
+```
+
+Define functions in the header section (before `---`), optionally typed. `do { var ... --- expr }` creates local scopes.
+
+### 6.8 Modules: Importing & Namespaces
+
+DataWeave ships with modules: `dw::Core` (implicit), `dw::util::Values`, `dw::util::Tree`, `dw::crypto`, `dw::Runtime`, `dw::system`, `url`, `String` extensions, plus your own `modules/` folder.
+
+```dataweave
+%dw 2.0
+output application/json
+import dw::crypto::MD5
+import sumBySku from modules::OrderUtils
+---
+{
+  hash: MD5("secret"),
+  totals: sumBySku(payload.lines)
+}
+```
+
+And a custom module `src/main/resources/modules/OrderUtils.dwl`:
+
+```dataweave
+%dw 2.0
+fun sumBySku(lines) =
+  (lines groupBy $.sku) mapObject ((grouped, sku) ->
+    (sku): grouped reduce ((l, acc = 0) -> acc + l.qty * l.price)
+  )
+```
+
+### 6.9 Working with Dates & Times
+
+```dataweave
+%dw 2.0
+output application/json
+---
+{
+  now: now(),                                  // DateTime
+  today: now() as Date,                        // date part only
+  plusDays: now() + |P3D|,                       // period arithmetic
+  plusTime: now() + |PT2H30M|,
+  parseDate: "2026-12-02" as Date {format: "yyyy-MM-dd"},
+  formatOut: (now() as String {format: "dd MMM yyyy HH:mm:ss"}),
+  epoch: now() as Number {unit: "milliseconds"},
+  fromEpoch: 1762032000000 as DateTime {unit: "milliseconds", format: "yyyy-MM-dd'T'HH:mm:ss"},
+  weekday: now().dayOfWeek
+}
+```
+
+Types: `Date`, `Time`, `DateTime`, `LocalDateTime`, `LocalTime`, `Period`, `TimeZone`. Period literals: `|P1Y2M3D|`, `|PT4H30M|`.
+
+### 6.10 JSON ↔ XML ↔ CSV Transformations
+
+**JSON to XML:**
+
+```dataweave
+%dw 2.0
+output application/xml
+---
+{
+  order: {
+    orderId: payload.orderId,
+    (lines: { line: payload.lines map {
+      sku: $.sku,
+      qty: $.qty,
+      price: $.price as String
+    }}) if (sizeOf(payload.lines) > 0)
+  }
+}
+```
+
+XML specifics: single-child objects become elements; arrays must be wrapped in a parent element (`line: payload.lines map ...` produces repeated `<line>` elements under `<lines>`); attributes use `@{attr: value}`; repeated elements of different shapes require consistent naming. Numbers/strings in XML are always strings — coerce explicitly (`as Number`) on the way in.
+
+**CSV handling:**
+
+```dataweave
+%dw 2.0
+output application/csv header=true, headerLineNumber=0
+---
+payload.orders map {
+  order_id: $.id,
+  customer: $.customerId,
+  total: $.total.amount,
+  currency: $.total.currency
+}
+```
+
+Reading CSV input: `input payload application/csv` with `header=true` gives an array of objects keyed by column names. Large CSV: enable streaming (`output application/csv streaming=true`) to keep memory flat.
+
+**JSON to flattened CSV with nested data:**
+
+```dataweave
+%dw 2.0
+output application/csv header=true
+---
+payload map (o) -> {
+  orderId: o.orderId,
+  status: o.status,
+  totalAmount: o.total.amount,
+  totalCurrency: o.total.currency,
+  lineCount: sizeOf(o.lines default []),
+  skuList: o.lines map $.sku joinBy ";"
+}
+```
+
+### 6.11 Multi-Output & Dynamic Keys
+
+```dataweave
+%dw 2.0
+output application/json
+---
+(payload mapObject ((v, k) -> { (upper(k)): v }))           // dynamic keys via (expr)
+```
+
+`(keyExpr): value` — wrapping the key in parentheses evaluates it. Combine with `mapObject` to reshape arbitrary payloads.
+
+### 6.12 Error Handling & Null Safety in DataWeave
+
+```dataweave
+%dw 2.0
+output application/json
+---
+{
+  safe1: payload.a.b.c default null,                      // default for null/missing
+  safe2: payload.a.b.c? ,                                  // null-safe navigation, no error
+  safe3: (payload.items filter ($.qty > 0)) default [],    // collections with fallback
+  coalesce: payload.nick default payload.name default "Anonymous",
+  attempt: try(() -> payload.missing.deep)                // { success, result/error }
+}
+```
+
+`default` swallows `null` and absent; it does not catch coercion errors — wrap risky coercions in `try()` or validate first.
+
+### 6.13 Performance Tips
+
+- Reuse `var` results instead of recomputing the same deep path repeatedly.
+- Filter *before* map to shrink data.
+- For huge payloads use streaming output (`output application/json streaming=true`) or non-repeatable streams with single-pass transforms.
+- Avoid `..` descendant selectors on massive documents — they traverse everything.
+- Prefer `mapObject`/`filterObject` over object→array→object conversions when the shape stays an object.
+- Cache external lookups in variables; do not call HTTP from DataWeave (impossible) — do it in the flow and pass data in.
+
+### 6.14 Common Pitfalls
+
+- **"Cannot coerce" errors** when JSON numbers arrive as strings: `payload.qty as Number`.
+- **Null vs missing:** `payload.x == null` differs from absent key depending on parser; use `default` and `?` defensively.
+- **XML attribute access:** attributes live under `payload.order.@orderId`; child elements under `payload.order.orderId`.
+- **CSV output losing columns:** ensure *every* row emits the same keys or use `header=true` with a canonical header (map over `keysOf(first)`).
+- **Big decimals in money:** never use `Number` arithmetic for currency; keep amounts as strings or use decimal-safe patterns at boundaries.
+
+### 6.15 Self-Check
+
+1. Given `payload.items` (array), produce the total of `(qty * price)` in one expression using `reduce`.
+2. Write DataWeave that outputs XML `<orders><order id="O1">...</order></orders>` with `id` as an attribute and a nested repeated `<line>` element.
+3. What is the difference between `.*` selector and `filter`?
+
+*(Answers: 1. `payload.items reduce ((i, acc=0) -> acc + i.qty*i.price)`. 2. `{orders: {order: payload map { @id: $.id, line: $.lines map {...} }}}` with output application/xml. 3. `.*` selects values of matching keys across siblings; `filter [?()]` keeps array elements matching a predicate.)*
+
+---
+## Module 7: Connectors & External Systems
+
+### 7.1 Learning Objectives
+
+- Configure HTTP Listener/Request with dynamic targets, auth, and connection management.
+- Use the Database connector with parameterized queries (no injection, no string concatenation).
+- Integrate File, FTP/SFTP for polling and writing.
+- Choose and configure JMS / Anypoint MQ / Kafka for messaging patterns.
+- Persist state with Object Store v2.
+
+### 7.2 HTTP Listener & Request
+
+**Listener** (inbound) — accepts requests:
+
+```xml
+<http:listener-config name="HTTP_Listener_config">
+    <http:listener-connection host="0.0.0.0" port="8081"/>
+</http:listener-config>
+
+<flow name="orders-experience-api">
+    <http:listener config-ref="HTTP_Listener_config" path="/api/v1/orders/{orderId}"
+                   allowedMethods="GET" responseStreamingMode="AUTO">
+        <http:response statusCode="#[vars.httpStatus default 200]">
+            <http:headers>#[{'X-Correlation-Id': vars.correlationId}]</http:headers>
+        </http:response>
+        <http:error-response statusCode="#[vars.httpErrorStatus default 500]">
+            <http:body>#[{error: error.description}]</http:body>
+        </http:error-response>
+    </http:listener>
+</flow>
+```
+
+Reading request data in DataWeave: `attributes.method`, `attributes.headers['x-api-key']`, `attributes.queryParams.page`, `attributes.uriParams.orderId`, `attributes.requestUri`.
+
+**Request** (outbound) — calling other APIs:
+
+```xml
+<http:request-config name="Orders_System_API_Config">
+    <http:request-connection host="${orders.system.host}" port="${orders.system.port}"
+                               protocol="HTTPS" connectionIdleTimeout="30000">
+        <http:authentication>
+            <oauth:client-credentials-grant-type
+                tokenUrl="${idp.tokenUrl}"
+                clientId="${secure::orders.clientId}"
+                clientSecret="${secure::orders.clientSecret}"/>
+        </http:authentication>
+        <http:default-headers>
+            <http:default-header key="X-Correlation-Id" value="#[vars.correlationId]"/>
+            <http:default-header key="Accept" value="application/json"/>
+        </http:default-headers>
+    </http:request-connection>
+</http:request-config>
+
+<http:request config-ref="Orders_System_API_Config" method="GET"
+              path="/orders/{orderId}" responseTimeout="10000">
+    <http:uri-params>#[{orderId: vars.orderId}]</http:uri-params>
+    <http:query-params>#[{include: 'lines,tax'}]</http:query-params>
+</http:request>
+```
+
+Connection management: tune `maxConnections` (default −1 = unlimited) and `connectionIdleTimeout`; for high-throughput fan-out set `responseTimeout` and use retries via `<until-successful>` or the connector's built-in reconnection strategy:
+
+```xml
+<http:reconnection>
+    <http:reconnect-forever frequency="2000"/>
+</http:reconnection>
+```
+
+Never concatenate user input into `path` — use `uri-params`/`query-params`; the connector encodes them.
+
+### 7.3 Database Connector
+
+```xml
+<db:config name="Orders_Database_Config">
+    <db:my-sql-connection host="${db.host}" port="${db.port}" database="${db.name}"
+                          user="${secure::db.user}" password="${secure::db.password}">
+        <db:connection-properties>
+            <db:connection-property key="useSSL" value="true"/>
+        </db:connection-properties>
+        <db:reconnection>
+            <db:reconnect count="5" frequency="3000"/>
+        </db:reconnection>
+    </db:my-sql-connection>
+</db:config>
+```
+
+**Parameterized SELECT (always bind parameters — never interpolate):**
+
+```xml
+<db:select config-ref="Orders_Database_Config">
+    <db:sql>SELECT o.order_id, o.status, o.created_at, c.email
+             FROM orders o JOIN customers c ON c.customer_id = o.customer_id
+             WHERE o.status = :status AND o.created_at > :since
+             ORDER BY o.created_at
+             LIMIT :limit</db:sql>
+    <db:input-parameters>#[{
+        status: attributes.queryParams.status default 'PENDING',
+        since:  attributes.queryParams.since as Date default (now() - |P1D|) as Date,
+        limit:  attributes.queryParams.limit as Number default 50
+    }]</db:input-parameters>
+</db:select>
+```
+
+Parameterized INSERT with generated keys:
+
+```xml
+<db:insert config-ref="Orders_Database_Config">
+    <db:sql>INSERT INTO orders(customer_id, status, total_amount, currency)
+             VALUES(:customerId, 'PENDING', :total, :currency)</db:sql>
+    <db:input-parameters>#[{customerId: payload.customerId, total: payload.total.amount, currency: payload.total.currency}]</db:input-parameters>
+    <db:auto-generated-keys columnIndexes="1"/>
+</db:insert>
+<set-variable variableName="newOrderId" value="#[payload[0].GENERATED_KEY]"/>
+```
+
+Bulk operations: `<db:bulk-insert>` with `<db:bulk-input-parameters>#[payload.lines map {...}]</db:bulk-input-parameters>`.
+
+DDL and stored procedures: `<db:execute-script>` for schema migrations; `<db:stored-procedure>` with `<db:in-param>`/`<db:out-param>` for legacy packages.
+
+**Dynamic queries without injection:** use DataWeave conditionals *inside* the SQL string safely:
+
+```xml
+<db:sql><![CDATA[SELECT * FROM orders
+    WHERE 1=1
+    $(if (attributes.queryParams.status != null) 'AND status = :status' else '')
+]]></db:sql>
+```
+(With `:status` still bound in input-parameters.)
+
+### 7.4 File / FTP / SFTP
+
+**File connector** — poll a directory:
+
+```xml
+<file:config name="File_Config">
+    <file:connection workingDir="/var/integrations/inbox"/>
+</file:config>
+
+<flow name="poll-orders-file">
+    <file:listener config-ref="File_Config" directory="orders" watermarkMode="MODIFIED_TIMESTAMP"
+                   autoDelete="true" moveToDirectory="/var/integrations/archive">
+        <scheduling-strategy>
+            <fixed-frequency frequency="5000"/>
+        </scheduling-strategy>
+        <file:matcher filenamePattern="*.csv"/>
+    </file:listener>
+    <set-payload value="#[output application/json --- (payload as String) read('application/csv', {header:true})]"/>
+    <flow-ref name="process-orders-subflow"/>
+</flow>
+```
+
+Watermark mode `MODIFIED_TIMESTAMP` (or `CREATED_TIMESTAMP`) tracks processed files so restarts don't reprocess; `autoDelete` plus `moveToDirectory` are mutually exclusive safety nets; the `<file:matcher>` filters by name pattern, size, and timestamps.
+
+Write:
+
+```xml
+<file:write config-ref="File_Config" path="out/orders-#[now() as String {format: 'yyyyMMddHHmmss'}].csv">
+    <file:content>#[output application/csv header=true --- payload]</file:content>
+</file:write>
+```
+
+**SFTP** follows the same model with `sftp:config` (host, port, username, password/private key), `sftp:listener` with polling, and `sftp:write`. Always use **identity file (private key)** over password in production, and set known-hosts verification.
+
+### 7.5 Messaging: JMS, Anypoint MQ, Kafka
+
+**Decision guide:** Anypoint MQ for cloud-native decoupling within the platform (no broker ops); JMS for existing brokers (ActiveMQ/Artemis, IBM MQ via their connectors); Kafka for event streaming / replay / high throughput topics.
+
+#### 7.5.1 Anypoint MQ
+
+```xml
+<anypoint-mq:config name="AMQ_Config">
+    <anypoint-mq:connection url="https://mq-us-east-1.anypoint.mulesoft.com/api/v1"
+                          clientId="${secure::amq.clientId}" clientSecret="${secure::amq.clientSecret}">
+        <anypoint-mq:reconnection>
+            <reconnect-forever frequency="5000"/>
+        </anypoint-mq:reconnection>
+    </anypoint-mq:connection>
+</anypoint-mq:config>
+
+<flow name="publish-order-event">
+    <anypoint-mq:publish config-ref="AMQ_Config" destination="orders.events">
+        <anypoint-mq:body>#[{
+            eventType: "ORDER_CREATED",
+            orderId: vars.orderId,
+            occurredAt: now(),
+            correlationId: vars.correlationId
+        }]</anypoint-mq:body>
+        <anypoint-mq:properties>#[{'x-correlation-id': vars.correlationId}]</anypoint-mq:properties>
+    </anypoint-mq:publish>
+</flow>
+
+<flow name="consume-order-events">
+    <anypoint-mq:subscriber config-ref="AMQ_Config" destination="orders.events" ackMode="AUTO">
+        <anypoint-mq:content-type>application/json</anypoint-mq:content-type>
+    </anypoint-mq:subscriber>
+    <flow-ref name="handle-order-event-subflow"/>
+    <!-- on success, AUTO ack removes the message from the queue -->
+</flow>
+```
+
+Failure handling with `ackMode="MANUAL"`: take `<anypoint-mq:ack>` only after downstream success; on error the message returns to the queue (after visibility timeout) or moves to the bound **dead-letter queue** after max delivery attempts — configure DLQ on the queue in the MQ admin UI.
+
+#### 7.5.2 JMS
+
+```xml
+<jms:config name="JMS_Config">
+    <jms:active-mq-connection username="${secure::jms.user}" password="${secure::jms.password}">
+        <jms:factory-configuration brokerUrl="tcp://activemq:61616"/>
+    </jms:active-mq-connection>
+</jms:config>
+
+<flow name="consume-with-transaction">
+    <jms:listener config-ref="JMS_Config" destination="orders.incoming" persistentDelivery="true"
+                  acknowledgmentMode="AUTO" numberOfConsumers="4"/>
+    <try transactionalAction="ALWAYS_BEGIN" transactionType="XA" transactionAction="ALWAYS_JOIN">
+        <db:update config-ref="Orders_Database_Config">...</db:update>
+        <jms:publish config-ref="JMS_Config" destination="orders.outgoing"/>
+    </try>
+</flow>
+```
+
+Session caching: `jms:active-mq-connection` caches sessions per pool; for XA across DB+JMS use an XA transaction manager (`<ee:xa-transactional-action>`) and an XA-capable driver.
+
+#### 7.5.3 Kafka
+
+```xml
+<kafka:consumer-config name="Kafka_Consumer_Config" topic="order-events" groupId="fulfillment-service"
+                       acknowledgmentMode="MANUAL" consumeTimeout="10000">
+    <kafka:consumer-plaintext-connection bootstrapServers="${kafka.brokers}">
+        <kafka:topic-patterns>order-events</kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+</kafka:consumer-config>
+```
+
+Kafka shines for replayable event streams (set consumer `autoOffsetReset` appropriately), partitioning by key (`orderId` for per-order ordering), and dead-letter topics for poison messages.
+
+### 7.6 Object Store v2
+
+Cloud-persisted key-value storage for distributed state: idempotency keys, watermark persistence, rate-limit counters, claim-check references.
+
+```xml
+<os:object-store name="NonPersistentStore" persistent="false" maxEntries="1000"
+                 entryTtl="3600" expirationInterval="60"/>
+<os:object-store name="PersistentStore" persistent="true" config-ref="OS_Config"/>
+
+<flow name="idempotent-payment-handler">
+    <set-variable variableName="idempotencyKey"
+                  value="#[attributes.headers['idempotency-key'] default uuid()]"/>
+    <os:contains key="#[vars.idempotencyKey]" objectStore="PersistentStore"/>
+    <choice>
+        <when expression="#[payload == true]">
+            <os:retrieve key="#[vars.idempotencyKey]" objectStore="PersistentStore"/>
+            <set-variable variableName="isDuplicate" value="#[true]"/>
+        </when>
+        <otherwise>
+            <set-variable variableName="isDuplicate" value="#[false]"/>
+            <flow-ref name="process-payment-subflow"/>
+            <os:store key="#[vars.idempotencyKey]" objectStore="PersistentStore">
+                <os:value>#[{result: payload, storedAt: now()}]</os:value>
+            </os:store>
+        </otherwise>
+    </choice>
+</flow>
+```
+
+Concurrency control: `os:store` supports `failIfPresent` and `failOnNullValue` for atomic put semantics; use them to prevent duplicate processing races.
+
+### 7.7 Common Pitfalls
+
+- **SQL injection via string-built queries** — always `:params`; the connector validates/escapes.
+- **File listener duplicate processing** — enable watermarking and atomic moves; process-then-move, never move-then-lose.
+- **MQ ack too early** — with AUTO ack, a crash after ack loses the message; use MANUAL ack after durable side effects complete.
+- **HTTP Request without responseTimeout** — a hung backend blocks threads; default timeouts per connector config.
+- **Object Store as a database** — it is a cache/distributed map with TTLs, not a system of record; eviction is expected.
+
+### 7.8 Self-Check
+
+1. Why must you use `db:input-parameters` instead of concatenating values into `<db:sql>`?
+2. What is the purpose of a dead-letter queue in Anypoint MQ?
+3. When is MANUAL acknowledgment the right choice for a JMS listener?
+
+*(Answers: 1. Prevents SQL injection and enables plan reuse by binding parameters. 2. Messages that repeatedly fail processing are moved there for later inspection instead of infinite redelivery. 3. When processing has durable side effects — ack only after commit.)*
+
+---
+## Module 8: Error Handling in Mule 4
+
+### 8.1 Learning Objectives
+
+- Model errors as typed objects with optional error cause chains.
+- Choose correctly between `on-error-continue` and `on-error-propagate`.
+- Build flow-level and application-level (global) error handlers with ordered matching.
+- Define custom error types and map HTTP status codes.
+- Handle errors inside Scatter-Gather, batch, and transactions correctly.
+
+### 8.2 The Error Object
+
+When a processor fails, Mule raises an **error** with:
+
+- `error.errorType` — namespace:identifier, e.g. `HTTP:CONNECTIVITY`, `DB:QUERY_EXECUTION`, `APP:ORDER_NOT_FOUND`.
+- `error.description` — human-readable message.
+- `error.detailedDescription` — longer diagnostics from the connector.
+- `error.childErrors` — for composite errors (e.g., inside scatter-gather).
+- `error.cause` — underlying Java exception.
+
+Error types are **hierarchical**: `HTTP:UNAUTHORIZED` matches a handler for `HTTP:ANY` or `ANY`. Matching is by specificity — the most specific declared handler wins, regardless of declaration order.
+
+### 8.3 On Error Continue vs. On Error Propagate
+
+| | `on-error-continue` | `on-error-propagate` |
+|---|---|---|
+| Flow outcome after handling | Flow ends **successfully** with the handler's payload as the result | Error **continues to propagate** to the caller / next handler after the handler executes |
+| HTTP listener response | Uses the `<http:response>` (success) settings | Uses the `<http:error-response>` settings |
+| Use when | You can produce a meaningful fallback and want the transaction/flow to complete normally | You must signal failure upstream (API returns 4xx/5xx) while still enriching/logging |
+
+```xml
+<error-handler>
+    <on-error-continue type="APP:ITEM_OUT_OF_STOCK" logException="false">
+        <!-- flow completes; caller sees success -->
+        <set-payload value='#[{"status": "BACKORDERED", "eta": "5 days"}]'/>
+    </on-error-continue>
+    <on-error-propagate type="HTTP:NOT_FOUND">
+        <!-- flow fails with the enriched error -->
+        <set-variable variableName="httpErrorStatus" value="#[404]"/>
+        <set-payload value='#[{"error": { "code": "ORDER_NOT_FOUND", "message": error.description, "correlationId": vars.correlationId }}]'/>
+    </on-error-propagate>
+</error-handler>
+```
+
+Note `logException="false"` avoids double-logging when your handler already logs a rich context line.
+
+### 8.4 Flow-Level vs. Application-Level Handlers
+
+**Flow-level:** each flow catches its own errors first.
+
+**Global (application-level):** via `<configuration defaultErrorHandler-ref="global-error-handler"/>` or `on-error-ref` in flows — a shared handler for unhandled errors:
+
+```xml
+<configuration defaultErrorHandler-ref="Global_Error_Handler"/>
+
+<error-handler name="Global_Error_Handler">
+    <on-error-propagate type="APIKIT:BAD_REQUEST" logException="false">
+        <set-variable variableName="httpErrorStatus" value="#[400]"/>
+        <set-payload value='#[{"error": {"code": "BAD_REQUEST", "message": error.description, "correlationId": vars.correlationId default ""}}]'/>
+    </on-error-propagate>
+    <on-error-propagate type="HTTP:CONNECTIVITY" logException="true">
+        <set-variable variableName="httpErrorStatus" value="#[503]"/>
+        <set-payload value='#[{"error": {"code": "UPSTREAM_UNAVAILABLE", "message": "Downstream system unreachable", "correlationId": vars.correlationId default ""}}]'/>
+    </on-error-propagate>
+    <on-error-propagate type="ANY" logException="true">
+        <set-variable variableName="httpErrorStatus" value="#[500]"/>
+        <set-payload value='#[{"error": {"code": "INTERNAL_ERROR", "message": "Unexpected failure", "correlationId": vars.correlationId default ""}}]'/>
+    </on-error-propagate>
+</error-handler>
+```
+
+The listener picks up `vars.httpErrorStatus` (declared in its `<http:error-response statusCode="#[vars.httpErrorStatus default 500]">`).
+
+Hierarchy: processor-level `<try>` → containing flow handler → referenced private flow's handler → global handler → default (logs and propagates as `MULE:UNKNOWN`).
+
+### 8.5 Custom Error Types
+
+Create domain-meaningful errors with `raise-error`, optionally with a parent type:
+
+```xml
+<raise-error type="APP:ORDER_NOT_FOUND" description="#['No order found for id ' ++ vars.orderId]"/>
+<raise-error type="APP:PAYMENT_DECLINED" description="Card declined by issuer"/>
+<raise-error type="VALIDATION:INVALID_SKU" description="SKU failed format validation"/>
+```
+
+Configure custom types in `mule-artifact.json`:
+
+```json
+{
+  "minMuleVersion": "4.6.0",
+  "secureProperties": ["encryption.key"],
+  "redeploymentEnabled": true,
+  "configs": ["implementation.xml"],
+  "customErrorTypes": [
+    { "string": "APP:ORDER_NOT_FOUND", "parent": "MULE:SERVER_UNAVAILABLE" },
+    { "string": "APP:PAYMENT_DECLINED", "parent": "MULE:CLIENT_SECURITY" }
+  ]
+}
+```
+
+Parenting custom errors under a known supertype lets generic handlers (`type="MULE:SERVER_UNAVAILABLE"`) catch your domain errors too.
+
+### 8.6 HTTP Status Mapping Pattern
+
+The production pattern: every `on-error-propagate` sets `vars.httpErrorStatus` + a consistent error envelope; the listener renders it. A typical mapping table:
+
+| Mule error | HTTP status | Envelope code |
+|---|---|---|
+| `APIKIT:BAD_REQUEST` | 400 | BAD_REQUEST |
+| `APIKIT:NOT_FOUND` | 404 | NOT_FOUND |
+| `APP:ORDER_NOT_FOUND` | 404 | ORDER_NOT_FOUND |
+| `APP:VALIDATION` | 422 | VALIDATION_FAILED |
+| `APP:UPSTREAM_TIMEOUT` | 504 | UPSTREAM_TIMEOUT |
+| `HTTP:CONNECTIVITY`, `HTTP:TIMEOUT` | 503 | UPSTREAM_UNAVAILABLE |
+| ANY | 500 | INTERNAL_ERROR |
+
+### 8.7 Error Handling Inside Scatter-Gather & Batch
+
+- **Scatter-Gather:** failing route by default fails the whole router with `MULE:COMPOSITE_ROUTING`. Wrap risky routes in `<try>` with `on-error-continue` producing a fallback payload so the aggregation succeeds. Alternatively handle the composite error at flow level and inspect `error.childErrors`.
+- **Batch:** failed records are counted and optionally routed to a failure step (`acceptPolicy="ONLY_FAILURE"`) — batch never "throws" mid-job; inspect `batch:on-complete` statistics.
+- **Transactions:** `on-error-propagate` inside a transactional scope rolls back; `on-error-continue` commits what succeeded up to the handler. Choose deliberately per business rule.
+
+### 8.8 Try Scope as Local Handler
+
+```xml
+<try>
+    <http:request config-ref="Inventory_HTTP_Request_config" method="POST" path="/reserve"/>
+    <error-handler>
+        <on-error-continue type="HTTP:TIMEOUT">
+            <raise-error type="APP:UPSTREAM_TIMEOUT" description="Inventory reservation timed out"/>
+        </on-error-continue>
+    </error-handler>
+</try>
+```
+
+This **translates** low-level connector errors into domain errors close to the source, so upstream handlers stay clean.
+
+### 8.9 Common Pitfalls
+
+- **`on-error-continue` swallowing real failures** — every continue handler must log with context (correlationId, errorType) or failures vanish silently.
+- **Ordering confusion:** handlers match by most-specific type, not document order — but ANY must be last by convention anyway.
+- **Missing `error.description` discipline:** `raise-error` without a `description` yields empty logs; always describe.
+- **Handling inside scatter-gather missing:** the whole API returns 500 because one enrichment route failed, when a partial result would have been acceptable.
+- **Logging the same exception twice** (default error logger + custom logger) — noise; use `logException="false"`.
+
+### 8.10 Self-Check
+
+1. A flow's `on-error-continue` runs and sets a payload — does the HTTP listener return the `<http:response>` or `<http:error-response>` config?
+2. Which error handler runs for `HTTP:UNAUTHORIZED` if handlers exist for `HTTP:ANY` and `ANY`?
+3. How do you make one failing scatter-gather route produce a fallback instead of failing the whole route?
+
+*(Answers: 1. `<http:response>` (flow completed successfully). 2. `HTTP:ANY` (more specific). 3. Wrap that route in `<try>` with `on-error-continue`.)*
+
+---
+## Module 9: Security, API Governance & Policies
+
+### 9.1 Learning Objectives
+
+- Explain API Autodiscovery and its configuration requirements.
+- Apply policies (Client ID Enforcement, JWT Validation, Rate Limiting) without code changes.
+- Configure TLS with keystores/truststores in 1-way and 2-way (mTLS) modes.
+- Encrypt sensitive properties with Secure Properties and manage secrets per environment.
+
+### 9.2 API Autodiscovery
+
+Autodiscovery links a deployed Mule app to an API instance in API Manager so policies and analytics apply. Configuration requires three properties matching the API Manager instance:
+
+```xml
+<api-gateway:autodiscovery apiId="${api.instance.id}" flowRef="orders-process-api-main" ignoreBasePath="false"/>
+```
+
+With properties per environment:
+
+```properties
+# config/sandbox.yaml
+api:
+  instance:
+    id: "18723456"
+```
+
+```properties
+# config/prod.yaml
+api:
+  instance:
+    id: "18723890"
+```
+
+The runtime resolves the instance, registers itself, and begins enforcing applied policies at the edge. Common failure: **instance ID mismatched per environment** — the app runs but no policies apply and analytics are empty. Validate after deploy via API Manager → the instance shows as "Active" with the running app.
+
+### 9.3 Core Policies
+
+#### 9.3.1 Client ID Enforcement
+
+Requires every request to carry registered application credentials (client_id/client_secret by default via headers or query). Steps: consumer requests access in Exchange → you approve → consumer gets credentials → calls include them → policy validates and meters against the client application's SLA.
+
+```text
+GET /orders HTTP/1.1
+Host: api.acme.com
+client_id: 8f3a...
+client_secret: 1c9b...
+```
+
+#### 9.3.2 Rate Limiting & SLA-Based
+
+Fixed window vs. sliding window; SLA-based ties limits to the client application's contract tier (e.g., Gold = 1000 rpm, Silver = 100 rpm). Returns `429 Too Many Requests` with `Retry-After` when exceeded. Throttle per-client when combined with client ID enforcement; per-IP otherwise.
+
+#### 9.3.3 JWT Validation
+
+Validates inbound JSON Web Tokens: signature (JWKS URL or shared secret), issuer, audience, expiry, and custom claims:
+
+```json
+{
+  "jwtOrigin": "httpBearerAuthenticationHeader",
+  "jwtKeyOrigin": "jwks",
+  "jwksUrl": "https://idp.acme.com/.well-known/jwks.json",
+  "jwtValidationExpressions": [
+    { "scope": "#[payload.aud contains 'orders-api']" },
+    { "scope": "#[payload.scope splitBy ' ' contains 'orders:read']" }
+  ],
+  "validateExpiration": true
+}
+```
+
+Claims land in the token; enforcement of fine-grained scopes belongs in the DataWeave expressions, not the app code.
+
+#### 9.3.4 OAuth 2.0 Access Token Enforcement
+
+For external OAuth providers (Ping, Okta, custom IdP): the gateway introspects the bearer token against the token introspection endpoint and enforces scopes.
+
+### 9.4 TLS: Keystores & Truststores
+
+**Keystore** — your identity (private key + certificate). **Truststore** — who you trust (CA certs) for outbound and for validating client certs (mTLS).
+
+```xml
+<tls:context name="ListenerTlsContext">
+    <tls:trust-store path="truststore.jks" password="${secure::tls.truststore.password}" type="jks"/>
+    <tls:key-store path="keystore.jks" password="${secure::tls.keystore.password}"
+                   keyPassword="${secure::tls.key.password}" alias="orders-api"/>
+</tls:context>
+
+<http:listener-config name="HTTPS_Listener_Config">
+    <http:listener-connection host="0.0.0.0" port="443" tlsContext="ListenerTlsContext"/>
+</http:listener-config>
+```
+
+Outbound (HTTP Request trusting a corporate CA or doing mTLS):
+
+```xml
+<tls:context name="ClientTlsContext">
+    <tls:trust-store path="client-truststore.jks" password="${secure::tls.truststore.password}"/>
+    <tls:key-store path="client-keystore.jks" password="${secure::tls.keystore.password}"/>
+</tls:context>
+
+<http:request-config name="Upstream_Config">
+    <http:request-connection host="upstream.internal" port="8443" protocol="HTTPS" tlsContext="ClientTlsContext"/>
+</http:request-config>
+```
+
+Operational notes: certificates expire — track expirations in a registry and automate rotation; for CloudHub upload certs via Secrets Manager or Runtime Manager TLS settings; 2-way TLS breaks health probes if the LB doesn't present certs — terminate mTLS at a gateway for public ingress.
+
+### 9.5 Secure Properties
+
+Encrypt values at rest so configs can live in Git safely.
+
+1. Generate key and encrypt once:
+
+```bash
+mvn org.mule.tools:mule-maven-plugin:encrypt \
+  -DencryptionKey=$MASTER_KEY -Dalgorithm=AES -Dmode=CBC -Dvalue="s3cr3t-p4ssw0rd"
+```
+
+Output: `![l8K8x...]==`
+
+2. Store in environment config (`config/prod.yaml`):
+
+```yaml
+db:
+  password: "![l8K8x3Qw9...]=="
+```
+
+3. Declare the key property and the algorithm, mark it secure in `mule-artifact.json`:
+
+```properties
+# system property or env var at deploy time
+encryption.key=${MASTER_KEY}
+```
+
+```xml
+<configuration-properties file="config/prod.yaml"/>
+```
+
+4. At runtime set the `MASTER_KEY` environment variable (CloudHub: Runtime Manager → Properties). The runtime decrypts `secure::` references like `${secure::db.password}` on load. **Never commit the master key.**
+
+### 9.6 Platform Security Hygiene
+
+- **IP allow-listing** policy for internal APIs; **JSON threat protection** for public-facing payloads (depth/size limits).
+- **Secrets Manager** (CloudHub 2 / platform) for centrally managed certs/secrets with rotation, instead of files in the artifact.
+- **Least-privilege Access Management roles** — developers deploy to Sandbox; only release managers deploy to Production.
+- **Audit trail:** enable platform audit logging; review API Manager analytics for anomalous clients.
+
+### 9.7 Common Pitfalls
+
+- **Policies not applying** — wrong `apiId` per environment or missing Autodiscovery; the app happily serves unprotected traffic.
+- **JWKS fetch failure at cold start** — ensure the JWKS URL is reachable from the runtime and consider a resilient JWKS cache configuration.
+- **Hardcoded credentials in flows** — grep for `password` in XML; everything sensitive goes through `${secure::...}`.
+- **Self-signed cert in truststore "works on my machine"** — production truststores must pin the issuing CA, not the leaf, to survive rotation.
+
+### 9.8 Self-Check
+
+1. Name the three Autodiscovery properties and what breaks when `apiId` is wrong.
+2. Which policy do you apply to require every consumer to present client credentials?
+3. Why mark `encryption.key` in `secureProperties` of `mule-artifact.json`?
+
+*(Answers: 1. apiId, flowRef (matching APIKit main flow), ignoreBasePath; wrong apiId → no policy enforcement/analytics. 2. Client ID Enforcement. 3. So its value is masked in logs and not leaked in stack traces.)*
+
+---
+## Module 10: Testing, CI/CD & DevOps
+
+### 10.1 Learning Objectives
+
+- Write MUnit 2 tests with mocks, spies, and assertions for flows and DataWeave.
+- Use the MUnit Test Recorder to bootstrap tests.
+- Structure Maven multi-environment builds with the Mule Maven Plugin.
+- Deploy via Anypoint CLI and wire a full CI/CD pipeline (test → package → deploy sandbox → smoke test → prod approval).
+
+### 10.2 MUnit 2 Fundamentals
+
+MUnit tests are flows with the `munit` namespace, run inside the Maven lifecycle (`mvn test`). Minimal project wiring in `pom.xml`:
+
+```xml
+<dependency>
+    <groupId>com.mulesoft.munit</groupId>
+    <artifactId>munit-runner</artifactId>
+    <version>3.2.0</version>
+    <scope>test</scope>
+</dependency>
+<dependency>
+    <groupId>com.mulesoft.munit</groupId>
+    <artifactId>munit-tools</artifactId>
+    <version>3.2.0</version>
+    <scope>test</scope>
+</dependency>
+```
+
+A complete test for an order-creation flow (in `src/test/munit/orders-process-test-suite.xml`):
+
+```xml
+<munit:config name="orders-process-test-suite"/>
+
+<munit:test name="create-order-success" description="Happy path: order created and totals computed">
+    <munit:behavior>
+        <set-variable variableName="correlationId" value="#['test-corr-1']"/>
+    </munit:behavior>
+    <munit:execution>
+        <munit:set-event>
+            <munit:payload value='#[{
+                "customerId": "C-42",
+                "shippingAddress": {"line1": "1 Main St", "city": "Springfield", "state": "IL", "postalCode": "62701", "country": "US"},
+                "lines": [
+                    {"sku": "A1", "quantity": 2, "unitPrice": {"amount": 10.0, "currency": "USD"}},
+                    {"sku": "B2", "quantity": 1, "unitPrice": {"amount": 5.5, "currency": "USD"}}
+                ]
+            }]' mediaType="application/json"/>
+        </munit:set-event>
+        <flow-ref name="create-order-subflow"/>
+    </munit:execution>
+    <munit:validation>
+        <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo('CONFIRMED')]"/>
+        <munit-tools:assert-that expression="#[payload.total.amount]" is="#[MunitTools::closeTo(25.5, 0.001)]"/>
+        <munit-tools:assert-that expression="#[vars.correlationId]" is="#[MunitTools::equalTo('test-corr-1')]"/>
+    </munit:validation>
+</munit:test>
+```
+
+### 10.3 Mocking Processors & Connectors
+
+Mock any processor/connector so the test runs without real systems:
+
+```xml
+<munit:behavior>
+    <!-- Stub the pricing system -->
+    <munit-tools:mock-when processor="http:request" doc:name="Mock pricing call">
+        <munit-tools:with-attributes>
+            <munit-tools:with-attribute attributeName="path" whereValue="#['/pricing/quote']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+            <munit-tools:payload value='#[{"taxRate": 0.0825}]' mediaType="application/json"/>
+        </munit-tools:then-return>
+    </munit-tools:mock-when>
+
+    <!-- Mock the DB insert and return generated key -->
+    <munit-tools:mock-when processor="db:insert">
+        <munit-tools:then-return>
+            <munit-tools:payload value="#[[{GENERATED_KEY: 9001}]]"/>
+        </munit-tools:then-return>
+    </munit-tools:mock-when>
+
+    <!-- Spy: run the real processor, then assert what went in -->
+    <munit-tools:spy processor="set-payload">
+        <munit-tools:before-call>
+            <munit-tools:assert-that expression="#[payload.lines != null]" is="#[MunitTools::notNullValue()]"/>
+        </munit-tools:before-call>
+    </munit-tools:spy>
+</munit:behavior>
+```
+
+**Error testing:** to assert that a flow raises an expected error, set `expectedErrorType` on the `munit:test`:
+
+```xml
+<munit:test name="order-not-found-returns-404" expectedErrorType="APP:ORDER_NOT_FOUND" expectedException="org.mule.runtime.api.exception.MuleRuntimeException">
+    <munit:execution>
+        <set-variable variableName="orderId" value="ORD-MISSING"/>
+        <flow-ref name="get-order-subflow"/>
+    </munit:execution>
+</munit:test>
+```
+
+`expectedErrorType` asserts the raised error type — exactly what you raise with `raise-error`.
+
+**DataWeave unit testing:** the practical pattern is a dedicated test that calls a flow or sub-flow containing the transform and asserts its output with `MunitTools`:
+
+```xml
+<munit:test name="dw-money-formatting">
+    <munit:execution>
+        <set-payload value='#[{ "amount": 19.995 }]'/>
+        <flow-ref name="format-money-subflow"/>
+    </munit:execution>
+    <munit:validation>
+        <munit-tools:assert-that expression="#[payload]" is='#[MunitTools::equalTo("20.00 USD")] '/>
+    </munit:validation>
+</munit:test>
+```
+
+### 10.4 The MUnit Test Recorder
+
+In Studio: right-click a flow → **MUnit → Record test for this flow** — it captures the event as it passes each processor, then generates a suite with set-event, mocks (with real captured payloads), and a skeleton of assertions. Use it to bootstrap coverage, then: replace captured payloads with minimal fixtures, replace broad mocks with targeted ones, and add meaningful assertions — never leave recorded data (PII!) in test resources.
+
+### 10.5 Maven Build Configuration
+
+```xml
+<properties>
+    <mule.maven.plugin.version>4.3.0</mule.maven.plugin.version>
+    <app.runtime>4.6.0</app.runtime>
+</properties>
+
+<build>
+    <plugins>
+        <plugin>
+            <groupId>org.mule.tools.maven</groupId>
+            <artifactId>mule-maven-plugin</artifactId>
+            <version>${mule.maven.plugin.version}</version>
+            <extensions>true</extensions>
+            <configuration>
+                <cloudhub2Deployment>
+                    <uri>https://anypoint.mulesoft.com</uri>
+                    <muleVersion>${app.runtime}</muleVersion>
+                    <applicationName>orders-process-api-${env}</applicationName>
+                    <environment>${env}</environment>
+                    <replicas>2</replicas>
+                    <vCores>0.5</vCores>
+                    <provider>MC</provider>
+                    <connectedAppClientId>${ap.clientId}</connectedAppClientId>
+                    <connectedAppClientSecret>${ap.clientSecret}</connectedAppClientSecret>
+                    <connectedAppGrantType>client_credentials</connectedAppGrantType>
+                    <properties>
+                        <encryption.key>${masterKey}</encryption.key>
+                        <anypoint.platform.config.analytics.agent.enabled>true</anypoint.platform.config.analytics.agent.enabled>
+                    </properties>
+                    <integrations>
+                        <integrations>
+                            <objectStoreV2 enabled="true"/>
+                        </integrations>
+                    </integrations>
+                </cloudhub2Deployment>
+            </configuration>
+        </plugin>
+    </plugins>
+</build>
+```
+
+Run: `mvn clean deploy -Denv=sandbox -Dap.clientId=... -Dap.clientSecret=... -DmasterKey=...`
+
+Local test: `mvn clean test` (MUnit runs, artifact not deployed).
+
+### 10.6 Environment Properties Strategy
+
+- One config directory: `src/main/resources/config/dev.yaml`, `sandbox.yaml`, `prod.yaml` — select via `<configuration-properties file="config/${env}.yaml"/>`.
+- Secrets never in files: `${secure::db.password}` resolved at runtime from env vars / Runtime Manager properties / Secrets Manager.
+- Override per deploy via `-Dproperty=value` (Maven) or Runtime Manager application properties.
+- For hybrid: set env vars in the `mule` service wrapper.conf.
+
+### 10.7 Anypoint CLI
+
+```bash
+# configure once
+anypoint-cli-v4 conf set --clientId=$AP_CLIENT_ID --clientSecret=$AP_CLIENT_SECRET
+
+# deploy
+anypoint-cli-v4 runtime-mgr cloudhub2 application deploy \
+  --environment Sandbox orders-process-api-sandbox \
+  target/my-app-1.0.0-mule-application.jar
+
+# runtime ops
+anypoint-cli-v4 runtime-mgr cloudhub2 application list --environment Sandbox
+anypoint-cli-v4 runtime-mgr cloudhub2 application restart orders-process-api-sandbox
+anypoint-cli-v4 runtime-mgr cloudhub2 application logs orders-process-api-sandbox --follow
+```
+
+CLI also manages API Manager instances, Exchange publishing, and MQ. Use Connected Apps (client credentials) — never user passwords in CI.
+
+### 10.8 Reference CI/CD Pipeline (Jenkins/GitHub Actions-style stages)
+
+1. **Checkout** → `mvn clean verify` (MUnit + static checks).
+2. **Package** → `mvn package` produces the deployable JAR.
+3. **Deploy to Sandbox** → Mule Maven Plugin with `-Denv=sandbox`; wait for "Started" via CLI.
+4. **Contract tests** → run Pact/Postman/Newman against the Sandbox URL (or MUnit integration profile hitting real sandboxes of dependent systems).
+5. **Manual approval** gate for Production.
+6. **Deploy to Production** → same plugin with `-Denv=prod`; smoke test with synthetic transaction; enable in API Manager (apply policies via API Manager versioned "apply to environment" config or API Manager REST).
+7. **Rollback** — redeploy previous JAR (keep artifacts in Nexus/Artifactory with immutable versions).
+
+Jenkinsfile sketch:
+
+```groovy
+pipeline {
+  agent any
+  environment { AP_CLIENT = credentials('anypoint-connected-app') }
+  stages {
+    stage('Test')  { steps { sh 'mvn clean verify' } }
+    stage('Deploy Sandbox') {
+      steps { sh 'mvn deploy -Denv=sandbox -Dap.clientId=$AP_CLIENT_USR -Dap.clientSecret=$AP_CLIENT_PSW -DmasterKey=$MASTER_KEY' }
+    }
+    stage('Approve Prod') { steps { input 'Deploy to production?' } }
+    stage('Deploy Prod') {
+      steps { sh 'mvn deploy -Denv=prod -Dap.clientId=$AP_CLIENT_USR -Dap.clientSecret=$AP_CLIENT_PSW -DmasterKey=$MASTER_KEY' }
+    }
+  }
+}
+```
+
+### 10.9 Common Pitfalls
+
+- **Tests hitting real systems** in CI — every connector must be mocked or pointed at containerized fakes; CI must not depend on the network.
+- **Recorded payloads with PII** committed to Git — sanitize fixtures.
+- **`latest` tag or mutable versions in Exchange dependencies** — pin fragment/connector versions for reproducible builds.
+- **Deploying with a personal user's credentials** — rotate-resistant Connected Apps only.
+- **No smoke test post-deploy** — a green pipeline that deploys a broken app is worse than a red one; always run a synthetic transaction.
+
+### 10.10 Practice Exercise
+
+Take the Orders Process API from Module 4 (or any flow you've built): (1) record a test with the Test Recorder; (2) hand-write a second test asserting the error path with `expectedErrorType`; (3) mock the HTTP Request with `mock-when` using attribute matching on `path`; (4) run `mvn clean test` until green; (5) add a Maven profile `prod` and deploy to your Sandbox via the Mule Maven Plugin.
+
+---
+## Module 11: Production Operations, Reliability & Performance
+
+### 11.1 Learning Objectives
+
+- Implement production-grade logging with correlation IDs and structured output.
+- Design idempotent, watermarked, and reliable message-processing flows.
+- Size CloudHub workers/vCores and tune memory and threading.
+- Troubleshoot production incidents systematically (thread dumps, heap, alerts).
+
+### 11.2 Logging Best Practices
+
+Structured, contextual, sampled logging:
+
+```xml
+<logger level="INFO" message="#[
+    'ORDER_CREATE start correlationId=' ++ vars.correlationId
+    ++ ' customerId=' ++ payload.customerId
+    ++ ' lineCount=' ++ sizeOf(payload.lines)
+]"/>
+```
+
+Rules:
+
+- Log at boundaries (entry, exit, external calls with duration, errors) not per line item.
+- Never log payloads containing PII/secrets; mask: `"4111-****-****-1111"`.
+- JSON logs for machine parsing on CloudHub 2 (`<logging:config .../>` patterns) or a consistent `key=value` format.
+- Use categories: `com.acme.orders` — enables level changes at runtime without redeploy:
+
+```xml
+<logger level="DEBUG" category="com.acme.orders.pricing" message="..."/>
+```
+
+Change via Runtime Manager → app → Logging (log4j2 runtime override) or `-M-Dlog4j2...` — prefer category-based level config.
+
+### 11.3 Correlation IDs
+
+Propagate a correlation ID across every hop — generated at the edge, forwarded to all downstream systems, echoed in responses and logs:
+
+```xml
+<flow name="edge-correlation">
+    <http:listener .../>
+    <set-variable variableName="correlationId"
+                  value="#[attributes.headers['x-correlation-id'] default uuid()]"/>
+    <!-- downstream HTTP configs add default header X-Correlation-Id: #[vars.correlationId] -->
+    <!-- responses echo it: http:response header X-Correlation-Id -->
+</flow>
+```
+
+In Anypoint Monitoring, trace by the ID; in logs, grep `correlationId=...`. For JMS/AMQ publish, carry it as a message property and rehydrate in the consumer flow from `attributes.properties.userProperties` — do not let the ID die at asynchronous boundaries.
+
+### 11.4 Idempotency & Reliability Patterns
+
+**Idempotent receiver** (see §7.6 Object Store pattern): store key → process → store result; on duplicate return stored result. Combined with `failIfPresent`, the store acts as a lock.
+
+**Watermarking** for polling (databases, files, SFTP):
+
+```xml
+<db:listener config-ref="Orders_Database_Config" table="orders" watermarkColumn="updated_at" idColumn="order_id">
+    <scheduling-strategy><fixed-frequency frequency="60000"/></scheduling-strategy>
+    <db:watermark defaultExpression="#[now() - |PT5M|]" expression="#[payload.updated_at]"/>
+</db:listener>
+```
+
+The runtime persists the watermark in Object Store (or memory with `autoPersist` off); on restart, processing resumes from the last persisted watermark — with at-least-once semantics, so make consumers idempotent.
+
+**Guaranteed delivery:** durable queue + MANUAL ack + retry + DLQ; transactional outbox pattern for DB→MQ atomicity (write event row in the same TX as state change, relay publishes to MQ).
+
+**Circuit breaker:** wrap unstable calls with retry + fallback + metrics; use First Successful for known alternates.
+
+### 11.5 Sizing: Workers, vCores, Memory
+
+- **1 vCore** ≈ 1 GB total heap region guidance; 0.1/0.2 vCore options for dev/low traffic (Studio/CloudHub 2 sizing differs — check current docs; the rule of thumb: more vCores → more heap and more scheduler pool capacity).
+- Heap drivers: payload size × concurrent requests (streaming lowers this sharply), DataWeave complexity, MUnit not relevant at runtime.
+- Workers vs replicas: CloudHub = workers (vertical), CloudHub 2 = replicas × vCores (horizontal). Two 0.5-vCore replicas beat one 1-vCore worker for availability during deploys.
+- CPU light pool sizing is automatic per vCore; custom pools (`scheduler-pools`) only when a blocking library forces work onto specific threads.
+
+JVM flags (customer-hosted) tune via wrapper.conf; on CloudHub, rely on vCore scaling rather than flags.
+
+### 11.6 Monitoring & Alerting
+
+- **Anypoint Monitoring:** log search by correlationId, dashboards (CPU, heap, request counts, response codes), and alerts on thresholds.
+- **Runtime Manager alerts:** application down, high memory, high CPU, custom notification events (`<notification>` element) for business conditions.
+- **API Manager analytics:** request volume, top apps, policy violations — feed SIEM for security monitoring.
+- **Health endpoints:** expose `/health` (liveness) and `/ready` (dependencies OK) via a lightweight HTTP listener flow; wire LB health checks to them.
+
+```xml
+<flow name="health-check">
+    <http:listener path="/health" config-ref="HTTP_Listener_Config"/>
+    <set-payload value='#[{"status": "UP", "time": now()}]'/>
+</flow>
+```
+
+### 11.7 Troubleshooting Playbook
+
+**High latency / timeouts:**
+1. Check Monitoring dashboards: is it CPU, heap GC, or downstream?
+2. Enable DEBUG on the suspected connector category temporarily.
+3. Verify streaming mode: buffering everything with repeatable in-memory streams on big payloads thrashes GC — switch to non-repeatable or file-store streams.
+4. Thread pool exhaustion: blocking pool saturated by slow DB → increase pool or fix downstream latency; look for `RejectedExecutionException` in logs.
+
+**Memory pressure / OOM:**
+1. Pull a heap dump (Runtime Manager → heap dump on supported targets, or `kill -3` / `jmap` on hybrid).
+2. Dominators usually: cached payloads in foreach/parallel-foreach accumulation, big DataWeave results, or unbounded Object Stores.
+3. Confirm with GC logs: frequent full GCs with low recovery → scale vCores or fix leak.
+
+**Message loss claims:**
+1. Trace correlationId across hop logs; check MQ redelivery counts and DLQ depth.
+2. Verify ack modes: AUTO ack before side effects = loss on crash.
+3. Check batch on-complete statistics and watermark stores.
+
+**Intermittent 5xx:**
+1. First Successful / Until Successful configs; error types being caught too broadly (ANY swallowing real bugs — audit `on-error-continue` handlers).
+
+### 11.8 Deployment & Reliability Tactics
+
+- **Zero-downtime:** CloudHub 2 rolling updates across replicas; keep N+1 capacity.
+- **Backpressure:** rate limiting at the edge (policy) + queue-based load leveling for downstreams that can't burst.
+- **Chaos drills:** kill a worker in Sandbox; verify failover and DLQ behavior before production depends on it.
+
+### 11.9 Common Pitfalls
+
+- **Repeatable in-memory streams as the default** on memory-constrained workers → OOM under load; choose the strategy per flow.
+- **Logging inside parallel-foreach per item** at INFO — log floods hide signal; aggregate after the scope.
+- **No DLQ monitoring** — messages silently pile up until the queue expires.
+- **Autoscaling without idempotency** — a retried request creates duplicate business records.
+
+### 11.10 Self-Check
+
+1. Where must the correlation ID be re-created or re-read after an async/JMS boundary?
+2. What watermark semantics does the DB listener provide (exactly-once? at-least-once?) and what must consumers do?
+3. Your worker shows GC thrashing on 5 MB payloads at 200 TPS — which streaming strategy change is the first lever?
+
+*(Answers: 1. As message property in JMS/AMQ, rehydrated from attributes in the consumer; for VM, it's automatic. 2. At-least-once — consumers must be idempotent. 3. Switch from repeatable in-memory to non-repeatable (or file-store) streaming.)*
+
+---

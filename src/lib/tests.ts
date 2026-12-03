@@ -1,3 +1,5 @@
+import type { CourseId } from './content'
+
 // Module tests: 4 MCQ + 1 code question each (so 4/5 = 80% passes). Drawn from each module's content.
 export type TestQ =
   | { type: 'mcq'; q: string; opts: string[]; answer: number; why: string }
@@ -161,6 +163,86 @@ export const POSTGRES_TESTS: Record<number, TestQ[]> = {
   ],
 }
 
+export const MULESOFT_TESTS: Record<number, TestQ[]> = {
+  1: [
+    mcq('Which API-led layer exposes the raw capability of one system of record, one-to-one with that system?', ['System API', 'Process API', 'Experience API', 'Gateway API'], 0, 'System APIs wrap a system of record, Process APIs orchestrate several System APIs into a business process, and Experience APIs shape data for one channel.'),
+    mcq('Which call is allowed in API-led connectivity?', ['An Experience API calls a Process API', 'An Experience API calls a System API directly', 'A System API calls an Experience API', 'A Process API calls an Experience API'], 0, 'A layer only calls the layer directly below it. Skipping layers works on day one and becomes an unmaintainable dependency graph later.'),
+    mcq('Why does a classic ESB scale poorly as an organisational model, even when it scales technically?', ['One shared, centrally owned bus becomes a monolith: changes need shared redeployments and reuse is limited to the bus team', 'It cannot transform XML', 'It cannot route messages', 'It cannot be secured'], 0, 'API-led connectivity treats every integration as a product with its own owner, contract and lifecycle instead.'),
+    mcq('Which Mule 4 router implements content-based routing?', ['choice', 'scatter-gather', 'round-robin', 'first-successful'], 0, 'The choice router evaluates its when expressions in order and runs the first match, with otherwise as the fallback.'),
+    { type: 'code', q: 'Fill in the router that sends one event to all routes in parallel and aggregates the results (the fan-out/aggregate pattern).', lang: 'xml', code: '<___>\n  <route><flow-ref name="get-customer"/></route>\n  <route><flow-ref name="get-orders"/></route>\n</___>', accept: ['scattergather'], why: 'Scatter-Gather runs every route in parallel and returns the results as a list of messages in route order.' },
+  ],
+  2: [
+    mcq('Which platform component is the enterprise repository where APIs, connectors, fragments and templates are published and discovered?', ['Exchange', 'API Manager', 'Runtime Manager', 'Access Management'], 0, 'Exchange holds versioned assets with a lifecycle and business-group visibility, which is how teams find and reuse each other\'s work.'),
+    mcq('Where do you apply policies such as rate limiting or JWT validation to a deployed API without redeploying the app?', ['API Manager', 'Design Center', 'Anypoint Studio', 'Exchange'], 0, 'API Manager registers a lightweight agent in the runtime that enforces policies at request time, so no code change or redeployment is needed.'),
+    mcq('Which of these belongs to the data plane (runtime) rather than the control plane?', ['Mule runtime engines, such as CloudHub workers', 'Design Center', 'Exchange', 'Access Management'], 0, 'Design Center, Exchange, API Manager and Access Management are cloud control-plane services. The Mule runtimes that execute your apps are the data plane.'),
+    mcq('How should a CI/CD pipeline authenticate to Anypoint Platform?', ['With a Connected App using the client credentials grant', 'With a developer\'s personal username and password', 'With a shared admin password stored in the pom', 'It needs no authentication'], 0, 'Connected Apps with the right scopes survive staff changes and password rotation, which personal credentials do not.'),
+    { type: 'code', q: 'Fill in the one-word feature that registers a deployed app against its API instance (lifecycle step 5).', lang: 'text', code: '5. Register via API ___ in API Manager.', accept: ['autodiscovery'], why: 'API Autodiscovery links the running app to its API instance so policies and analytics apply.' },
+  ],
+  3: [
+    mcq('What are the parts of a Mule event?', ['A message (attributes and payload) plus variables', 'Headers, body and session', 'Request, response and error', 'Source, processor and target'], 0, 'The event carries a message made of attributes and payload, plus a map of variables you create with set-variable.'),
+    mcq('Which part of a Mule event is read-only?', ['Attributes', 'Payload', 'Variables', 'All three'], 0, 'Attributes are request metadata such as headers and query parameters. To change what goes out, use the connector or response configuration.'),
+    mcq('Which thread pool runs a database SELECT by default?', ['The Blocking (I/O) pool', 'The CPU Light pool', 'The CPU Intensive pool', 'None, it runs on the main thread'], 0, 'JDBC calls block, so they run on the blocking pool and keep the small CPU Light pool free for routing and expression work.'),
+    mcq('How can several Mule apps share one HTTP listener configuration?', ['Put it in a domain project that the apps reference', 'Copy the XML into each app, because apps can see each other\'s classes', 'Put it in a sub-flow', 'It cannot be shared'], 0, 'Each app has an isolated classloader, so shared configuration goes in a mule-domain-project deployed first.'),
+    { type: 'code', q: 'Fill in the DataWeave function that generates a fallback correlation ID.', lang: 'xml', code: '<set-variable variableName="correlationId"\n  value="#[attributes.headers[\'x-correlation-id\'] default ___()]"/>', accept: ['uuid'], why: 'uuid() returns a new random ID, used when the caller did not send an x-correlation-id header.' },
+  ],
+  4: [
+    mcq('Which order matches the API-first workflow?', ['Design, mock, publish, implement, manage', 'Implement, design, publish, mock, manage', 'Publish, implement, mock, design, manage', 'Mock, manage, design, implement, publish'], 0, 'The contract is the source of truth: design it, mock it so consumers can start, publish it to Exchange, implement with APIKit, then manage it in API Manager.'),
+    mcq('In the RAML example, pageable and hasRequestId are which RAML feature?', ['Traits', 'Resource types', 'Security schemes', 'Libraries'], 0, 'Traits are reusable pieces of behaviour (query parameters, headers) attached to a method with is. Resource types are parameterised resource patterns such as collection.'),
+    mcq('What does APIKit do at runtime before your flow runs?', ['Validates URI parameters, query parameters, headers and body against the spec', 'Deploys the app to CloudHub', 'Encrypts the payload', 'Generates the RAML file'], 0, 'Malformed input is rejected with spec-defined errors, which enforces the contract at the edge.'),
+    mcq('A published API needs a breaking change. What is the correct approach?', ['Publish a new major version, such as v2, as a separate Exchange version', 'Edit the stable asset in place', 'Delete the old asset', 'Reuse the same version number'], 0, 'Consumers depend on the stable contract, so breaking changes need a new major version.'),
+    { type: 'code', q: 'Fill in the RAML keyword that brings in a published library or fragment.', lang: 'yaml', code: '#%RAML 1.0\ntitle: Orders Process API\n___:\n  typesLib: exchange_modules/acme/types-library/1.0.0/types.raml', accept: ['uses'], why: 'uses imports libraries so types and traits can be reused through a prefix such as typesLib.' },
+  ],
+  5: [
+    mcq('After a scatter-gather with two routes, how do you read the first route\'s result?', ['payload[0].payload', 'payload.route1', 'vars.result0', 'payload[0] is already the raw data'], 0, 'The payload becomes an array of Message objects, one per route in route order, so the data is in each message\'s payload.'),
+    mcq('Which router fits primary/secondary failover?', ['first-successful', 'round-robin', 'scatter-gather', 'choice'], 0, 'First Successful tries routes in order and stops at the first one that succeeds. Round-robin only spreads load and is not failover.'),
+    mcq('Why does an exception inside an async scope never reach the caller\'s error handler?', ['Async runs on a different thread with its own exception handling', 'Async scopes swallow all errors by design of the logger', 'The caller has already returned an HTTP response', 'Async scopes cannot contain connectors'], 0, 'The main flow does not wait for the async block, so use async only for side effects such as audit logging, never for work the response depends on.'),
+    mcq('Which construct is designed for very large volumes with chunked processing and failure statistics?', ['A batch job', 'foreach', 'parallel-foreach', 'async'], 0, 'Batch loads records, processes them in steps and reports loaded, processed and failed counts in on-complete.'),
+    { type: 'code', q: 'Fill in the attribute that sets how many times the operation is retried.', lang: 'xml', code: '<until-successful ___="5" millisBetweenRetries="2000">\n  <http:request method="POST" path="/payments" config-ref="Payments_HTTP_Request_config"/>\n</until-successful>', accept: ['maxretries'], why: 'until-successful retries with a fixed delay until it succeeds or maxRetries is used up.' },
+  ],
+  6: [
+    mcq('Which separator divides a DataWeave header (directives, vars, functions) from the output expression?', ['---', '===', '###', '///'], 0, 'Everything before the three dashes is header. Everything after is the expression that produces the output.'),
+    mcq('Which DataWeave operator gives a fallback when a value is null or missing?', ['default', 'try', 'filter', 'pluck'], 0, 'default covers null and absent values, but it does not catch coercion errors. Use try() or validate first for those.'),
+    mcq('How do you read the XML attribute orderId of the root element order?', ['payload.order.@orderId', 'payload.order.orderId', 'payload.order#orderId', 'payload.@order.orderId'], 0, 'Attributes live under the @ selector, while payload.order.orderId would read a child element of the same name.'),
+    mcq('A transform fails with "Cannot coerce" because qty arrives as a string. What is the fix?', ['payload.qty as Number', 'payload.qty default 0', 'payload.qty filter 0', 'payload.qty?'], 0, 'default only replaces null or absent values, so an explicit coercion with as is needed.'),
+    { type: 'code', q: 'Fill in the function that keeps only the elements matching a condition.', lang: 'dataweave', code: '%dw 2.0\noutput application/json\n---\npayload.items ___ ($.price < 10)', accept: ['filter'], why: 'filter keeps matching elements, and doing it before map shrinks the data the rest of the script touches.' },
+  ],
+  7: [
+    mcq('Why use db:input-parameters instead of concatenating values into the SQL?', ['It prevents SQL injection and lets the database reuse the plan', 'It makes the query run on the CPU Light pool', 'It removes the need for a connection config', 'It encrypts the result set'], 0, 'Bound parameters are sent separately from the SQL text, so input can never change the statement.'),
+    mcq('Which Anypoint MQ acknowledgement mode is right when processing has durable side effects?', ['MANUAL, acknowledging only after those side effects succeed', 'AUTO, so the message leaves the queue immediately', 'NONE, so messages never return', 'Either, because they behave the same'], 0, 'With AUTO ack a crash after the ack loses the message. With MANUAL the message returns to the queue or moves to the dead-letter queue.'),
+    mcq('Which messaging option fits replayable event streams with per-key ordering?', ['Kafka', 'VM queue', 'The async scope', 'The file connector'], 0, 'Kafka keeps a replayable log, partitions by key (for example orderId) and supports dead-letter topics for poison messages.'),
+    mcq('How should you think of Object Store v2?', ['A cache-like key-value store with TTLs, not a system of record', 'A relational database for orders', 'A message broker', 'A file system'], 0, 'It suits idempotency keys, watermarks and counters, and eviction is expected.'),
+    { type: 'code', q: 'Fill in the element that binds named parameters such as :status.', lang: 'xml', code: '<db:sql>SELECT * FROM orders WHERE status = :status</db:sql>\n<db:___>#[{status: \'PENDING\'}]</db:___>', accept: ['inputparameters'], why: 'db:input-parameters supplies the values for :name placeholders safely.' },
+  ],
+  8: [
+    mcq('A flow\'s on-error-continue runs and sets a payload. What does the HTTP listener return?', ['The success response configured in http:response', 'The error response configured in http:error-response', 'Nothing', 'A 500 from the runtime'], 0, 'on-error-continue completes the flow successfully. on-error-propagate lets the error continue to the caller and uses http:error-response.'),
+    mcq('Handlers exist for HTTP:ANY and ANY. Which runs for HTTP:UNAUTHORIZED?', ['HTTP:ANY', 'ANY', 'Both, in document order', 'Neither'], 0, 'Error types are hierarchical and the most specific matching handler wins.'),
+    mcq('How do you make one failing scatter-gather route produce a fallback instead of failing the whole router?', ['Wrap that route in a try scope with on-error-continue', 'Add more routes', 'Use async around the router', 'Increase maxRetries'], 0, 'Without this, one failed route fails everything with MULE:COMPOSITE_ROUTING.'),
+    mcq('Why give a custom error type a parent such as MULE:SERVER_UNAVAILABLE?', ['So generic handlers for the parent also catch your domain error', 'So it runs faster', 'So it is logged twice', 'It is required for raise-error to work'], 0, 'Parenting under a known supertype lets existing handlers cover new domain errors.'),
+    { type: 'code', q: 'Fill in the element that raises a custom error.', lang: 'xml', code: '<___ type="APP:ORDER_NOT_FOUND"\n  description="#[\'No order found for id \' ++ vars.orderId]"/>', accept: ['raiseerror'], why: 'raise-error creates a typed error, and a description keeps logs useful.' },
+  ],
+  9: [
+    mcq('Which policy requires every consumer to present registered application credentials?', ['Client ID Enforcement', 'IP allow-listing', 'JSON threat protection', 'Rate limiting'], 0, 'Consumers request access in Exchange, get credentials, and the policy validates and meters each call against the client application.'),
+    mcq('The apiId in autodiscovery does not match the API Manager instance for that environment. What happens?', ['The app runs but no policies apply and analytics stay empty', 'The app refuses to start', 'Policies apply to every API', 'Traffic is blocked'], 0, 'This is the classic quiet failure: unprotected traffic. Check each environment\'s instance ID after deploying.'),
+    mcq('What is the difference between a keystore and a truststore?', ['A keystore holds your identity (private key and certificate), a truststore holds the CAs you trust', 'A keystore holds passwords, a truststore holds logs', 'They are the same file', 'A truststore holds your private key'], 0, 'Truststores also validate client certificates in two-way TLS (mTLS).'),
+    mcq('How does a flow reference an encrypted property?', ['${secure::db.password}', '${db.password}', '#[secure.db.password]', '$(db.password)'], 0, 'The runtime decrypts secure:: references on load, using a master key that must never be committed.'),
+    { type: 'code', q: 'Fill in the autodiscovery attribute that points at the API Manager instance.', lang: 'xml', code: '<api-gateway:autodiscovery ___="${api.instance.id}"\n  flowRef="orders-process-api-main"/>', accept: ['apiid'], why: 'apiId comes from a per-environment property so each environment binds to its own API instance.' },
+  ],
+  10: [
+    mcq('Which MUnit element stubs a processor such as http:request so the test needs no real system?', ['munit-tools:mock-when', 'munit:set-event', 'munit-tools:assert-that', 'munit:config'], 0, 'mock-when with then-return replaces the call and returns a payload you control.'),
+    mcq('Which Maven command runs MUnit tests without deploying the app?', ['mvn clean test', 'mvn clean deploy', 'mvn package -DskipTests', 'anypoint-cli runtime-mgr deploy'], 0, 'MUnit runs in the Maven test phase, and the artifact is not deployed.'),
+    mcq('Which MUnit test attribute asserts that a specific error type is raised?', ['expectedErrorType', 'expectedStatus', 'errorHandler', 'failOn'], 0, 'It matches the type you raise with raise-error, for example APP:ORDER_NOT_FOUND.'),
+    mcq('Which stage must a reference CI/CD pipeline put between Sandbox and Production?', ['A manual approval gate', 'Nothing, deploy straight away', 'A rollback', 'A fresh Design Center build'], 0, 'After sandbox deploy and contract tests, a human approves production, which is deployed with the same plugin and a smoke test.'),
+    { type: 'code', q: 'Fill in the matcher that asserts equality.', lang: 'xml', code: '<munit-tools:assert-that expression="#[payload.status]"\n  is="#[MunitTools::___(\'CONFIRMED\')]"/>', accept: ['equalto'], why: 'MunitTools::equalTo compares the expression result with the expected value.' },
+  ],
+  11: [
+    mcq('How should a correlation ID survive an asynchronous JMS or Anypoint MQ boundary?', ['Carry it as a message property and rehydrate it in the consumer flow', 'It survives automatically', 'Store it in a flow variable only', 'Drop it and generate a new one'], 0, 'An ID that dies at an async hop makes cross-system tracing impossible.'),
+    mcq('What delivery semantics does a watermarked listener give, and what must consumers do?', ['At-least-once, so consumers must be idempotent', 'Exactly-once, so nothing is needed', 'At-most-once, so retry manually', 'No guarantee'], 0, 'After a restart processing resumes from the last persisted watermark, so a record may be seen twice.'),
+    mcq('A worker shows GC thrashing on 5 MB payloads at 200 TPS. What is the first lever?', ['Switch from repeatable in-memory streaming to non-repeatable or file-store streaming', 'Add more logging', 'Increase maxRetries', 'Use round-robin'], 0, 'Buffering every large payload in memory drives garbage collection. Streaming lowers heap use sharply.'),
+    mcq('Why do two 0.5 vCore replicas beat one 1 vCore worker for availability?', ['Rolling updates keep capacity up while one replica is replaced', 'They use less memory in total', 'They need no health checks', 'They remove the need for a load balancer'], 0, 'CloudHub 2 scales horizontally with replicas, so a deployment never takes the whole app down.'),
+    { type: 'code', q: 'Fill in the attribute that makes the store fail if the key already exists, which acts as a lock.', lang: 'xml', code: '<os:store key="#[vars.idempotencyKey]" objectStore="PersistentStore"\n  ___="true">', accept: ['failifpresent'], why: 'failIfPresent makes the put atomic, so a duplicate request is rejected instead of processed twice.' },
+  ],
+}
+
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */
 export const shuffleOptions = (qs: TestQ[]): TestQ[] =>
   qs.map((q) => {
@@ -170,7 +252,7 @@ export const shuffleOptions = (qs: TestQ[]): TestQ[] =>
     return { ...q, opts: order.map((i) => q.opts[i]), answer: order.indexOf(q.answer) }
   })
 
-export const testsFor = (course: 'java' | 'rust' | 'postgres'): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : JAVA_TESTS)
+export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : JAVA_TESTS)
 
 /** The test of a module. Tests are written per module key (the stable number a module keeps when modules are reordered), not per position. */
-export const testOf = (course: 'java' | 'rust' | 'postgres', phase: { id: number; key?: number }): TestQ[] | undefined => testsFor(course)[phase.key ?? phase.id]
+export const testOf = (course: CourseId, phase: { id: number; key?: number }): TestQ[] | undefined => testsFor(course)[phase.key ?? phase.id]

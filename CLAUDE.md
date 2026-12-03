@@ -22,7 +22,7 @@ npm run verify:devops   # headless end-to-end run of the DevOps module (see belo
 
 ## Repo orientation
 
-- `CourseId` (`java | rust | postgres`) is a closed union wired into `content.json` (generated from `content/*.md` by `scripts/build-content.mjs`), Supabase progress offsets and many `Record<CourseId, …>` maps. **Do not add new ids to it** for modules that do not come from that markdown pipeline.
+- `CourseId` (`java | rust | postgres | mulesoft`) is a closed union wired into `content.json` (generated from `content/*.md` by `scripts/build-content.mjs`), Supabase progress offsets and many `Record<CourseId, …>` maps. **Do not add new ids to it** for modules that do not come from that markdown pipeline.
 - `src/App.tsx`: routes. Course pages live under `<Layout />`; the DevOps module is a sibling `devops/*` route.
 - `src/components/Workspace.tsx` + `hooks/useIde.tsx`: optional code IDE panel (editor + run output; PGlite for SQL). The IDE is forced closed on `/devops`.
 - `src/lib/sqlRunner.ts`: `runSql(source)` runs a script in the in-browser PostgreSQL (PGlite worker, ~15 MB first load, resets per run). Reuse it; do not add a second SQL engine.

@@ -87,7 +87,7 @@ Hover or focus any button (or long-press on touch) to see its tooltip with the s
 | Reset code to starter | Alt+Z |
 | Smaller / bigger editor text | Alt+, / Alt+. |
 | Wrap long lines | Alt+W |
-| Switch course (Java / Rust / PostgreSQL) | Alt+O |
+| Switch course (Java / Rust / PostgreSQL / MuleSoft) | Alt+O |
 | Go to Home | Alt+Q |
 | Focus the editor / leave it | Alt+C / Esc |
 | Toggle Java solution / open LeetCode (for the problem in the IDE) | Alt+S / Alt+L |
@@ -137,3 +137,11 @@ Fenced blocks tagged `diagram` (flow) or `sequence` (message steps) in `content/
 - **Tests**: 5 per module (4 MCQ + 1 SQL fill-in), same 80% gate and attempt lock as the other courses.
 - **Not there yet**: question bank, anti-patterns, scenarios and projects (the sidebar and home page hide empty parts), and the module tests' code questions.
 - **Verification**: the chapter SQL was run against a real PostgreSQL 16 server. Samples that use PG17+ features need a newer server.
+
+## MuleSoft Anypoint Platform & Mule 4 course
+- **Roadmap**: `content/mulesoft/roadmap.md`, written as `# PART 1` then `## Module N` (11 modules, 104 sections), with one `###` per numbered section of the source course (`mulesoft-complete-course.md`) and a `Before you start` section holding the version, audience and prerequisites. `npm run content` picks it up (storage prefix `mu`).
+- **Progress**: MuleSoft modules use phase ids 501+ in `phase_progress` / `test_attempts` (no schema change) and the `:mulemod` localStorage suffix.
+- **Tests**: 5 per module (4 MCQ + 1 fill-in-the-blank) in `MULESOFT_TESTS` in `src/lib/tests.ts`, same 80% gate and attempt lock as the other courses. Fill-in answers are matched after lower-casing and stripping everything except a-z, so `accept` keys must be letters only.
+- **Code blocks**: `xml`, `yaml`, `properties`, `json` and `bash` use Prism grammars; `dataweave` is aliased to the JavaScript grammar and `groovy` to `clike` (see `ALIAS` in `components/content.tsx`).
+- **Not there yet**: question bank, anti-patterns, scenarios, projects and the in-app IDE (hidden: `ide: false`). The sidebar and home page hide empty parts. Modules carry no Imagine stories or diagrams yet, unlike the PostgreSQL course.
+- **Source corrections** made while converting: 3.2 (`flow-ref` variable propagation, checked against the MuleSoft docs), 8.6 and 10.10 (references to a capstone that does not exist), and two unfinished sentences in 10.3.
