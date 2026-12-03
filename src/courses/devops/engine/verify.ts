@@ -7,13 +7,14 @@ devopsAccess.unlockAll = false   // the verifier checks the real progression
 import { PLAYGROUND_STAGE2, STAGE_2 } from '../data/stage2'
 import { PLAYGROUND_STAGE3, STAGE_3 } from '../data/stage3'
 import { PLAYGROUND_STAGE4, STAGE_4 } from '../data/stage4'
+import { PLAYGROUND_STAGE5, STAGE_5 } from '../data/stage5'
 import { emptyDocker } from './docker'
 import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
 import { COMPOSE_BOOT_RACE, COMPOSE_LITERAL_PW, COMPOSE_SHOP, COMPOSE_WRONG_NET, ENV_FILE_5, NGINX_CONF, enterStage5 } from './stage5world'
 import { enterStage3 } from './stage3world'
 import { JAR_NAME, LOCAL_PROJECT, PEM } from './world'
 import { enterStage2, ENV_FILE, SITE_FILE, UNIT_FILE } from './stage2world'
-import { deriveBadges } from './badges'
+import { deriveBadges, dockerEdgeState } from './badges'
 import { Simulator } from './session'
 import { keyChoices, sftpConnect, sftpRename, sftpTransfer } from './sftpGui'
 import { sqlBridge, stripAnsi } from './shellTypes'
@@ -956,6 +957,58 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
     await run(`cd ${D5} && docker compose up -d --force-recreate app`); await run('sleep 10')
     o = await run('curl localhost/api/health'); ok(/UP/.test(o), 'chaos 5.3: recreating only the app is enough', () => o)
   }
+}
+
+// =====================================================================================================================
+// STAGE 5 WALKTHROUGH (Phase 5c): every lab and chaos step from data/stage5.ts, through the real Simulator and Tracker.
+// =====================================================================================================================
+{
+  const sim5 = new Simulator(PLAYGROUND_STAGE5, { stage: 5, key: 'devops:v1:sim:stage-5', init: enterStage5 })
+  const tr5 = new Tracker(STAGE_5, sim5)
+  const text5 = (id: number, n = 14) => stripAnsi(sim5.tab(id)!.lines.slice(-n).map((l) => (l.t === 'cmd' ? `${l.prompt}${l.s}` : l.s)).join('\n'))
+  const where5 = () => { const c = tr5.current(); return c ? `   at ${c.ref.id} step ${c.index + 1}/${c.total}: ${c.step.instruction}\n   last output:\n${text5(sim5.current.shell.id, 18)}` : '   (no active step)' }
+  ok(sim5.world.state.stage === 5 && !!sim5.world.x.docker?.installed, 'stage 5 world starts with docker installed')
+
+  async function play5(tab: number, st: { command?: string; snippet?: { text: string }; instruction: string }, label: string, at = -1) {
+    const before = tr5.current(); const idx = before?.index
+    const skipped = at >= 0 && !!before && before.index > at
+    if (st.snippet) {
+      await sim5.run(tab, st.command!)
+      ok(!!sim5.tab(tab)!.edit, `[s5] ${label}: ${st.command} opens the editor`, where5)
+      const r = sim5.saveEditor(tab, st.snippet.text); ok(r.ok, `[s5] ${label}: saving works`, () => r.msg); sim5.closeEditor(tab)
+    } else {
+      await sim5.run(tab, st.command!)
+      if (sim5.tab(tab)?.hold) sim5.interrupt(tab)
+    }
+    if (before && !skipped) { const after = tr5.current(); ok(!after || after.ref.id !== before.ref.id || after.index > idx!, `[s5] ${label}: "${st.command}" should complete the step`, where5) }
+  }
+
+  for (const lab of STAGE_5.labs) {
+    tr5.focus({ kind: 'lab', id: lab.id })
+    for (let i = 0; i < lab.steps.length; i++) await play5(sim5.current.shell.id, lab.steps[i], `${lab.id} step ${i + 1}`, i)
+    ok(tr5.labDone(lab.id), `${lab.id} done`, where5)
+  }
+  let bd5 = deriveBadges(sim5.world)
+  ok(bd5.app === 'RUNNING' && bd5.db === 'RUNNING' && bd5.nginx === 'RUNNING' && bd5.redis === 'RUNNING' && bd5.customer === 'RUNNING', 'all-green topology after the lab', () => JSON.stringify(bd5))
+  ok(dockerEdgeState(sim5.world, 'customer', 'nginx') === 'live' && dockerEdgeState(sim5.world, 'nginx', 'app') === 'live' && dockerEdgeState(sim5.world, 'app', 'db') === 'live' && dockerEdgeState(sim5.world, 'app', 'redis') === 'live', 'every line on the map is live after the lab')
+
+  for (const inc of STAGE_5.chaosLabs) {
+    tr5.inject(inc.id)
+    const tab = sim5.current.shell.id
+    if (!sim5.tab(tab)!.shell.ssh) await sim5.run(tab, 'ssh -i ~/.ssh/deploy.pem ubuntu@203.0.113.10')
+    bd5 = deriveBadges(sim5.world)
+    if (inc.id === 'chaos-5-1') ok(bd5.app === 'CrashLoopBackOff' && dockerEdgeState(sim5.world, 'app', 'db') === 'broken', 'chaos 5.1: app CrashLoopBackOff and the app-db line is broken', () => JSON.stringify(bd5))
+    if (inc.id === 'chaos-5-2') ok(bd5.app === 'RUNNING' && dockerEdgeState(sim5.world, 'app', 'db') === 'broken', 'chaos 5.2: the app looks RUNNING but the app-db line is broken', () => JSON.stringify(bd5))
+    const steps = [...inc.diagnosticTrail, ...inc.exactFix]
+    for (let i = 0; i < steps.length; i++) await play5(sim5.current.shell.id, steps[i], `${inc.id} step ${i + 1}`, i)
+    ok(tr5.chaosDone(inc.id), `${inc.id} done`, where5)
+  }
+  await sim5.run(sim5.current.shell.id, 'docker compose ps'); ok(tr5.p.gate['gate-stack'] === true, 'gate: stack healthy', () => text5(sim5.current.shell.id, 8))
+  await sim5.run(sim5.current.shell.id, 'curl localhost/api/health'); ok(tr5.p.gate['gate-health'] === true, 'gate: health UP', () => text5(sim5.current.shell.id, 4))
+  ok(!tr5.isComplete(), 'stage 5 incomplete before the quiz')
+  ok(!tr5.submitQuiz([0, 0, 0, 0, 1]).passed, 'stage 5 wrong answers fail')
+  ok(tr5.submitQuiz(STAGE_5.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 5 right answers pass')
+  ok(tr5.isComplete() && tr5.p.stageComplete, 'stage 5 complete', () => JSON.stringify(tr5.gateItems().filter((i) => !i.done)))
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

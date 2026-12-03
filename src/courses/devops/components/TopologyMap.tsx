@@ -1,4 +1,4 @@
-import { BADGE_META, deriveBadges, upstreamBroken } from '../engine/badges'
+import { BADGE_META, deriveBadges, dockerEdgeState, upstreamBroken } from '../engine/badges'
 import { listensOn } from '../engine/nginx'
 import { appProc, pgAccepting, ufwBlocks, type World } from '../engine/world'
 import type { HealthBadge, TopologyNode } from '../types'
@@ -17,6 +17,8 @@ const nodeRing: Record<'ok' | 'warn' | 'bad', string> = { ok: 'stroke-emerald-50
 const badgeText: Record<'ok' | 'warn' | 'bad', string> = { ok: 'fill-emerald-700 dark:fill-emerald-300', warn: 'fill-amber-700 dark:fill-amber-300', bad: 'fill-rose-700 dark:fill-rose-300' }
 
 function edgeState(w: World, from: string, to: string): Edge {
+  const dock = dockerEdgeState(w, from, to)   // Stage 4 and later: the lines follow the containers
+  if (dock) return dock
   const app = !!appProc(w)
   switch (`${from}>${to}`) {
     case 'customer>app': return ufwBlocks(w, 8080) ? 'broken' : app ? 'live' : w.x.app.everStarted ? 'broken' : 'idle'

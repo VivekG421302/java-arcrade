@@ -337,7 +337,22 @@ function toRegex(pat: string, ext: boolean, fixed: boolean, ignore: boolean, wor
 }
 
 const grep: CmdFn = (c) => {
-  const { flags, operands, values } = flagsOf(c.argv.slice(1).filter((a) => !a.startsWith('--color')), ['e'])
+  // context flags -A N, -B N, -C N (also -A4 and -nA4 forms) are pulled out first
+  let after = 0, before = 0
+  const argv: string[] = []
+  const raw = c.argv.slice(1).filter((a) => !a.startsWith('--color'))
+  for (let i = 0; i < raw.length; i++) {
+    const a = raw[i]
+    const m = /^-([a-zA-Z]*)([ABC])(\d*)$/.exec(a)
+    if (m && !a.startsWith('--')) {
+      const n = m[3] !== '' ? Number(m[3]) : Number(raw[++i] ?? 0)
+      if (m[2] === 'A') after = n; else if (m[2] === 'B') before = n; else after = before = n
+      if (m[1]) argv.push(`-${m[1]}`)
+      continue
+    }
+    argv.push(a)
+  }
+  const { flags, operands, values } = flagsOf(argv, ['e'])
   const pat = values.e ?? operands.shift()
   if (pat === undefined) { c.err('Usage: grep [OPTION]... PATTERNS [FILE]...'); return 2 }
   let re: RegExp
@@ -354,11 +369,17 @@ const grep: CmdFn = (c) => {
   }
   let count = 0
   for (const [name, ls] of sources) {
+    const hit = ls.map((l) => re.test(l) !== flags.has('v'))
+    const show = new Array(ls.length).fill(false) as boolean[]
+    hit.forEach((h, i) => { if (!h) return; count++; if (code === 1) code = 0; for (let k = Math.max(0, i - before); k <= Math.min(ls.length - 1, i + after); k++) show[k] = true })
+    if (flags.has('c')) continue
+    let last = -2
     ls.forEach((l, i) => {
-      if (re.test(l) === flags.has('v')) return
-      count++; if (code === 1) code = 0
-      if (flags.has('c')) return
-      const prefix = (name && sources.length > 1 ? `${name}:` : '') + (flags.has('n') ? `${i + 1}:` : '')
+      if (!show[i]) return
+      if ((after || before) && last >= 0 && i > last + 1) c.out('--')
+      last = i
+      const sep = hit[i] ? ':' : '-'
+      const prefix = (name && sources.length > 1 ? `${name}${sep}` : '') + (flags.has('n') ? `${i + 1}${sep}` : '')
       c.out(prefix + l)
     })
   }

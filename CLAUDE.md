@@ -123,7 +123,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 4c (done, Stage 4 is live):** `data/stage4.ts` (labs 4.1 and 4.2, chaos 4.1 to 4.3, quiz, gate), registered in `runtime.ts` and `catalog.ts`; `deriveBadges` is Docker-aware from Stage 4 (`dockerBadges`); no component code changed. Verifier: 481 checks incl. a Stage 4 `Tracker` walkthrough.
 - **Phase 5a (done, engine only):** `yaml.ts`, `compose.ts`, `composecmds.ts` (`docker compose` config/up/down/ps/logs/exec/...), health-gated start-up, compose-aware `docker.ts` (aliases, health, readiness, nginx proxy, restart policies); `stage5world.ts` holds the compose file and the three broken variants. Verifier: 523 checks.
 - **Phase 5b (done):** `enterStage5`, incidents `bootRace()`, `brokenAlias()`, `placeholder()`, compose derived facts (`x.d.composeFile`, `composeHealthGate`, `composeBackend`, `composeLiteralPw`, `envFile`, `envPrivate`, `svc_*`, `svcAllUp`, ...), compose-aware badges. Verifier: 548 checks.
-- **Next:** Phase 5c (content `data/stage5.ts`, playground, catalog `live: true`, Tracker walkthrough). See HANDOFF section 4. Known script-runner gaps: no here-doc, `printf`, `while`, `case`, `trap`, `read`.
+- **Phase 5c (done, Stage 5 is live):** `data/stage5.ts`, registered in `runtime.ts` and `catalog.ts`; map edges follow containers (`dockerEdgeState`); `grep -A/-B/-C`. Verifier: 609 checks. `config.ts` `devopsAccess.unlockAll` is TRUE for testing: set it to false before real learners.
+- **Next:** Phase 6 (Stage 6, cloud: an AWS-style model + `aws` CLI, then world and incidents, then content). See HANDOFF section 4.
 
 ## Display settings (accessibility)
 
