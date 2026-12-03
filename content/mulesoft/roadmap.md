@@ -2151,9 +2151,42 @@ When a processor fails, Mule raises an **error** with:
 - `error.childErrors` — for composite errors (e.g., inside scatter-gather).
 - `error.cause` — underlying Java exception.
 
+> **Imagine:** An incident report. When something goes wrong someone fills in a form: a category code (`errorType`), a one-line summary (`description`), longer notes (`detailedDescription`), links to related reports (`childErrors`) and the original cause (`cause`).
+
+#### The picture: what an error carries
+
+```diagram
+{"n":"F:Processor fails:0:0|E:!Error object:1:0|T:errorType: namespace and identifier:2:0|D:description and detailedDescription:2:1|C:childErrors and cause:2:2","e":"F>E:raises|E>T:has|E>D:has|E>C:has"}
+```
+
+Handlers decide what to do mostly from `errorType`, so that is the field to log first.
+
 Error types are **hierarchical**: `HTTP:UNAUTHORIZED` matches a handler for `HTTP:ANY` or `ANY`. Matching is by specificity — the most specific declared handler wins, regardless of declaration order.
 
+> **Imagine:** Addresses. A letter for "Flat 5, Maple Road" is also a letter for "Maple Road" and for "the city". A handler for the whole street catches mail for any flat on it, but a flat's own mailbox is checked first.
+
+#### The picture: error types form a hierarchy
+
+```diagram
+{"n":"A:ANY:0:0|H:HTTP:ANY:1:0|U:!HTTP:UNAUTHORIZED:2:0","e":"A>H:parent of|H>U:parent of"}
+```
+
+The most specific matching handler wins, whatever its position in the file.
+
 ### 8.3 On Error Continue vs. On Error Propagate
+
+
+Both handlers run your recovery steps. They differ in what happens afterwards.
+
+> **Imagine:** A shop assistant who finds an item out of stock. One assistant swaps in a similar item and the sale completes as normal, so the customer sees success (`on-error-continue`). Another writes the problem in the log book and tells the customer the sale failed (`on-error-propagate`).
+
+#### The picture: two endings for a handled error
+
+```diagram
+{"n":"E:Error raised in the flow:0:1|C:on-error-continue: runs, then the flow completes:1:0|R:!Caller gets a success response:2:0|P:on-error-propagate: runs, then rethrows:1:2|X:!Caller gets an error response:2:2","e":"E>C:matches|C>R:http:response|E>P:matches|P>X:http:error-response"}
+```
+
+Use continue only when the fallback is a real answer. Use propagate when the caller must learn that the call failed.
 
 | | `on-error-continue` | `on-error-propagate` |
 |---|---|---|
@@ -2206,6 +2239,16 @@ The listener picks up `vars.httpErrorStatus` (declared in its `<http:error-respo
 
 Hierarchy: processor-level `<try>` → containing flow handler → referenced private flow's handler → global handler → default (logs and propagates as `MULE:UNKNOWN`).
 
+> **Imagine:** Escalation in a company. First your team lead looks at the problem (`try`), then your department head (the flow handler), then the department you called (a private flow's own handler), then the executive office (the global handler), and finally the building alarm (the default handler).
+
+#### The picture: where an error goes next
+
+```diagram
+{"n":"T:try scope:0:0|F:Flow handler:1:0|P:Private flow handler:2:0|G:Global handler:3:0|D:!Default: logs and propagates as MULE:UNKNOWN:4:0","e":"T>F:not handled|F>P:not handled|P>G:not handled|G>D:not handled"}
+```
+
+Each level only sees errors that the level before it did not handle.
+
 ### 8.5 Custom Error Types
 
 Create domain-meaningful errors with `raise-error`, optionally with a parent type:
@@ -2231,11 +2274,31 @@ Configure custom types in `mule-artifact.json`:
 }
 ```
 
+> **Imagine:** A new department in the org chart. You give it a name, such as `APP:ORDER_NOT_FOUND`, and say which existing department it reports to. All the escalation rules that already exist for that department now cover the new one too.
+
+#### The picture: a custom error under a known parent
+
+```diagram
+{"n":"P:MULE:SERVER_UNAVAILABLE:0:0|C:!APP:UPSTREAM_TIMEOUT:1:0|H:Handler for MULE:SERVER_UNAVAILABLE:0:1","e":"C>P:child of|H>P:catches it and its children"}
+```
+
+Without a parent, only a handler written for your exact type, or for `ANY`, would catch it.
+
 Parenting custom errors under a known supertype lets generic handlers (`type="MULE:SERVER_UNAVAILABLE"`) catch your domain errors too.
 
 ### 8.6 HTTP Status Mapping Pattern
 
 The production pattern: every `on-error-propagate` sets `vars.httpErrorStatus` + a consistent error envelope; the listener renders it. A typical mapping table:
+
+> **Imagine:** A border translator. Whatever language the problem is described in inside the building, it is turned into one standard message with one standard code before it leaves.
+
+#### The picture: one handler maps an error to a response
+
+```sequence
+{"p":"C:Client|L:HTTP listener|F:Flow|H:on-error-propagate","m":"C>L:GET /orders/99|L>F:event|F>H:raises APP:ORDER_NOT_FOUND|H>H:sets httpErrorStatus 404 and the error envelope|H>L:~error continues up|L>C:~404 with ORDER_NOT_FOUND envelope"}
+```
+
+The mapping lives in one place, so every API in the network reports failure in the same shape.
 
 | Mule error | HTTP status | Envelope code |
 |---|---|---|
@@ -2248,6 +2311,19 @@ The production pattern: every `on-error-propagate` sets `vars.httpErrorStatus` +
 | ANY | 500 | INTERNAL_ERROR |
 
 ### 8.7 Error Handling Inside Scatter-Gather & Batch
+
+
+Routers and batch jobs fail differently from an ordinary flow, so each needs its own error plan.
+
+> **Imagine:** A relay race. If one runner drops the baton the whole race is lost, unless that runner carries a spare baton (a `try` scope with a fallback payload) so the team can still finish.
+
+#### The picture: one failing route does not fail the router
+
+```diagram
+{"n":"S:scatter-gather:0:1|A:Route 1: customer data:1:0|B:Route 2: enrichment, wrapped in try:1:1|F:on-error-continue: fallback payload:2:1|G:!Aggregation still succeeds:2:0","e":"S>A:|S>B:|A>G:ok|B>F:fails|F>G:fallback"}
+```
+
+Without the `try`, route 2 would fail the whole router with `MULE:COMPOSITE_ROUTING` and the API would return 500, even though a partial result was acceptable.
 
 - **Scatter-Gather:** failing route by default fails the whole router with `MULE:COMPOSITE_ROUTING`. Wrap risky routes in `<try>` with `on-error-continue` producing a fallback payload so the aggregation succeeds. Alternatively handle the composite error at flow level and inspect `error.childErrors`.
 - **Batch:** failed records are counted and optionally routed to a failure step (`acceptPolicy="ONLY_FAILURE"`) — batch never "throws" mid-job; inspect `batch:on-complete` statistics.
@@ -2268,13 +2344,27 @@ The production pattern: every `on-error-propagate` sets `vars.httpErrorStatus` +
 
 This **translates** low-level connector errors into domain errors close to the source, so upstream handlers stay clean.
 
+> **Imagine:** An interpreter at the border. A low-level connector error code means nothing to the rest of the building, so it is translated into a domain error that everyone upstream understands.
+
+#### The picture: translating errors close to the source
+
+```diagram
+{"n":"C:DB connector fails: DB:QUERY_EXECUTION:0:0|T:try scope with on-error-propagate:1:0|A:!Raises APP:ORDER_STORE_UNAVAILABLE:2:0","e":"C>T:error|T>A:translate"}
+```
+
+Upstream handlers then deal with domain errors only and never have to know which connector failed.
+
 ### 8.9 Common Pitfalls
 
-- **`on-error-continue` swallowing real failures** — every continue handler must log with context (correlationId, errorType) or failures vanish silently.
-- **Ordering confusion:** handlers match by most-specific type, not document order — but ANY must be last by convention anyway.
-- **Missing `error.description` discipline:** `raise-error` without a `description` yields empty logs; always describe.
-- **Handling inside scatter-gather missing:** the whole API returns 500 because one enrichment route failed, when a partial result would have been acceptable.
-- **Logging the same exception twice** (default error logger + custom logger) — noise; use `logException="false"`.
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| `on-error-continue` swallowing real failures | Failures vanish silently | Log in every continue handler with context (`correlationId`, `errorType`) |
+| Ordering confusion | Handlers match by most specific type, not document order | Still put `ANY` last, by convention |
+| `raise-error` without a `description` | Logs show an empty message | Always describe the error |
+| No handling inside scatter-gather | The whole API returns 500 because one enrichment route failed, when a partial result would have been acceptable | Wrap risky routes in `try` with `on-error-continue` |
+| Logging the same exception twice | Default error logger plus a custom logger make noise | Set `logException="false"` |
 
 ### 8.10 Self-Check
 
@@ -2318,6 +2408,16 @@ api:
     id: "18723890"
 ```
 
+> **Imagine:** A name badge and a guest list. The app wears a badge with an ID (`apiId`). API Manager's guest list matches that ID to an API instance and tells the doorman which rules to apply. A badge from a different event still gets you in, but none of this event's rules apply.
+
+#### The picture: how Autodiscovery connects an app to its policies
+
+```sequence
+{"p":"A:Mule app|M:API Manager","m":"A>M:register with apiId and flowRef|M>A:~the policies for this instance|A>A:enforce them on every request"}
+```
+
+The `apiId` must belong to the instance of the same environment. A mismatch does not stop the app from starting, so check it after every deploy.
+
 The runtime resolves the instance, registers itself, and begins enforcing applied policies at the edge. Common failure: **instance ID mismatched per environment** — the app runs but no policies apply and analytics are empty. Validate after deploy via API Manager → the instance shows as "Active" with the running app.
 
 ### 9.3 Core Policies
@@ -2333,9 +2433,29 @@ client_id: 8f3a...
 client_secret: 1c9b...
 ```
 
+> **Imagine:** A members-only club. You apply for a card first, the owner approves it, and the doorman checks the card on every visit.
+
+#### The picture: client ID enforcement
+
+```diagram
+{"n":"R:Consumer requests access in Exchange:0:0|A:You approve the request:1:0|K:Consumer gets client_id and secret:2:0|C:Calls carry the credentials:2:1|V:!Policy validates every call:1:1","e":"R>A:|A>K:approved|K>C:|C>V:"}
+```
+
+A call without valid credentials never reaches your flow.
+
 #### 9.3.2 Rate Limiting & SLA-Based
 
 Fixed window vs. sliding window; SLA-based ties limits to the client application's contract tier (e.g., Gold = 1000 rpm, Silver = 100 rpm). Returns `429 Too Many Requests` with `Retry-After` when exceeded. Throttle per-client when combined with client ID enforcement; per-IP otherwise.
+
+> **Imagine:** A turnstile at a stadium. Gold-ticket holders may enter more often per minute than silver-ticket holders, and when someone goes too fast the gate shows "come back in a minute".
+
+#### The picture: rate limiting with SLA tiers
+
+```diagram
+{"n":"C:Client call:0:0|P:Rate limit policy: limit from the client SLA tier:1:0|OK:!Call reaches the API:2:0|X:429 Too Many Requests with Retry-After:1:1","e":"C>P:|P>OK:within the limit|P>X:limit exceeded"}
+```
+
+The limit is applied per client when it is combined with client ID enforcement.
 
 #### 9.3.3 JWT Validation
 
@@ -2356,9 +2476,29 @@ Validates inbound JSON Web Tokens: signature (JWKS URL or shared secret), issuer
 
 Claims land in the token; enforcement of fine-grained scopes belongs in the DataWeave expressions, not the app code.
 
+> **Imagine:** A festival wristband. The guard checks the hologram (signature), the date (expiry) and who issued it. The band says nothing about which bar you may enter; that rule belongs to the venue.
+
+#### The picture: validating a JWT
+
+```diagram
+{"n":"T:JWT in the Authorization header:0:0|S:Check signature with JWKS URL or secret:1:0|C:Check issuer, audience, expiry, custom claims:2:0|OK:!Claims available to the flow:3:0|X:Reject the request:2:1","e":"T>S:|S>C:valid|C>OK:valid|S>X:invalid|C>X:claim fails"}
+```
+
+Fine-grained scope rules belong in DataWeave expressions, not in application code.
+
 #### 9.3.4 OAuth 2.0 Access Token Enforcement
 
 For external OAuth providers (Ping, Okta, custom IdP): the gateway introspects the bearer token against the token introspection endpoint and enforces scopes.
+
+> **Imagine:** Phoning the passport office to check a passport instead of trusting the stamp alone. The gateway asks the identity provider whether the token is still valid and what it allows.
+
+#### The picture: OAuth 2.0 token introspection
+
+```sequence
+{"p":"C:Client|G:Gateway policy|I:Identity provider|A:Your API","m":"C>G:call with a bearer token|G>I:introspect the token|I>G:~active, with scopes|G>A:forward the request|A>G:~response|G>C:~response"}
+```
+
+If the provider says the token is inactive or lacks the scope, the gateway rejects the call at message 3.
 
 ### 9.4 TLS: Keystores & Truststores
 
@@ -2375,6 +2515,16 @@ For external OAuth providers (Ping, Okta, custom IdP): the gateway introspects t
     <http:listener-connection host="0.0.0.0" port="443" tlsContext="ListenerTlsContext"/>
 </http:listener-config>
 ```
+
+> **Imagine:** Passports at a border. A keystore is your own passport. A truststore is the list of countries whose passports you accept. In two-way TLS (`mTLS`) both sides show a passport and both check the other's.
+
+#### The picture: the TLS handshake with keystores and truststores
+
+```sequence
+{"p":"C:Client|S:Server","m":"C>S:hello|S>C:~server certificate from its keystore|C>C:check it against the client truststore|C>S:client certificate, mTLS only|S>S:check it against the server truststore|S>C:~encrypted session starts"}
+```
+
+In one-way TLS only the first half happens. Two-way TLS adds messages 4 and 5.
 
 Outbound (HTTP Request trusting a corporate CA or doing mTLS):
 
@@ -2394,6 +2544,16 @@ Operational notes: certificates expire — track expirations in a registry and a
 ### 9.5 Secure Properties
 
 Encrypt values at rest so configs can live in Git safely.
+
+> **Imagine:** A safe-deposit box. The contents (the database password) are locked in the box and the box can sit in Git. Only the key to the box, the `MASTER_KEY`, is kept somewhere else and opens it at start-up.
+
+#### The picture: encrypted properties and the master key
+
+```diagram
+{"n":"P:Value encrypted once with the tool:0:0|G:Config file in Git: encrypted text only:1:0|M:MASTER_KEY set in Runtime Manager:1:1|R:!Runtime decrypts secure:: references on load:2:0","e":"P>G:stored|G>R:loaded|M>R:unlocks"}
+```
+
+The encrypted file is safe to commit. The master key never goes in Git.
 
 1. Generate key and encrypt once:
 
@@ -2426,6 +2586,19 @@ encryption.key=${MASTER_KEY}
 
 ### 9.6 Platform Security Hygiene
 
+
+Platform settings are part of security too, because a strong API on a weak platform is still exposed.
+
+> **Imagine:** A building. A lock on every door is not enough. You also want a guest list at the gate, a safe for the keys, staff badges that open only the rooms their role needs, and a camera that records who came and went.
+
+#### The picture: layers of platform security
+
+```diagram
+{"n":"E:Edge: IP allow-list, JSON threat protection:0:0|K:Keys: Secrets Manager with rotation:1:0|P:People: least-privilege roles:2:0|W:!Watching: audit trail and API analytics:3:0","e":"E>K:next layer|K>P:next layer|P>W:next layer"}
+```
+
+Each layer limits the damage if the one before it fails.
+
 - **IP allow-listing** policy for internal APIs; **JSON threat protection** for public-facing payloads (depth/size limits).
 - **Secrets Manager** (CloudHub 2 / platform) for centrally managed certs/secrets with rotation, instead of files in the artifact.
 - **Least-privilege Access Management roles** — developers deploy to Sandbox; only release managers deploy to Production.
@@ -2433,10 +2606,14 @@ encryption.key=${MASTER_KEY}
 
 ### 9.7 Common Pitfalls
 
-- **Policies not applying** — wrong `apiId` per environment or missing Autodiscovery; the app happily serves unprotected traffic.
-- **JWKS fetch failure at cold start** — ensure the JWKS URL is reachable from the runtime and consider a resilient JWKS cache configuration.
-- **Hardcoded credentials in flows** — grep for `password` in XML; everything sensitive goes through `${secure::...}`.
-- **Self-signed cert in truststore "works on my machine"** — production truststores must pin the issuing CA, not the leaf, to survive rotation.
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| Policies not applying | The `apiId` is wrong for the environment or Autodiscovery is missing, so the app serves unprotected traffic | Check the instance ID per environment after every deploy |
+| JWKS fetch failure at cold start | The app cannot validate tokens when it starts | Make sure the JWKS URL is reachable from the runtime and consider a resilient JWKS cache |
+| Hardcoded credentials in flows | Secrets end up in Git | Search the XML for `password`, and route everything sensitive through `${secure::...}` |
+| A self-signed certificate that "works on my machine" | It breaks in production when certificates rotate | Production truststores must pin the issuing CA, not the leaf |
 
 ### 9.8 Self-Check
 
