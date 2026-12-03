@@ -1312,6 +1312,19 @@ Use a batch job to sync data in volume. It is not meant for answering an API req
 
 ### 6.2 Where DataWeave Lives
 
+
+DataWeave is the one expression language in Mule 4, so you meet it in many more places than the Transform Message processor.
+
+> **Imagine:** A universal translator that also works as a calculator. The same language is spoken at every counter in the building: reception, accounts, shipping and the post room. You learn it once and use it everywhere.
+
+#### The picture: one language in six places
+
+```diagram
+{"n":"T:Transform Message: full scripts:0:0|E:Expressions with #[...]:0:1|C:Connector paths, headers, query params:0:2|Q:Conditions and the logger:2:0|M:MUnit assertions:2:1|D:!DataWeave 2.0:1:1","e":"T>D:script|E>D:inline|C>D:parameters|Q>D:conditions|M>D:expected values"}
+```
+
+Wherever Mule 4 accepts an expression it is DataWeave, and the output format comes from the context the expression runs in.
+
 | Context | Example |
 |---|---|
 | Transform Message processor | full multi-line script defining output |
@@ -1322,6 +1335,14 @@ Use a batch job to sync data in volume. It is not meant for answering an API req
 | MUnit assertions | expected value expressions |
 
 Output format comes from the target context: Transform sets the MIME type (e.g., `application/json`); `set-payload` with a string keeps `text/plain` unless you add `output application/json --- ...`.
+
+#### Which Mule version? (quick reference)
+
+| Feature | Applies from |
+| --- | --- |
+| DataWeave 2.6 is bundled with Mule 4.6 (`2.6.0` shipped with `4.6.0`, and patch releases raise it, for example `2.6.27` with `4.6.31`) | Mule 4.6 |
+| Scripts keep the `%dw 2.0` header: it names the language, not the engine release | All Mule 4 versions |
+| Java 17 support in the DataWeave Java format | DataWeave 2.6.0, Mule 4.6 |
 
 ### 6.3 Syntax Fundamentals
 
@@ -1346,6 +1367,16 @@ var input = {
   grandTotal: sum(input.orders map $.total)
 }
 ```
+
+> **Imagine:** A recipe card. The ingredients and the equipment you need are listed at the top. A line is drawn. Under it is the finished dish, described in one go.
+
+#### The picture: header, separator, body
+
+```diagram
+{"n":"H:Header: %dw version, output, vars, functions:0:0|S:--- separator:1:0|B:Body: the output expression:2:0|O:!Result in the chosen output format:3:0","e":"H>S|S>B|B>O:evaluated"}
+```
+
+Everything above the three dashes prepares things. Everything below them is a single expression that produces the output.
 
 Core facts:
 
@@ -1383,6 +1414,16 @@ var doc = {
 
 Key selectors: `.` single value; `.*` multi-value (returns array); `[?()]` filter selector; `[n]` index; `..` descendants search.
 
+> **Imagine:** A filing cabinet. You can ask for one folder by its label, every folder with the same label, the third folder in a drawer, only the folders with a red tab, or search every drawer for anything that matches.
+
+#### The picture: five ways to reach into a payload
+
+```diagram
+{"n":"P:payload:0:1|A:. one single value:1:0|B:.* all matching values as an array:1:1|C:[?()] keep elements that match a test:1:2|D:.. search every level:1:3","e":"P>A:|P>B:|P>C:|P>D:"}
+```
+
+Choose the narrowest selector that works. The descendant selector `..` reads the whole document, so use it on small ones.
+
 ### 6.5 Higher-Order Functions: map, filter, reduce, pluck, groupBy
 
 ```dataweave
@@ -1417,6 +1458,16 @@ var lines = [
 }
 ```
 
+> **Imagine:** A factory line. One station throws out the bad items (`filter`), the next stamps each remaining item (`map`), another packs everything into a single box (`reduce`), and a sorting station puts items into bins by label (`groupBy`).
+
+#### The picture: a pipeline of higher-order functions
+
+```diagram
+{"n":"L:Array of orders:0:0|F:filter: keep matching items:1:0|M:map: reshape each item:2:0|R:reduce: fold into one value:3:0|G:groupBy: bins by key:2:1","e":"L>F:|F>M:|M>R:|M>G:or"}
+```
+
+Filtering before mapping means the later stations handle less data.
+
 Also essential: `orderBy`, `distinctBy`, `flatMap`, `flatten`, `splitBy`, `joinBy`, `splitWhere`, `take`, `takeWhile`, `drop`, `zip`, `unzip`, `sum`, `min`, `max`, `avg`, `sizeOf`, `isEmpty`, `trim`, `lower/upper`, `capitalize`, `replace`, `substring`, `split`, `concatWith` (array append), `mod`, `abs`, `round`, `ceil`, `floor`, `uuid`, `now`.
 
 ### 6.6 Pattern Matching (match...case)
@@ -1442,6 +1493,16 @@ fun statusLabel(s) = s match {
 ```
 
 Guarded cases and literal matching give readable business rules without nested ternaries.
+
+> **Imagine:** A railway signal box. The type of train decides which track it takes, the first rule that fits sets the points, and one last track is kept for everything unexpected.
+
+#### The picture: cases are tried in order
+
+```diagram
+{"n":"V:Value to match:0:1|A:case: literal or pattern, tried first:1:0|B:case with an if guard:1:1|D:else: the default:1:2","e":"V>A:first|V>B:next|V>D:otherwise"}
+```
+
+Guards let you write business rules in a readable list instead of nested ternaries.
 
 ### 6.7 Functions & Recursion
 
@@ -1470,6 +1531,16 @@ fun cents(amount: Number): Number = (amount * 100) as Number {roundingMode: "HAL
 
 Define functions in the header section (before `---`), optionally typed. `do { var ... --- expr }` creates local scopes.
 
+> **Imagine:** A set of Russian dolls. You open one doll and find a smaller copy of the same doll inside, and you stop when you reach the smallest. A recursive function calls a smaller version of itself until it hits that smallest case.
+
+#### The picture: a recursive function
+
+```diagram
+{"n":"F:fun sum with a list:0:0|B:Base case: empty list returns 0:1:0|R:Recursive case: head plus sum of the tail:1:1","e":"F>B:list is empty|F>R:otherwise|R>F:calls itself"}
+```
+
+Every recursive function needs a base case, or it never stops. For simple loops over arrays prefer `map` and `reduce`.
+
 ### 6.8 Modules: Importing & Namespaces
 
 DataWeave ships with modules: `dw::Core` (implicit), `dw::util::Values`, `dw::util::Tree`, `dw::crypto`, `dw::Runtime`, `dw::system`, `url`, `String` extensions, plus your own `modules/` folder.
@@ -1485,6 +1556,16 @@ import sumBySku from modules::OrderUtils
   totals: sumBySku(payload.lines)
 }
 ```
+
+> **Imagine:** A shared toolbox in a company cupboard. Nobody buys their own hammer for each job. The job sheet lists the tools it needs at the top, and you borrow them.
+
+#### The picture: write once, import everywhere
+
+```diagram
+{"n":"M:OrderUtils.dwl in the modules folder:0:0|I:import in your script header:1:0|S:!Call the function in the body:2:0","e":"M>I:imported|I>S:used"}
+```
+
+The same module can be used by every transform in the project, and a fix to it reaches all of them.
 
 And a custom module `src/main/resources/modules/OrderUtils.dwl`:
 
@@ -1517,6 +1598,16 @@ output application/json
 
 Types: `Date`, `Time`, `DateTime`, `LocalDateTime`, `LocalTime`, `Period`, `TimeZone`. Period literals: `|P1Y2M3D|`, `|PT4H30M|`.
 
+> **Imagine:** Calendars and clocks. A `Date` is a calendar page, a `Time` is a clock face, a `LocalDateTime` is both with no country attached, and a `DateTime` adds a time zone. A `Period` is just a length of time, like "two weeks and a day".
+
+#### The picture: how the date and time types build up
+
+```diagram
+{"n":"D:Date:0:0|T:Time:0:1|L:LocalDateTime: date and time, no zone:1:0|Z:DateTime: date, time and zone:2:0|P:Period: a length of time:2:1","e":"D>L:add a time|T>L:add a date|L>Z:add a zone|P>Z:added or subtracted"}
+```
+
+Be explicit about the zone when you cross systems, because a `LocalDateTime` means different instants in different places.
+
 ### 6.10 JSON ↔ XML ↔ CSV Transformations
 
 **JSON to XML:**
@@ -1537,7 +1628,17 @@ output application/xml
 }
 ```
 
-XML specifics: single-child objects become elements; arrays must be wrapped in a parent element (`line: payload.lines map ...` produces repeated `<line>` elements under `<lines>`); attributes use `@{attr: value}`; repeated elements of different shapes require consistent naming. Numbers/strings in XML are always strings — coerce explicitly (`as Number`) on the way in.
+> **Imagine:** Translating between three languages. JSON is brackets, XML is tags and CSV is rows in a table. The meaning stays the same and only the writing changes, and the translator (DataWeave) needs to know which language to write.
+
+#### The picture: one input, different output formats
+
+```diagram
+{"n":"J:JSON object or array:0:0|D:DataWeave script: the output line picks the language:1:0|X:XML: tags and attributes:2:0|C:CSV: header row and data rows:2:1","e":"J>D:input|D>X:output application/xml|D>C:output application/csv"}
+```
+
+Check the output directive first when a result looks wrong, because the same expression gives very different text in each format.
+
+XML specifics: single-child objects become elements; arrays must be wrapped in a parent element (`line: payload.lines map ...` produces repeated `<line>` elements under `<lines>`); attributes are written after the key in parentheses, for example `order @(id: o.id): {...}`; repeated elements of different shapes require consistent naming. Numbers/strings in XML are always strings — coerce explicitly (`as Number`) on the way in.
 
 **CSV handling:**
 
@@ -1582,6 +1683,16 @@ output application/json
 
 `(keyExpr): value` — wrapping the key in parentheses evaluates it. Combine with `mapObject` to reshape arbitrary payloads.
 
+> **Imagine:** A label printer that reads its text from a list instead of using pre-printed names. The label for each item is worked out when it is printed, not decided in advance.
+
+#### The picture: computed keys
+
+```diagram
+{"n":"I:Input object:0:0|M:mapObject with value and key:1:0|K:(keyExpr): value computes the key:2:0|O:!Output with computed keys:3:0","e":"I>M:each pair|M>K:build|K>O:result"}
+```
+
+Parentheses around the key make DataWeave evaluate it instead of treating it as plain text.
+
 ### 6.12 Error Handling & Null Safety in DataWeave
 
 ```dataweave
@@ -1599,7 +1710,30 @@ output application/json
 
 `default` swallows `null` and absent; it does not catch coercion errors — wrap risky coercions in `try()` or validate first.
 
+> **Imagine:** A spare tyre fixes a flat, but it cannot fix a missing engine. `default` is the spare tyre for `null` and absent values. A coercion error needs a mechanic who checks first, which is `try()` or validation.
+
+#### The picture: which tool catches which problem
+
+```diagram
+{"n":"X:Risky expression:0:1|N:null or absent value:1:0|C:Cannot coerce error:1:1|D:default supplies a fallback:2:0|T:try or validate first:2:1","e":"X>N:may produce|X>C:may produce|N>D:caught by|C>T:needs"}
+```
+
+Use `default` for missing data and `try()` for values that might not convert.
+
 ### 6.13 Performance Tips
+
+
+Most DataWeave slowness comes from touching more data than the output needs.
+
+> **Imagine:** Packing for a trip. You throw out what you will not wear before you fold anything, instead of folding everything and then throwing half of it away.
+
+#### The picture: shrink the data early
+
+```diagram
+{"n":"A:Big input:0:0|F:filter first: fewer items:1:0|M:then map: less work:2:0|O:!Smaller output, streamed if huge:3:0","e":"A>F:|F>M:|M>O:"}
+```
+
+The same idea applies to selectors: a precise path is cheaper than searching every level.
 
 - Reuse `var` results instead of recomputing the same deep path repeatedly.
 - Filter *before* map to shrink data.
@@ -1610,11 +1744,15 @@ output application/json
 
 ### 6.14 Common Pitfalls
 
-- **"Cannot coerce" errors** when JSON numbers arrive as strings: `payload.qty as Number`.
-- **Null vs missing:** `payload.x == null` differs from absent key depending on parser; use `default` and `?` defensively.
-- **XML attribute access:** attributes live under `payload.order.@orderId`; child elements under `payload.order.orderId`.
-- **CSV output losing columns:** ensure *every* row emits the same keys or use `header=true` with a canonical header (map over `keysOf(first)`).
-- **Big decimals in money:** never use `Number` arithmetic for currency; keep amounts as strings or use decimal-safe patterns at boundaries.
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| "Cannot coerce" errors | JSON numbers arrive as strings | Coerce explicitly: `payload.qty as Number` |
+| Treating null and missing as the same | `payload.x == null` differs from an absent key depending on the parser | Use `default` and `?` defensively |
+| XML attribute access by child name | Attributes and child elements are different things | Attributes live under `payload.order.@orderId`, child elements under `payload.order.orderId` |
+| CSV output losing columns | Rows that emit different keys produce a ragged table | Make every row emit the same keys, or use `header=true` with a canonical header (map over `keysOf(first)`) |
+| Big decimals in money | `Number` arithmetic is not decimal-safe for currency | Keep amounts as strings, or use decimal-safe patterns at boundaries |
 
 ### 6.15 Self-Check
 
@@ -1622,7 +1760,7 @@ output application/json
 2. Write DataWeave that outputs XML `<orders><order id="O1">...</order></orders>` with `id` as an attribute and a nested repeated `<line>` element.
 3. What is the difference between `.*` selector and `filter`?
 
-*(Answers: 1. `payload.items reduce ((i, acc=0) -> acc + i.qty*i.price)`. 2. `{orders: {order: payload map { @id: $.id, line: $.lines map {...} }}}` with output application/xml. 3. `.*` selects values of matching keys across siblings; `filter [?()]` keeps array elements matching a predicate.)*
+*(Answers: 1. `payload.items reduce ((i, acc=0) -> acc + i.qty*i.price)`. 2. `{ orders: { (payload map (o) -> { order @(id: o.id): { (o.lines map (l) -> { line: l.sku }) } }) } }` with `output application/xml`. 3. `.*` selects values of matching keys across siblings; `filter [?()]` keeps array elements matching a predicate.)*
 
 ---
 ## Module 7: Connectors & External Systems
@@ -1695,6 +1833,16 @@ Connection management: tune `maxConnections` (default −1 = unlimited) and `con
 
 Never concatenate user input into `path` — use `uri-params`/`query-params`; the connector encodes them.
 
+> **Imagine:** A reception desk. A visitor arrives and the receptionist reads their badge (`attributes`), phones the right office to get an answer (`HTTP Request`), and tells the visitor the result. The visitor never talks to the back office directly.
+
+#### The picture: a listener and a request in one flow
+
+```sequence
+{"p":"C:Client|L:Mule flow with a listener|R:HTTP Request operation|B:Backend API","m":"C>L:GET /orders/42|L>R:build the call with uri-params|R>B:call the backend|B>R:~200 order data|R>L:~payload|L>C:~200 response"}
+```
+
+The listener is the entry point, and the request operation is how the flow calls out. Set `responseTimeout` on the request so a slow backend cannot hold a thread forever.
+
 ### 7.3 Database Connector
 
 ```xml
@@ -1727,6 +1875,16 @@ Never concatenate user input into `path` — use `uri-params`/`query-params`; th
     }]</db:input-parameters>
 </db:select>
 ```
+
+> **Imagine:** A form with blank boxes. The clerk copies whatever you wrote into the boxes as plain text. Even if you write "ignore the form" in a box, it is only text and never an instruction.
+
+#### The picture: why bound parameters are safe
+
+```diagram
+{"n":"S:SQL text with a :status placeholder:0:0|P:db:input-parameters: values bound separately:0:1|D:Database runs the fixed statement:1:0|R:!Result set:2:0","e":"S>D:sent as written|P>D:bound as data|D>R:rows"}
+```
+
+The values travel separately from the SQL text, so input can never change the statement. The same split also lets the database reuse its plan.
 
 Parameterized INSERT with generated keys:
 
@@ -1778,6 +1936,16 @@ DDL and stored procedures: `<db:execute-script>` for schema migrations; `<db:sto
 
 Watermark mode `MODIFIED_TIMESTAMP` (or `CREATED_TIMESTAMP`) tracks processed files so restarts don't reprocess; `autoDelete` plus `moveToDirectory` are mutually exclusive safety nets; the `<file:matcher>` filters by name pattern, size, and timestamps.
 
+> **Imagine:** A mailroom tray. The clerk writes down the time of the last letter handled, so after a lunch break they do not process the old ones again. Only newer letters are picked up.
+
+#### The picture: the file listener watermark
+
+```diagram
+{"n":"D:Directory polled on a schedule:0:0|W:Watermark: last timestamp seen:1:0|F:Process only new or changed files:2:0|M:!Move or delete after success:3:0","e":"D>W:compare|W>F:newer than watermark|F>M:done"}
+```
+
+With a watermark a restart does not reprocess files. Move or delete a file only after processing succeeded.
+
 Write:
 
 ```xml
@@ -1791,6 +1959,16 @@ Write:
 ### 7.5 Messaging: JMS, Anypoint MQ, Kafka
 
 **Decision guide:** Anypoint MQ for cloud-native decoupling within the platform (no broker ops); JMS for existing brokers (ActiveMQ/Artemis, IBM MQ via their connectors); Kafka for event streaming / replay / high throughput topics.
+
+> **Imagine:** Three delivery services. A courier company with vans managed for you (`Anypoint MQ`). Your office's existing mailroom with its own rules (`JMS`). A river of events that anyone can stand beside and even walk upstream to re-read (`Kafka`).
+
+#### The picture: choosing a messaging option
+
+```diagram
+{"n":"Q:What do you need?:0:1|A:Anypoint MQ: cloud-native, no broker ops:1:0|J:JMS: existing brokers such as ActiveMQ or IBM MQ:1:1|K:Kafka: streaming, replay, high throughput:1:2","e":"Q>A:decoupling inside the platform|Q>J:an existing broker|Q>K:a replayable event stream"}
+```
+
+The sections below zoom into each one, starting with the acknowledgement rules that decide whether a message can be lost.
 
 #### 7.5.1 Anypoint MQ
 
@@ -1827,6 +2005,16 @@ Write:
 
 Failure handling with `ackMode="MANUAL"`: take `<anypoint-mq:ack>` only after downstream success; on error the message returns to the queue (after visibility timeout) or moves to the bound **dead-letter queue** after max delivery attempts — configure DLQ on the queue in the MQ admin UI.
 
+> **Imagine:** A courier who only gets the receipt signed once the parcel is really inside the house. If the door never opens they take it back, and after enough tries it goes to the depot's problem shelf.
+
+#### The picture: manual acknowledgement
+
+```sequence
+{"p":"Q:Queue|C:Consumer flow|D:Database|L:Dead-letter queue","m":"Q>C:deliver message|C>D:write the order|D>C:~saved|C>Q:ack, only now|Q>C:deliver next message|C>D:write the order|D>C:~write fails|C>Q:no ack, message returns|Q>L:moved after max attempts"}
+```
+
+Messages 1 to 4 are the safe path. Messages 5 to 9 show why not acknowledging early matters: the message is not lost, and it is eventually parked for inspection.
+
 #### 7.5.2 JMS
 
 ```xml
@@ -1848,6 +2036,16 @@ Failure handling with `ackMode="MANUAL"`: take `<anypoint-mq:ack>` only after do
 
 Session caching: `jms:active-mq-connection` caches sessions per pool; for XA across DB+JMS use an XA transaction manager (`<ee:xa-transactional-action>`) and an XA-capable driver.
 
+> **Imagine:** A money transfer and a confirmation letter that must both happen or both be cancelled. One referee (the transaction manager) makes sure neither goes out alone.
+
+#### The picture: an XA transaction across a database and JMS
+
+```diagram
+{"n":"B:Database write:0:0|X:XA transaction manager:1:0|J:JMS publish:2:0|K:!Both commit or both roll back:1:1","e":"B>X:enlists|J>X:enlists|X>K:decides"}
+```
+
+XA needs an XA-capable driver and a transaction manager. Use it only when both sides really must succeed together.
+
 #### 7.5.3 Kafka
 
 ```xml
@@ -1861,9 +2059,29 @@ Session caching: `jms:active-mq-connection` caches sessions per pool; for XA acr
 
 Kafka shines for replayable event streams (set consumer `autoOffsetReset` appropriately), partitioning by key (`orderId` for per-order ordering), and dead-letter topics for poison messages.
 
+> **Imagine:** A river with markers along the bank. The water (events) keeps flowing, each reader remembers the marker they reached, and anyone can walk back upstream to re-read.
+
+#### The picture: a Kafka topic
+
+```diagram
+{"n":"P:Producer: key is orderId:0:0|T:Topic partition: same key, same partition, in order:1:0|C:Consumer: tracks its offset:2:0|D:!Dead-letter topic for poison messages:2:1","e":"P>T:publish|T>C:read in order|C>D:poison message"}
+```
+
+Keying by `orderId` keeps every event of one order in order, and the offset is what makes replay possible.
+
 ### 7.6 Object Store v2
 
 Cloud-persisted key-value storage for distributed state: idempotency keys, watermark persistence, rate-limit counters, claim-check references.
+
+> **Imagine:** A left-luggage office. You hand over a bag and get a ticket (the key). Anyone with the ticket can collect it later, but it is not a bank vault: bags that nobody collects are cleared out after a while (the TTL).
+
+#### The picture: shared state with an expiry
+
+```diagram
+{"n":"A:Flow A: os:store with a key:0:0|S:Object Store v2: key-value with a TTL:1:0|B:Flow B: os:retrieve with the key:2:0|G:Entry expires after its TTL:1:1","e":"A>S:store|S>B:retrieve|S>G:eviction is expected"}
+```
+
+That is ideal for idempotency keys and watermarks. Do not treat it as a system of record.
 
 ```xml
 <os:object-store name="NonPersistentStore" persistent="false" maxEntries="1000"
@@ -1894,11 +2112,15 @@ Concurrency control: `os:store` supports `failIfPresent` and `failOnNullValue` f
 
 ### 7.7 Common Pitfalls
 
-- **SQL injection via string-built queries** — always `:params`; the connector validates/escapes.
-- **File listener duplicate processing** — enable watermarking and atomic moves; process-then-move, never move-then-lose.
-- **MQ ack too early** — with AUTO ack, a crash after ack loses the message; use MANUAL ack after durable side effects complete.
-- **HTTP Request without responseTimeout** — a hung backend blocks threads; default timeouts per connector config.
-- **Object Store as a database** — it is a cache/distributed map with TTLs, not a system of record; eviction is expected.
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| Building SQL with string concatenation | SQL injection | Always use `:params` with `db:input-parameters` |
+| File listener duplicate processing | Restarts reprocess files that were already handled | Enable watermarking and atomic moves: process, then move, never move then lose |
+| Acknowledging a message too early | With AUTO ack, a crash after the ack loses the message | Use MANUAL ack after the durable side effects complete |
+| HTTP Request without a `responseTimeout` | A hung backend blocks threads | Set explicit timeouts in the connector config |
+| Using Object Store as a database | It is a cache-like distributed map with TTLs, not a system of record, and eviction is expected | Keep records of truth in a real database |
 
 ### 7.8 Self-Check
 
