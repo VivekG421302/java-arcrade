@@ -160,6 +160,16 @@ Anypoint Platform is a unified platform for designing, building, deploying, oper
 - **Control plane (cloud/SaaS):** Design Center, Exchange, API Manager, Runtime Manager UI, Access Management, Monitoring, Secrets Manager, Anypoint MQ control plane.
 - **Data plane (runtime):** Mule runtime engines (CloudHub workers, customer-hosted runtimes, Runtime Fabric), Object Store v2, Anypoint MQ brokers.
 
+> **Imagine:** An airline. Head office plans the routes, sets the prices and watches every flight on a screen. The aeroplanes do the actual carrying. In Anypoint Platform the head office is the `control plane` in the cloud, and the aeroplanes are the `Mule runtimes` that run your apps.
+
+#### The picture: control plane and data plane
+
+```diagram
+{"n":"C:Control plane: Design Center, Exchange, API Manager, Runtime Manager, Access Management:0:0|D:Data plane: Mule runtimes, Object Store v2, Anypoint MQ brokers:1:0|T:!Logs, metrics and traces:2:0","e":"C>D:deploys apps, applies policies|D>T:sends back"}
+```
+
+Design, governance and deployment decisions are made in the control plane. Your integrations run, and your data moves, in the data plane.
+
 #### 2.2.1 Anypoint Studio
 
 Eclipse-based desktop IDE for building Mule 4 applications. Provides the visual drag-and-drop flow editor, DataWeave editor with live preview, MUnit test runner, debugger, and embedded Mule runtime for local testing. Apps are Maven projects (`pom.xml` + `src/main/mule/*.xml` + `src/main/resources`).
@@ -175,9 +185,29 @@ Web-based tool with two modes:
 
 The enterprise asset repository. Holds APIs, connectors, templates, examples, fragments, policies, and custom assets. Every asset has a versioned lifecycle (development → stable / deprecated) and visibility controlled by business groups. Publishing to Exchange is how teams discover and reuse assets across business groups.
 
+> **Imagine:** A public library. Every book (API, connector, template, fragment) is catalogued with a version, a description and a shelf, so anyone in the building can find it, borrow it and see who owns it. Nobody has to photocopy a colleague's work.
+
+#### The picture: publish once, discover everywhere
+
+```diagram
+{"n":"A:Author:0:0|X:Exchange: versioned asset:1:0|T:Another team:2:0|R:!Reuse, not rebuild:3:0","e":"A>X:publish|X>T:discover|T>R:use"}
+```
+
+Because every asset has a version and a lifecycle, a team can depend on a stable version while the author keeps working on the next one.
+
 #### 2.2.4 API Manager
 
 Centrally manage APIs: create API instances (tracked via API Autodiscovery), apply policies (rate limiting, JWT validation, client ID enforcement, IP allow-listing), manage SLAs and client applications, register alert rules, and view analytics. API Manager registers a lightweight proxy/agent in the runtime that enforces policies at request time without redeploying the app.
+
+> **Imagine:** A nightclub door. Guests (client apps) must show a pass and are counted, and the doorman can turn people away before they ever reach the dance floor (your flow). The doorman can be hired or changed without rebuilding the club.
+
+#### The picture: policies stand in front of your API
+
+```sequence
+{"p":"C:Client app|G:API Manager policies|A:Your Mule app","m":"C>G:call with client ID and secret|G>A:policy checks passed|A>G:~response|G>C:~response"}
+```
+
+Policies run before the request reaches your flow, so a rate limit or credential check never has to be written inside the integration.
 
 #### 2.2.5 Runtime Manager
 
@@ -190,9 +220,29 @@ Deploy and manage Mule applications and API proxies to:
 
 Runtime Manager handles logs, insights, alerts, scheduled jobs (via scheduler configs), worker sizing, and zero-downtime deployments on supported targets.
 
+> **Imagine:** Parking your car. You can leave it in a MuleSoft-run car park (CloudHub), in a newer car park with several attendants sharing the load (CloudHub 2.0), in your own garage with MuleSoft's remote control (Hybrid), or in your own fenced lot running your own Kubernetes (Runtime Fabric). One ticket machine (Runtime Manager) manages all four.
+
+#### The picture: one console, four places to run
+
+```diagram
+{"n":"R:Runtime Manager:0:1|A:CloudHub: MuleSoft-hosted workers:1:0|B:CloudHub 2.0: Kubernetes replicas:1:1|C:Hybrid: your own servers:1:2|D:Runtime Fabric: your Kubernetes or OpenShift:1:3","e":"R>A:deploy|R>B:deploy|R>C:deploy|R>D:deploy"}
+```
+
+The same application can be deployed to any of these targets, and Runtime Manager is where logs, alerts, sizing and schedules are handled.
+
 #### 2.2.6 Access Management
 
 Central identity and access: users, business groups (hierarchical tenancy), environments (Design/Sandbox/Production), roles and permissions, identity providers (SAML/OIDC SSO), connected apps (OAuth-based programmatic access — required for CLI and CI/CD), and client providers for API Manager OAuth.
+
+> **Imagine:** A company building. The whole building is the organisation, each floor is a `business group`, and each room is an `environment` with its own key. A key to the Design room does not open Production.
+
+#### The picture: tenancy in Access Management
+
+```diagram
+{"n":"O:Organization: Acme Corp:0:0|B:Business group: Retail BG:1:0|D:Design environment:2:0|S:Sandbox environment:2:1|P:Production environment:2:2","e":"O>B:contains|B>D:has|B>S:has|B>P:has"}
+```
+
+API instances and deployments belong to one environment, which is why moving an app between environments always needs new properties.
 
 #### 2.2.7 Anypoint Monitoring
 
@@ -202,7 +252,40 @@ Logs, dashboards, and tracing across deployed apps. Supports log search, custom 
 
 Cloud-native messaging: FIFO and standard queues, message exchanges (topics), dead-letter queues, and Scheduled Delivery / Delay Delivery. Uses an Anypoint MQ connector in Mule, with REST admin API and CLI for management. Billing is based on API requests and message units (1 unit ≈ 64 KB chunk).
 
+> **Imagine:** A post office pigeonhole. Letters wait in order until the recipient collects them, and any letter that cannot be delivered after several tries goes into a separate box for someone to inspect, instead of blocking the line.
+
+#### The picture: a queue with a dead-letter queue
+
+```diagram
+{"n":"P:Producer flow:0:0|Q:Queue: FIFO or standard:1:0|C:Consumer flow:2:0|D:!Dead-letter queue:1:1","e":"P>Q:publish|Q>C:deliver|Q>D:fails too often"}
+```
+
+Poison messages end up in the dead-letter queue where you can inspect them, instead of being retried forever.
+
+#### Which Mule version? (quick reference)
+
+| Feature | Applies from |
+| --- | --- |
+| `Edge` and `LTS` release channels (Edge up to three times a year, LTS for long support), on CloudHub, CloudHub 2.0, Runtime Fabric and Hybrid | Mule 4.5 |
+| Java 17 support for running apps | Mule 4.6 |
+| `4.6 LTS` | Released February 2024. Standard support ended August 2026, extended support runs to February 2027 |
+| `4.9 LTS` | Released February 2025, Java 17 only. Standard support runs to August 2027, extended support to February 2028 |
+| `CloudHub 2.0` (Kubernetes-based, replicas, private spaces) | Announced at MuleSoft CONNECT 2022 |
+
 ### 2.3 End-to-End API Lifecycle on the Platform
+
+
+A finished API passes through seven steps, and each step lives in a different platform tool.
+
+> **Imagine:** Building a house. An architect draws the plans, a builder follows them, an inspector checks the work, the family moves in, the address is registered with the town, locks are fitted, and a caretaker keeps watch. Skipping the plans or the inspection is how houses, and integrations, go wrong.
+
+#### The picture: the seven lifecycle steps
+
+```diagram
+{"n":"D:Design in Design Center:0:0|I:Implement in Studio with APIKit:1:0|T:Test with MUnit:2:0|Y:Deploy by Runtime Manager or CI/CD:3:0|A:Register via Autodiscovery:3:1|P:Apply policies in API Manager:2:1|M:!Monitor and iterate:1:1","e":"D>I|I>T|T>Y|Y>A|A>P|P>M"}
+```
+
+The list below numbers the same steps in order. Notice that the contract is published to Exchange at step 1, before any flow exists.
 
 1. Design the API in Design Center (RAML/OAS) → publish to Exchange.
 2. Implement in Studio using APIKit (scaffolds flows from the spec).
@@ -214,9 +297,13 @@ Cloud-native messaging: FIFO and standard queues, message exchanges (topics), de
 
 ### 2.4 Common Pitfalls
 
-- **Environments confusion:** API instances and deployments are scoped per environment. Copying an app to production without updating `env` and the API instance ID breaks Autodiscovery. Use Maven profiles / environment properties.
-- **Connected apps:** CI/CD pipelines must use Connected Apps (client credentials grant) with the right scopes, not personal user credentials.
-- **Exchange versioning:** Changing a published API's major contract requires a new major version (`/customers/v2`), not editing the stable asset in place.
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| Environment confusion | API instances and deployments are scoped per environment, so copying an app to production without updating `env` and the API instance ID breaks Autodiscovery | Use Maven profiles and environment properties |
+| Personal credentials in CI/CD | Pipelines break when people leave or change passwords | Use Connected Apps (client credentials grant) with the right scopes |
+| Editing a published contract | Consumers of the stable asset break | Publish a new major version such as `/customers/v2` instead of editing in place |
 
 ### 2.5 Practice Exercise
 
@@ -243,6 +330,16 @@ MuleEvent
 │    └── Payload      (the body: Object — can be String, JSON, XML, POJO, stream, etc.)
 └── Variables         (name → value map you set with set-variable / set-payload-family operations)
 ```
+
+> **Imagine:** A parcel on a conveyor belt. The label on the outside says where it came from and cannot be rewritten (`attributes`). The contents are what everybody wants (`payload`). Sticky notes you attach for later stations to read are `variables`.
+
+#### The picture: the three parts of a Mule event
+
+```diagram
+{"n":"E:!Mule event:0:0|M:Message:1:0|A:Attributes: read-only metadata:2:0|P:Payload: the body:2:1|V:Variables: your own notes:0:1","e":"E>M:carries|M>A:has|M>P:has|E>V:carries"}
+```
+
+Only the payload and the variables are yours to change. If you need a different response header, that is configured on the listener, not by editing attributes.
 
 Key rules:
 
@@ -275,9 +372,29 @@ Note `#[ ... ]` is a **DataWeave 2.0 expression** — Mule 4 uses DataWeave ever
 | Components | `<transform>` (set payload/var/session), `<flow-ref>` (call another flow), `<raise-error>`, `<logger>`, `<parse-template>` |
 | Connectors | Operations of HTTP, DB, JMS, AMQ, File, FTP, S3, Salesforce, Object Store, VM, Kafka, etc. |
 
+> **Imagine:** A kitchen order slip. The slip enters at the pass (the source), then moves from station to station: a prep cook transforms ingredients (component), the expediter sends it to grill or fryer (router), a timer station wraps a step in a retry (scope), and the delivery person fetches stock from the supplier (connector). Every station gets the same slip and passes it on.
+
+#### The picture: one event through five kinds of processors
+
+```diagram
+{"n":"S:Source: HTTP Listener:0:0|T:Component: transform:1:0|R:Router: choice:2:0|C:Connector: DB select:3:0|L:Component: logger:3:1","e":"S>T:event|T>R:event|R>C:when matches|C>L:event"}
+```
+
+A flow starts at one source, and the event then travels through components, routers, scopes and connector operations in order.
+
 **`<flow-ref>` vs sub-flow semantics:**
 - **Sub-flow (`<sub-flow>`):** no event source; executes *inline* within the caller's thread and event context; exceptions propagate to the caller's error handler.
 - **Private flow (`<flow>` without source):** executes with its own **error handling context** and its own processing strategy/threading; exceptions are handled by its own error handler. Use private flows when you need independent error handling or transactions.
+
+> **Imagine:** Borrowing a colleague's desk versus sending the work to another office. At the borrowed desk (`sub-flow`) you use the same phone line and report to the same manager. In the other office (private `flow`) the work has its own manager and its own rules for what to do when something goes wrong.
+
+#### The picture: sub-flow versus private flow
+
+```diagram
+{"n":"C:Caller flow:0:0|S:Sub-flow: same thread, same error handling:1:0|P:Private flow: own error handling context:1:1","e":"C>S:flow-ref, inline|C>P:flow-ref, own context"}
+```
+
+Choose a private flow when the called logic needs independent error handling, transactions or its own processing strategy. Choose a sub-flow for simple reuse of a few processors.
 
 ### 3.4 Execution Engine & Threading
 
@@ -296,6 +413,16 @@ Mule 4 uses a **non-blocking execution engine** with proactor-style thread pools
 </configuration>
 ```
 
+> **Imagine:** A restaurant kitchen with three kinds of staff. Runners handle quick small jobs all day (`CPU Light`). A few chefs with heavy equipment do the big jobs (`CPU Intensive`). A larger crew stands waiting for slow deliveries (`Blocking I/O`). If you make a runner wait at the loading dock, small orders pile up.
+
+#### The picture: three pools for three kinds of work
+
+```diagram
+{"n":"E:Event arrives:0:1|L:CPU Light pool: routing, expressions:1:0|I:CPU Intensive pool: heavy transforms, crypto:1:1|B:Blocking pool: JDBC, JMS, file I/O:1:2","e":"E>L:non-blocking work|E>I:compute-heavy work|E>B:blocking work"}
+```
+
+The runtime picks the pool from how each operation is declared, so a database `SELECT` lands on the blocking pool and the small CPU Light pool stays free.
+
 Processor scheduling annotations (`@Execution`, `non-blocking`) determine which pool executes an operation. Practical implications:
 
 - Don't block the CPU Light thread with synchronous `Thread.sleep` in custom Java; use non-blocking patterns or run in `<async>`/custom pool.
@@ -309,6 +436,16 @@ Mule 4 auto-manages streams. Strategies:
 - **Repeatable in-memory stream** — re-read from memory.
 - **Non-repeatable stream** — single pass, lowest memory; required for true streaming use cases (e.g., route without buffering).
 
+> **Imagine:** Watching a film. Live TV is `non-repeatable`: you watch it once and it is gone, which costs nothing to store. A recording on disk is `repeatable file store`: rewind as often as you like, but the disk fills up. A short clip kept in your pocket is `repeatable in-memory`: quick to replay, but your pocket is small.
+
+#### The picture: three ways to hold a stream
+
+```diagram
+{"n":"P:Payload from a source:0:1|M:Repeatable in-memory: re-read from heap:1:0|F:Repeatable file store: spills to disk:1:1|N:Non-repeatable: single pass, lowest memory:1:2","e":"P>M:small payload|P>F:large payload, re-read|P>N:read once"}
+```
+
+Pick non-repeatable only when you will read the payload exactly once, because a second read finds the stream already consumed.
+
 Configure on the connector (e.g., HTTP listener advanced tab) or globally via `<configuration>`:
 
 ```xml
@@ -321,6 +458,16 @@ Configure on the connector (e.g., HTTP listener advanced tab) or globally via `<
 ### 3.6 Classloading & Domain Projects
 
 Mule 4 isolates application classloaders: each app loads its own connector JARs; apps cannot see each other's classes. Consequence: sharing configuration (e.g., one HTTP connector config, shared keystores) across apps requires a **Domain project** (`mule-domain-project`), deployed first, referenced via `<domain:name>` in apps, or **shared resources** mechanisms. In CloudHub, you can also use a domain deployed to the same workers.
+
+> **Imagine:** An apartment building. Every flat has a locked door, so neighbours cannot wander into each other's rooms (separate classloaders). Shared things, like the lobby and the front door buzzer, belong to the building (a `domain project`) and every flat uses the same one.
+
+#### The picture: isolated apps, one shared domain
+
+```diagram
+{"n":"D:!Domain project: shared HTTP listener config:1:0|A:App A: own classloader:0:1|B:App B: own classloader:2:1","e":"A>D:uses|B>D:uses"}
+```
+
+Deploy the domain first, then each app references it. Without a domain, each app must carry its own copy of the shared configuration.
 
 ```xml
 <!-- domain config: src/main/mule/mule-domain-config.xml -->
@@ -337,6 +484,19 @@ Mule 4 isolates application classloaders: each app loads its own connector JARs;
 ```
 
 ### 3.7 Application Structure (Maven-based)
+
+
+A Mule project is a standard Maven project with Mule-specific folders and one descriptor file, `mule-artifact.json`.
+
+> **Imagine:** Packing a suitcase from a checklist. The packing list (`pom.xml`) says what to bring, the airline tag (`mule-artifact.json`) says which rules apply, the clothes are the flows, and the weather-specific outfits are the per-environment config files. Everything goes into one case.
+
+#### The picture: what goes into the application
+
+```diagram
+{"n":"P:pom.xml: dependencies and build:0:0|M:mule-artifact.json: minMuleVersion, secure properties:0:1|F:src/main/mule: the flows:1:0|R:src/main/resources: API spec, config per environment:1:1|K:!Deployable Mule application:2:0","e":"P>K:builds|M>K:describes|F>K:packaged|R>K:packaged"}
+```
+
+Properties such as `${db.host}` are filled from the yaml file for the environment, which is how one artifact runs unchanged in Sandbox and Production.
 
 ```
 my-app/
@@ -366,11 +526,28 @@ my-app/
 
 Properties come from `${property.name}` and are resolved from system properties, environment variables, or `*.yaml` config files imported via `<configuration-properties file="config/dev.yaml"/>`.
 
+#### Which Mule version? (quick reference)
+
+| Feature | Applies from |
+| --- | --- |
+| Java 17 is the maximum Java version for running apps; runtime classes are modularized (JPMS); Java EE libraries removed from the runtime | Mule 4.6 |
+| Run apps on Java 8, 11 or 17 | Mule 4.6 to 4.8 |
+| Java 17 only (Java 8 and 11 no longer available) | Mule 4.9 |
+| Compile a Mule project and its dependencies for Java 17 or lower | Mule 4.9.0 |
+| `4.6 LTS` standard support ends / extended support ends | August 2026 / February 2027 |
+| `4.9 LTS` standard support ends / extended support ends | August 2027 / February 2028 |
+
+The `minMuleVersion` of `4.6.0` in the example above is the 4.6 LTS line, which is in extended support as of December 2026. For a new project, check the current LTS line before you set it.
+
 ### 3.8 Common Pitfalls
 
-- **Mutating attributes doesn't change the response.** Attributes inbound to the HTTP listener are request metadata; to control response headers use the HTTP Listener's "Response" tab with DataWeave.
-- **Variables in `<async>`:** the async scope *copies* the event; variables set inside async are not guaranteed to be visible after it. Pass data explicitly via publish to VM/MQ if needed.
-- **ClassCastException across apps:** two apps bundling different connector versions cannot share POJOs; design integrations around serializable payloads (JSON/XML).
+#### Common mistakes
+
+| Mistake | Why it hurts | Fix |
+| --- | --- | --- |
+| Mutating attributes to change the response | Attributes are request metadata, so the caller never sees the change | Use the HTTP Listener's Response tab with DataWeave to set response headers |
+| Relying on variables set inside `<async>` | The async scope copies the event, so variables set inside are not guaranteed to be visible after it | Pass data explicitly by publishing to VM or MQ |
+| Sharing POJOs between apps | Two apps bundling different connector versions cannot share objects and throw `ClassCastException` | Design integrations around serializable payloads (JSON or XML) |
 
 ### 3.9 Self-Check
 
