@@ -17,6 +17,8 @@ export interface Shell {
   repl: Repl | null
   /** Exit status of the previous typed line, so `echo $?` works. */
   last?: number
+  /** Shell variables set at the prompt (VPC=$(aws ...)); they last as long as the tab does. */
+  vars?: Record<string, string>
   /** Provider rescue console: a login that does not travel over the network, so it works even when the firewall blocks port 22. */
   rescue?: boolean
 }

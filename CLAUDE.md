@@ -48,6 +48,8 @@ engine/             Framework-free simulator (no React)
   docker.ts         Docker model: images, build, containers, volumes, networks (Stage 4)
   dockercmds.ts     the docker command
   stage4world.ts    enterStage4 and the Docker incident builders
+  cloud.ts          Stage 6 cloud model: VPC, subnets, SGs, instances, ALB, RDS, S3; reachability
+  awscmds.ts        the aws command
   yaml.ts           YAML subset parser/dumper
   compose.ts        docker-compose loader, validator, config renderer, up/down
   composecmds.ts    docker compose command
@@ -124,7 +126,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 5a (done, engine only):** `yaml.ts`, `compose.ts`, `composecmds.ts` (`docker compose` config/up/down/ps/logs/exec/...), health-gated start-up, compose-aware `docker.ts` (aliases, health, readiness, nginx proxy, restart policies); `stage5world.ts` holds the compose file and the three broken variants. Verifier: 523 checks.
 - **Phase 5b (done):** `enterStage5`, incidents `bootRace()`, `brokenAlias()`, `placeholder()`, compose derived facts (`x.d.composeFile`, `composeHealthGate`, `composeBackend`, `composeLiteralPw`, `envFile`, `envPrivate`, `svc_*`, `svcAllUp`, ...), compose-aware badges. Verifier: 548 checks.
 - **Phase 5c (done, Stage 5 is live):** `data/stage5.ts`, registered in `runtime.ts` and `catalog.ts`; map edges follow containers (`dockerEdgeState`); `grep -A/-B/-C`. Verifier: 609 checks. `config.ts` `devopsAccess.unlockAll` is TRUE for testing: set it to false before real learners.
-- **Next:** Phase 6 (Stage 6, cloud: an AWS-style model + `aws` CLI, then world and incidents, then content). See HANDOFF section 4.
+- **Phase 6a (done, engine only):** `cloud.ts` (VPC / subnet / route / SG / instance / ALB / RDS / S3 model, CIDR math, reachability = timeout vs refused, target health), `awscmds.ts` (`aws ec2|elbv2|rds|s3|s3api|ssm|sts` with real output shapes, `--query`, `--output text`); shell variables and `$(...)` at the prompt (`Shell.vars`). Verifier: 657 checks.
+- **Next:** Phase 6b (`enterStage6`, incidents `sgBlocked()`, `poolExhausted()`, `azFailure()`, derived facts, cloud badges), then 6c (content). See HANDOFF section 4.
 
 ## Display settings (accessibility)
 

@@ -3,6 +3,7 @@
 // which is what the topology badges read (spec 4.4.3). Everything here is plain JSON so it can be persisted in localStorage.
 import type { SimulatedServerState, VirtualFileSystemNode } from '../types'
 import type { DockerState } from './docker'
+import type { CloudState } from './cloud'
 import { buildFs, exists, mkdirp, writeFile, type Fs } from './fs'
 
 export const PUBLIC_IP = '203.0.113.10'
@@ -42,6 +43,8 @@ export interface Extras {
   cron?: { lastMinute: number; rotated: Record<string, number> }
   /** Stage 4: the Docker engine's images, containers, volumes and networks (see docker.ts). */
   docker?: DockerState
+  /** Stage 6: the cloud account (VPC, subnets, security groups, instances, load balancer, RDS, S3); see cloud.ts. */
+  cloud?: CloudState
   /** Stage 3: bytes on the disk that are not under /opt/myapp, /tmp or /var/log; when set, `df` is derived from file sizes. */
   diskBase?: number
   apt: { updated: boolean; pkgs: string[] }

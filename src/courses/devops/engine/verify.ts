@@ -1011,5 +1011,124 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   ok(tr5.isComplete() && tr5.p.stageComplete, 'stage 5 complete', () => JSON.stringify(tr5.gateItems().filter((i) => !i.done)))
 }
 
+// =====================================================================================================================
+// STAGE 6 ENGINE (Phase 6a): the cloud model and the aws CLI: network build, security-group chain, instances, ALB, RDS, reachability. No Stage 6 content yet.
+// =====================================================================================================================
+{
+  const s6 = new Simulator(PLAYGROUND_STAGE5, { stage: 6, key: 'devops:v1:sim:stage-6-engine', init: enterStage5 })
+  s6.world.state.stage = 6
+  const L6 = s6.current.shell.id
+  const o6 = async (line: string) => { await s6.run(L6, line); const ls = s6.tab(L6)!.lines; const i = [...ls].reverse().findIndex((l) => l.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((l) => l.s).join('\n')) }
+  const val = (n: string) => s6.tab(L6)!.shell.vars?.[n] ?? ''
+  const rule = (q: string, sg: string) => `aws ec2 ${q} --group-id $${sg}`
+  void rule
+
+  // shell variables hold what the cloud hands back
+  let o = await o6('X=hello'); ok(val('X') === 'hello', 'shell: NAME=value sets a variable', () => o)
+  o = await o6('echo $X'); ok(/^hello$/m.test(o), 'shell: $NAME expands', () => o)
+  o = await o6('Y=$(echo from-subshell)'); ok(val('Y') === 'from-subshell', 'shell: NAME=$(command) captures output', () => `${val('Y')} ${o}`)
+
+  // 6.1.1 the walled city
+  o = await o6('aws ec2 create-vpc --cidr-block 10.0.0.0/8'); ok(/InvalidVpcRange/.test(o), 'create-vpc: /8 is not a valid VPC range', () => o)
+  await o6("VPC=$(aws ec2 create-vpc --cidr-block 10.20.0.0/16 --tag-specifications 'ResourceType=vpc,Tags=[{Key=Name,Value=shop-vpc}]' --query Vpc.VpcId --output text)")
+  ok(/^vpc-[0-9a-f]{17}$/.test(val('VPC')), 'create-vpc returns an id through --query / --output text', () => val('VPC'))
+  o = await o6('aws ec2 modify-vpc-attribute --vpc-id $VPC --enable-dns-hostnames'); ok(o.trim() === '', 'modify-vpc-attribute: silent success', () => o)
+  o = await o6("aws ec2 describe-vpcs --filters Name=tag:Name,Values=shop-vpc --query 'Vpcs[0].CidrBlock' --output text"); ok(o.trim() === '10.20.0.0/16', 'describe-vpcs: filter by Name tag and query the CIDR', () => o)
+  o = await o6('aws ec2 describe-vpcs --vpc-ids vpc-nope'); ok(/InvalidVpcID\.NotFound/.test(o), 'describe-vpcs: an unknown id is refused', () => o)
+
+  // 6.1.2 public subnets, gateway and route
+  const sub = async (name: string, cidr: string, az: string) => { await o6(`${name}=$(aws ec2 create-subnet --vpc-id $VPC --cidr-block ${cidr} --availability-zone ${az} --query Subnet.SubnetId --output text)`) }
+  await sub('PUB1', '10.20.1.0/24', 'ap-south-1a'); await sub('PUB2', '10.20.2.0/24', 'ap-south-1b')
+  o = await o6('aws ec2 create-subnet --vpc-id $VPC --cidr-block 10.20.1.128/25 --availability-zone ap-south-1a'); ok(/InvalidSubnet\.Conflict/.test(o), 'create-subnet: an overlapping CIDR is refused', () => o)
+  o = await o6('aws ec2 create-subnet --vpc-id $VPC --cidr-block 10.99.1.0/24'); ok(/InvalidSubnet\.Range/.test(o), 'create-subnet: a CIDR outside the VPC is refused', () => o)
+  o = await o6('aws ec2 create-subnet --vpc-id $VPC --cidr-block 10.20.3.0/24 --availability-zone us-east-1a'); ok(/InvalidParameterValue/.test(o), 'create-subnet: an unknown zone is refused', () => o)
+  await o6('aws ec2 modify-subnet-attribute --subnet-id $PUB1 --map-public-ip-on-launch'); await o6('aws ec2 modify-subnet-attribute --subnet-id $PUB2 --map-public-ip-on-launch')
+  o = await o6("aws ec2 describe-subnets --subnet-ids $PUB1 --query 'Subnets[0].MapPublicIpOnLaunch' --output text"); ok(o.trim() === 'True' || o.trim() === 'true', 'describe-subnets: MapPublicIpOnLaunch is true', () => o)
+  await o6('IGW=$(aws ec2 create-internet-gateway --query InternetGateway.InternetGatewayId --output text)')
+  o = await o6('aws ec2 create-route-table --vpc-id vpc-nope'); ok(/InvalidVpcID\.NotFound/.test(o), 'create-route-table: unknown VPC', () => o)
+  await o6('RTPUB=$(aws ec2 create-route-table --vpc-id $VPC --query RouteTable.RouteTableId --output text)')
+  o = await o6('aws ec2 create-route --route-table-id $RTPUB --destination-cidr-block 0.0.0.0/0 --gateway-id $IGW'); ok(/different networks/.test(o), 'create-route: a gateway that is not attached cannot be a target', () => o)
+  await o6('aws ec2 attach-internet-gateway --internet-gateway-id $IGW --vpc-id $VPC')
+  o = await o6('aws ec2 create-route --route-table-id $RTPUB --destination-cidr-block 0.0.0.0/0 --gateway-id $IGW'); ok(/"Return": true/.test(o), 'create-route: 0.0.0.0/0 to the internet gateway', () => o)
+  await o6('aws ec2 associate-route-table --route-table-id $RTPUB --subnet-id $PUB1'); await o6('aws ec2 associate-route-table --route-table-id $RTPUB --subnet-id $PUB2')
+
+  // 6.1.3 private subnets and NAT
+  await sub('APP1', '10.20.11.0/24', 'ap-south-1a'); await sub('APP2', '10.20.12.0/24', 'ap-south-1b'); await sub('DB1', '10.20.21.0/24', 'ap-south-1a'); await sub('DB2', '10.20.22.0/24', 'ap-south-1b')
+  await o6('EIP=$(aws ec2 allocate-address --query AllocationId --output text)')
+  await o6('NAT=$(aws ec2 create-nat-gateway --subnet-id $PUB1 --allocation-id $EIP --query NatGateway.NatGatewayId --output text)')
+  o = await o6("aws ec2 describe-subnets --filters Name=vpc-id,Values=$VPC --query 'Subnets[].CidrBlock' --output text"); ok(/10\.20\.1\.0\/24/.test(o) && /10\.20\.22\.0\/24/.test(o), 'describe-subnets: six subnets in the VPC', () => o)
+  await o6('RTPRIV=$(aws ec2 create-route-table --vpc-id $VPC --query RouteTable.RouteTableId --output text)')
+  o = await o6('aws ec2 create-route --route-table-id $RTPRIV --destination-cidr-block 0.0.0.0/0 --nat-gateway-id $NAT'); ok(/"Return": true/.test(o), 'create-route: 0.0.0.0/0 to the NAT gateway', () => o)
+  await o6('aws ec2 associate-route-table --route-table-id $RTPRIV --subnet-id $APP1'); await o6('aws ec2 associate-route-table --route-table-id $RTPRIV --subnet-id $APP2')
+  o = await o6("aws ec2 describe-route-tables --route-table-ids $RTPRIV --query 'RouteTables[0].Routes[].NatGatewayId' --output text"); ok(/nat-/.test(o), 'describe-route-tables: the private table points at the NAT', () => o)
+
+  // 6.1.4 the chained guest lists
+  await o6('SGALB=$(aws ec2 create-security-group --group-name sg-alb --description alb --vpc-id $VPC --query GroupId --output text)')
+  o = await o6('aws ec2 create-security-group --group-name sg-alb --description again --vpc-id $VPC'); ok(/InvalidGroup\.Duplicate/.test(o), 'create-security-group: a duplicate name is refused', () => o)
+  await o6('SGAPP=$(aws ec2 create-security-group --group-name sg-app --description app --vpc-id $VPC --query GroupId --output text)')
+  await o6('SGRDS=$(aws ec2 create-security-group --group-name sg-rds --description rds --vpc-id $VPC --query GroupId --output text)')
+  await o6('aws ec2 authorize-security-group-ingress --group-id $SGALB --protocol tcp --port 443 --cidr 0.0.0.0/0')
+  await o6('aws ec2 authorize-security-group-ingress --group-id $SGALB --protocol tcp --port 80 --cidr 0.0.0.0/0')
+  o = await o6('aws ec2 authorize-security-group-ingress --group-id $SGALB --protocol tcp --port 443 --cidr 0.0.0.0/0'); ok(/InvalidPermission\.Duplicate/.test(o), 'authorize: a duplicate rule is refused', () => o)
+  await o6('aws ec2 authorize-security-group-ingress --group-id $SGAPP --protocol tcp --port 8080 --source-group $SGALB')
+  o = await o6("aws ec2 describe-security-groups --group-ids $SGAPP --query 'SecurityGroups[0].IpPermissions[0].UserIdGroupPairs[0].GroupId' --output text"); ok(o.trim() === val('SGALB'), 'sg-app admits only sg-alb on 8080', () => o)
+  o = await o6('aws ec2 authorize-security-group-ingress --group-id $SGRDS --protocol tcp --port 5432 --source-group sg-nope'); ok(/InvalidGroup\.NotFound/.test(o), 'authorize: an unknown source group is refused', () => o)
+  o = await o6("aws ec2 describe-security-groups --group-ids $SGRDS --query 'SecurityGroups[0].IpPermissions' --output text"); ok(o.trim() === '' || o.trim() === 'None', 'sg-rds starts with an empty guest list', () => o)
+
+  // 6.1.5 instances in private subnets
+  const UD = "docker run -d -p 8080:8080 -e DB_URL=jdbc:postgresql://shop-db.placeholder:5432/shopdb shop-app"
+  await o6(`APPI=$(aws ec2 run-instances --image-id ami-0f5ee92e2d63afc18 --instance-type t3.small --subnet-id $APP1 --security-group-ids $SGAPP --user-data '${UD}' --query 'Instances[0].InstanceId' --output text)`)
+  await o6(`APPI2=$(aws ec2 run-instances --image-id ami-0f5ee92e2d63afc18 --instance-type t3.small --subnet-id $APP2 --security-group-ids $SGAPP --user-data '${UD}' --query 'Instances[0].InstanceId' --output text)`)
+  o = await o6('aws ec2 run-instances --image-id ami-x --subnet-id $APP1 --security-group-ids sg-nope'); ok(/InvalidGroup\.NotFound/.test(o), 'run-instances: an unknown security group is refused', () => o)
+  await o6('aws ec2 wait instance-running --instance-ids $APPI $APPI2')
+  o = await o6("aws ec2 describe-instances --instance-ids $APPI --query 'Reservations[0].Instances[0].PublicIpAddress' --output text"); ok(o.trim() === 'None', 'a private-subnet instance has no public IP', () => o)
+  o = await o6("aws ec2 describe-instances --instance-ids $APPI --query 'Reservations[0].Instances[0].State.Name' --output text"); ok(o.trim() === 'running', 'the instance is running after wait', () => o)
+
+  // 6.1.6 RDS
+  o = await o6('aws rds create-db-subnet-group --db-subnet-group-name shop-db-subnets --db-subnet-group-description x --subnet-ids $DB1'); ok(/DBSubnetGroupDoesNotCoverEnoughAZs/.test(o), 'rds: a subnet group in one zone is refused', () => o)
+  await o6('aws rds create-db-subnet-group --db-subnet-group-name shop-db-subnets --db-subnet-group-description shop --subnet-ids $DB1 $DB2')
+  await o6('aws rds create-db-instance --db-instance-identifier shop-db --db-instance-class db.t3.medium --engine postgres --master-username shopuser --master-user-password ShopPass123! --allocated-storage 20 --multi-az --storage-encrypted --vpc-security-group-ids $SGRDS --db-subnet-group-name shop-db-subnets')
+  o = await o6("aws rds describe-db-instances --db-instance-identifier shop-db --query 'DBInstances[0].DBInstanceStatus' --output text"); ok(o.trim() === 'creating', 'rds: creating at first', () => o)
+  await o6('aws rds wait db-instance-available --db-instance-identifier shop-db')
+  await o6("RDSEP=$(aws rds describe-db-instances --db-instance-identifier shop-db --query 'DBInstances[0].Endpoint.Address' --output text)")
+  ok(/^shop-db\.[0-9a-f]{12}\.ap-south-1\.rds\.amazonaws\.com$/.test(val('RDSEP')), 'rds: the endpoint looks like shop-db.xxxx.ap-south-1.rds.amazonaws.com', () => val('RDSEP'))
+
+  // Chaos 6.1: nobody told the warehouse bouncer about the showroom
+  o = await o6('aws ssm start-session --target $APPI --document-name AWS-StartInteractiveCommand --parameters command="dig +short $RDSEP"'); ok(/\b10\.20\.2[12]\.\d+\b/.test(o), 'ssm: dig resolves the endpoint to a private address (DNS is fine)', () => o)
+  o = await o6('aws ssm start-session --target $APPI --document-name AWS-StartInteractiveCommand --parameters command="nc -zv $RDSEP 5432"'); ok(/timed out/.test(o) && !/refused/.test(o), 'chaos 6.1: a missing SG rule is a TIMEOUT, not a refusal', () => o)
+  await o6('aws ec2 authorize-security-group-ingress --group-id $SGRDS --protocol tcp --port 5432 --source-group $SGAPP')
+  o = await o6('aws ssm start-session --target $APPI --document-name AWS-StartInteractiveCommand --parameters command="nc -zv $RDSEP 5432"'); ok(/succeeded!/.test(o), 'chaos 6.1: after the rule, nc succeeds', () => o)
+  o = await o6('aws ssm start-session --target $APPI --document-name AWS-StartInteractiveCommand --parameters command="nc -zv $RDSEP 3306"'); ok(/timed out/.test(o), 'a different port stays closed (timeout)', () => o)
+  o = await o6('aws ssm start-session --target i-nope --document-name AWS-StartInteractiveCommand --parameters command="hostname"'); ok(/InvalidInstanceId/.test(o), 'ssm: an unknown instance', () => o)
+  o = await o6('aws ssm start-session --target $APPI --document-name AWS-StartInteractiveCommand --parameters command="curl -s http://example.com"'); ok(/UP|status/.test(o), 'a private instance with a NAT route can reach the internet', () => o)
+  // a private subnet without a NAT route cannot
+  await o6('RTBARE=$(aws ec2 create-route-table --vpc-id $VPC --query RouteTable.RouteTableId --output text)'); await o6('aws ec2 associate-route-table --route-table-id $RTBARE --subnet-id $APP1')
+  o = await o6('aws ssm start-session --target $APPI --document-name AWS-StartInteractiveCommand --parameters command="curl -s http://example.com"'); ok(/TargetNotConnected/.test(o), 'without the NAT route the instance cannot even reach the session service', () => o)
+  await o6('aws ec2 associate-route-table --route-table-id $RTPRIV --subnet-id $APP1')
+
+  // the load balancer and its health check (Chaos 6.3 mechanics)
+  o = await o6('aws elbv2 create-load-balancer --name shop-alb --subnets $PUB1 --security-groups $SGALB'); ok(/at least two subnets in two different Availability Zones/i.test(o), 'elbv2: one subnet is not enough', () => o)
+  await o6("ALB=$(aws elbv2 create-load-balancer --name shop-alb --subnets $PUB1 $PUB2 --security-groups $SGALB --query 'LoadBalancers[0].LoadBalancerArn' --output text)")
+  await o6("TG=$(aws elbv2 create-target-group --name shop-tg --protocol HTTP --port 8080 --vpc-id $VPC --health-check-path /actuator/health --query 'TargetGroups[0].TargetGroupArn' --output text)")
+  await o6('aws elbv2 register-targets --target-group-arn $TG --targets Id=$APPI Id=$APPI2')
+  await o6('aws elbv2 create-listener --load-balancer-arn $ALB --protocol HTTP --port 80 --default-actions Type=forward,TargetGroupArn=$TG')
+  o = await o6("aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[].TargetHealth.State' --output text"); ok(/initial/.test(o), 'elbv2: freshly registered targets are initial', () => o)
+  await o6('sleep 200')
+  o = await o6("aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[].TargetHealth.State' --output text"); ok(/unhealthy\s+unhealthy/.test(o), 'chaos 6.3: with no actuator the health check path 404s and every target is unhealthy', () => o)
+  o = await o6("aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[0].TargetHealth.Reason' --output text"); ok(/ResponseCodeMismatch/.test(o), 'chaos 6.3: the reason is Target.ResponseCodeMismatch', () => o)
+  await o6('aws elbv2 modify-target-group --target-group-arn $TG --health-check-path /api/health --healthy-threshold-count 2 --health-check-interval-seconds 15')
+  o = await o6("aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[].TargetHealth.State' --output text"); ok(/healthy\s+healthy/.test(o), 'modify-target-group: a path the app answers turns them healthy', () => o)
+  await o6('aws ec2 terminate-instances --instance-ids $APPI2')
+  o = await o6("aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[].TargetHealth.State' --output text"); ok(/healthy\s+unhealthy/.test(o), 'a terminated instance shows unhealthy while the survivor stays healthy', () => o)
+  o = await o6('aws elbv2 create-listener --load-balancer-arn $ALB --protocol HTTP --port 80 --default-actions Type=forward,TargetGroupArn=$TG'); ok(/DuplicateListener/.test(o), 'elbv2: a second listener on the same port is refused', () => o)
+
+  // S3 and the odds and ends
+  o = await o6('aws s3 mb s3://shop-uploads-123456789012'); ok(/make_bucket/.test(o), 's3 mb', () => o)
+  o = await o6('aws s3 ls'); ok(/shop-uploads-123456789012/.test(o), 's3 ls lists the bucket', () => o)
+  o = await o6('aws sts get-caller-identity --query Account --output text'); ok(o.trim() === '123456789012', 'sts get-caller-identity', () => o)
+  o = await o6('aws ec2 describe-nothing'); ok(/Invalid choice/.test(o), 'an unknown operation is explained', () => o)
+  o = await o6('aws --version'); ok(/aws-cli\/2/.test(o), 'aws --version')
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)
 if (failures) throw new Error(`${failures} verification check(s) failed`)

@@ -6,10 +6,11 @@ import { STAGE2 } from './stage2cmds'
 import { STAGE3 } from './stage3cmds'
 import { DOCKER } from './dockercmds'
 import { COMPOSE } from './composecmds'
+import { AWS } from './awscmds'
 import { dockerListeners, settleDocker } from './docker'
 import { runCron } from './cron'
 import './systemd'
-import { parse, type ListItem, type SimpleCmd } from './parse'
+import { parse, tokenize, type ListItem, type SimpleCmd } from './parse'
 import { appendText } from './app'
 import { bashCmd, runFile, testCmd } from './script'
 import { can, glob, listDir, parent, realpath, resolvePath, tilde, writeFile } from './fs'
@@ -41,7 +42,7 @@ const exitCmd: CmdFn = (c) => {
   return 0
 }
 
-const COMMANDS: Record<string, CmdFn> = { ...CORE, ...NET, ...SVC, ...STAGE2, ...STAGE3, ...DOCKER, ...COMPOSE, bash: bashCmd, sh: bashCmd, '[[': testCmd, '[': testCmd, test: testCmd, exit: exitCmd, logout: exitCmd }
+const COMMANDS: Record<string, CmdFn> = { ...CORE, ...NET, ...SVC, ...STAGE2, ...STAGE3, ...DOCKER, ...COMPOSE, ...AWS, bash: bashCmd, sh: bashCmd, '[[': testCmd, '[': testCmd, test: testCmd, exit: exitCmd, logout: exitCmd }
 
 export const promptOf = (w: World, sh: Shell): string => {
   const r = sh.repl
@@ -206,9 +207,40 @@ export async function exec(w: World, sh: Shell, line: string, quiet = false): Pr
   const host = sh.ssh ? 'remote' : 'local'
   const user = sh.ssh ? sh.ssh.user : 'learner'
   const env = { HOME: HOME[host], USER: user, PWD: sh.ssh ? sh.ssh.cwd : sh.localCwd, HOSTNAME: host === 'remote' ? HOSTNAME : 'laptop', SHELL: '/bin/bash', '?': '\u0000Q' }   // $? is filled in per command by runList, so `a; echo $?` sees a's status
+  // $(...) is run first and replaced by its output; NAME=value (and export NAME=value) sets a variable for the rest of this tab
+  const subErr: OutLine[] = []
+  let tx = t
+  if (tx.includes('$(')) {
+    let out = '', q = ''
+    for (let i = 0; i < tx.length; i++) {
+      const ch = tx[i]
+      if (q === "'") { out += ch; if (ch === "'") q = ''; continue }
+      if (ch === "'") { q = "'"; out += ch; continue }
+      if (ch === '"') { q = q === '"' ? '' : '"'; out += ch; continue }
+      if (ch === '$' && tx[i + 1] === '(') {
+        let d = 0, j = i + 1
+        for (; j < tx.length; j++) { if (tx[j] === '(') d++; else if (tx[j] === ')') { d--; if (d === 0) break } }
+        const inner = tx.slice(i + 2, j)
+        const r = await exec(w, sh, inner, true)
+        subErr.push(...r.out.filter((l) => l.t === 'err'))
+        out += r.out.filter((l) => l.t === 'out').map((l) => l.s).join('\n').replace(/\n+$/, '')
+        i = j; continue
+      }
+      out += ch
+    }
+    tx = out
+  }
+  const envV = { ...env, ...(sh.vars ?? {}) }
+  const asg = /^(?:export\s+)?([A-Za-z_]\w*)=(.*)$/.exec(tx)
+  if (asg) {
+    const toks = tokenize(asg[2], envV)
+    if (toks.length <= 1) { sh.vars = { ...(sh.vars ?? {}), [asg[1]]: (toks[0] as { w: { v: string } } | undefined)?.w.v ?? '' }; return { out: subErr, ok: true, exit: 0, text: subErr.map((l) => l.s).join('\n') } }
+  }
+  const un = /^unset\s+([A-Za-z_]\w*)$/.exec(tx)
+  if (un) { const v = { ...(sh.vars ?? {}) }; delete v[un[1]]; sh.vars = v; return { out: [], ok: true, exit: 0, text: '' } }
   let items: ListItem[]
-  try { items = parse(t, env) } catch (e) { return fail(`bash: ${(e as Error).message}`) }
-  const f: Frame = { w, sh, host, user, env, pre: [], post: [], tips: [], result: {} }
+  try { items = parse(tx, envV) } catch (e) { return fail(`bash: ${(e as Error).message}`) }
+  const f: Frame = { w, sh, host, user, env: envV, pre: [...subErr], post: [], tips: [], result: {} }
   const res = await runList(f, items, { last0: sh.last ?? 0 })
   sh.last = res.exit
   const done = finish(w, f, res)
