@@ -143,5 +143,7 @@ Fenced blocks tagged `diagram` (flow) or `sequence` (message steps) in `content/
 - **Progress**: MuleSoft modules use phase ids 501+ in `phase_progress` / `test_attempts` (no schema change) and the `:mulemod` localStorage suffix.
 - **Tests**: 5 per module (4 MCQ + 1 fill-in-the-blank) in `MULESOFT_TESTS` in `src/lib/tests.ts`, same 80% gate and attempt lock as the other courses. Fill-in answers are matched after lower-casing and stripping everything except a-z, so `accept` keys must be letters only.
 - **Code blocks**: `xml`, `yaml`, `properties`, `json` and `bash` use Prism grammars; `dataweave` is aliased to the JavaScript grammar and `groovy` to `clike` (see `ALIAS` in `components/content.tsx`).
-- **Not there yet**: question bank, anti-patterns, scenarios, projects and the in-app IDE (hidden: `ide: false`). The sidebar and home page hide empty parts. Modules carry no Imagine stories or diagrams yet, unlike the PostgreSQL course.
+- **Visuals**: every concept section carries an Imagine story and a diagram or sequence (90 in total), Common mistakes are tables, and `Which Mule version?` tables appear only where the facts were verified against MuleSoft's docs (2.2, 3.7, 6.2, 11.5).
+- **Projects**: `content/mulesoft/projects.md` has 8 hands-on builds in difficulty order. Project 2 is the Orders Process API from Module 4, and the last one is the capstone.
+- **Not there yet**: question bank, anti-patterns, scenarios and the in-app IDE (hidden: `ide: false`). The sidebar and home page hide empty parts.
 - **Source corrections** made while converting: 3.2 (`flow-ref` variable propagation, checked against the MuleSoft docs), 8.6 and 10.10 (references to a capstone that does not exist), and two unfinished sentences in 10.3.
