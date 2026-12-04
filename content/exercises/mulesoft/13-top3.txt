@@ -1,0 +1,39 @@
+id: mu6-top3
+module: 6
+after: 13
+title: Top three customers by spend
+level: Medium
+@@ task
+Return the names of the three customers who spent the most, highest first.
+@@ hint
+`orderBy -$.total` sorts descending. Wrap it in parentheses and take a range of positions with `[0 to 2]`, then `map $.name`.
+@@ expect
+[
+  "Di",
+  "Bo",
+  "Eve"
+]
+@@ starter
+%dw 2.0
+output application/json
+var input = [
+  { name: "Ada", total: 120 },
+  { name: "Bo", total: 340 },
+  { name: "Cy", total: 75 },
+  { name: "Di", total: 510 },
+  { name: "Eve", total: 200 }
+]
+---
+input map $.name   // TODO: sort, keep the top three
+@@ solution
+%dw 2.0
+output application/json
+var input = [
+  { name: "Ada", total: 120 },
+  { name: "Bo", total: 340 },
+  { name: "Cy", total: 75 },
+  { name: "Di", total: 510 },
+  { name: "Eve", total: 200 }
+]
+---
+(input orderBy -$.total)[0 to 2] map $.name

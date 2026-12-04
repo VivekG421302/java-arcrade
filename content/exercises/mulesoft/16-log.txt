@@ -1,0 +1,46 @@
+id: mu11-log
+module: 11
+after: 2
+title: Build one structured log line
+level: Easy
+@@ task
+Log lines should be structured, so they can be searched. Build the exit log for a request: an `event` called `request.completed`, the `correlationId`, the `path`, the `status`, and `durationMs`, which is the end time minus the start time.
+@@ hint
+All the values are in the header. Subtract the two timestamps for the duration: `endMs - startMs`.
+@@ expect
+{
+  "event": "request.completed",
+  "correlationId": "abc-123",
+  "path": "/orders/42",
+  "status": 200,
+  "durationMs": 137
+}
+@@ starter
+%dw 2.0
+output application/json
+var correlationId = "abc-123"
+var path = "/orders/42"
+var status = 200
+var startMs = 1000
+var endMs = 1137
+---
+{
+  event: "request.completed"
+  // TODO: the other four fields
+}
+@@ solution
+%dw 2.0
+output application/json
+var correlationId = "abc-123"
+var path = "/orders/42"
+var status = 200
+var startMs = 1000
+var endMs = 1137
+---
+{
+  event: "request.completed",
+  correlationId: correlationId,
+  path: path,
+  status: status,
+  durationMs: endMs - startMs
+}

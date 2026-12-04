@@ -1,0 +1,49 @@
+id: mu6-summary
+module: 6
+after: 3
+title: Build the customer summary
+level: Easy
+@@ task
+Using the `input` from the course example, return one object with:
+
+- `customerId`: the customer's id
+- `displayName`: the customer's name in upper case
+- `orderCount`: how many orders there are
+- `grandTotal`: the sum of all order totals
+
+Keep the keys in this order.
+@@ hint
+`upper(...)`, `sizeOf(...)` and `sum(...)` do most of the work. To sum a field of every element, map first: `sum(input.orders map $.total)`.
+@@ expect
+{
+  "customerId": "C-1001",
+  "displayName": "ADA",
+  "orderCount": 2,
+  "grandTotal": 255.49
+}
+@@ starter
+%dw 2.0
+output application/json
+var input = {
+  "customer": { "id": "C-1001", "name": "Ada" },
+  "orders": [ { "id": "O-1", "total": 199.99 }, { "id": "O-2", "total": 55.50 } ]
+}
+---
+{
+  customerId: input.customer.id
+  // TODO: displayName, orderCount, grandTotal
+}
+@@ solution
+%dw 2.0
+output application/json
+var input = {
+  "customer": { "id": "C-1001", "name": "Ada" },
+  "orders": [ { "id": "O-1", "total": 199.99 }, { "id": "O-2", "total": 55.50 } ]
+}
+---
+{
+  customerId: input.customer.id,
+  displayName: upper(input.customer.name),
+  orderCount: sizeOf(input.orders),
+  grandTotal: sum(input.orders map $.total)
+}

@@ -43,6 +43,16 @@ const SQL_WORDS: Key[] = [
   k('AND '), k('OR '), k('NOT '), k('NULL'), k('AS '), k('DISTINCT '), k('count(*)'),
 ]
 const SQL_NEXT: Key[] = [k('='), k('<>'), k('<'), k('>'), k(','), k(';'), k('AND '), k('OR '), k('FROM '), k('WHERE '), k('ORDER BY '), k('AS '), k('NULL')]
+const DW_SYMBOLS: Key[] = [
+  k('{}', 1, '{ }'), k('()', 1, '( )'), k('[]', 1, '[ ]'), k('""', 1, '" "'), k("''", 1, "' '"), k('.'), k(','), k(':'), k('->'), k('$'), k('$$'),
+  k('++'), k('--'), k('=='), k('!='), k('<='), k('>='), k('<'), k('>'), k('+'), k('-'), k('*'), k('/'), k('?'), k('@'), k('..'), k('.*'), k('---'),
+]
+const DW_WORDS: Key[] = [
+  k(' map '), k(' filter '), k(' reduce '), k(' groupBy '), k(' mapObject '), k(' pluck '), k(' orderBy '), k(' distinctBy '), k(' default '), k(' as Number', 0, 'as Number'),
+  k(' match {}', 1, 'match'), k('if () else ', 7, 'if'), k('var '), k('fun '), k('sizeOf()', 1, 'sizeOf'), k('sum()', 1, 'sum'), k('upper()', 1, 'upper'), k('null'), k('true'), k('false'),
+  k('output application/json'), k('%dw 2.0'),
+]
+const DW_NEXT: Key[] = [k('=='), k('!='), k('<'), k('>'), k('+'), k('-'), k('*'), k('++'), k(' default '), k(' map '), k(' filter '), k(','), k(':')]
 const EXTRA: Key[] = [k('//'), k('--'), k('%d'), k('%s'), k('\\n', 0, '\\n'), k(')'), k('()', 1, '( )')]
 
 /**
@@ -50,10 +60,10 @@ const EXTRA: Key[] = [k('//'), k('--'), k('%d'), k('%s'), k('\\n', 0, '\\n'), k(
  * Row 1: smart suggestions for the caret position (type-aware methods, "new HashMap<>()", loops for your arrays...).
  * Row 2: symbols ordered for this spot (a ";" only where a statement can end), cursor keys, undo / redo.
  */
-export default function SymbolBar({ editor, inset, onHide, lang = 'java', sug }: { editor: EditorApi | null; inset: number; onHide: () => void; lang?: 'java' | 'rust' | 'sql'; sug?: Result | null }) {
-  const SYMBOLS = lang === 'rust' ? RUST_SYMBOLS : lang === 'sql' ? SQL_SYMBOLS : JAVA_SYMBOLS
-  const WORDS = lang === 'rust' ? RUST_WORDS : lang === 'sql' ? SQL_WORDS : JAVA_WORDS
-  const NEXT = lang === 'rust' ? RUST_NEXT : lang === 'sql' ? SQL_NEXT : JAVA_NEXT
+export default function SymbolBar({ editor, inset, onHide, lang = 'java', sug }: { editor: EditorApi | null; inset: number; onHide: () => void; lang?: 'java' | 'rust' | 'sql' | 'dataweave'; sug?: Result | null }) {
+  const SYMBOLS = lang === 'rust' ? RUST_SYMBOLS : lang === 'sql' ? SQL_SYMBOLS : lang === 'dataweave' ? DW_SYMBOLS : JAVA_SYMBOLS
+  const WORDS = lang === 'rust' ? RUST_WORDS : lang === 'sql' ? SQL_WORDS : lang === 'dataweave' ? DW_WORDS : JAVA_WORDS
+  const NEXT = lang === 'rust' ? RUST_NEXT : lang === 'sql' ? SQL_NEXT : lang === 'dataweave' ? DW_NEXT : JAVA_NEXT
   const keep = { onMouseDown: (e: React.MouseEvent) => e.preventDefault() }   // keep the editor focused (and its keyboard open)
   const cell = 'grid h-10 min-w-[2.5rem] shrink-0 place-items-center rounded-lg bg-slate-100 px-2.5 font-mono text-[15px] text-slate-800 active:bg-sky-200 dark:bg-white/10 dark:text-slate-100 dark:active:bg-sky-500/40'
 

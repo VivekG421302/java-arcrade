@@ -1,0 +1,40 @@
+id: mu6-xml
+module: 6
+after: 10
+title: Write XML with attributes
+level: Hard
+@@ task
+Produce this XML from the `input` array: a root `orders` element holding one `order` element per input item, where the `id` is an **attribute** of `order` and the `total` is a child element.
+
+```xml
+<orders>
+  <order id="O-1"><total>25.5</total></order>
+  ...
+</orders>
+```
+
+The root must have exactly one key, and repeated elements come from spreading an array of single-key objects.
+@@ hint
+An attribute goes after the key in parentheses: `order @(id: $.id): { total: $.total }`. To get one `order` element per item, map to single-key objects and spread the result into the parent with parentheses: `{ orders: { (input map { ... }) } }`.
+@@ expect
+<?xml version='1.0' encoding='UTF-8'?>
+<orders>
+  <order id="O-1">
+    <total>25.5</total>
+  </order>
+  <order id="O-2">
+    <total>12</total>
+  </order>
+</orders>
+@@ starter
+%dw 2.0
+output application/xml
+var input = [ { id: "O-1", total: 25.5 }, { id: "O-2", total: 12 } ]
+---
+{ orders: { } }   // TODO
+@@ solution
+%dw 2.0
+output application/xml
+var input = [ { id: "O-1", total: 25.5 }, { id: "O-2", total: 12 } ]
+---
+{ orders: { (input map { order @(id: $.id): { total: $.total } }) } }

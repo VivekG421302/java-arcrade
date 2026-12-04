@@ -18,6 +18,7 @@ Guidance for working in this repo (`VivekG421302/java-arcrade`): a React 18 + Vi
 npm run dev             # content build + vite
 npm run build           # content build + tsc --noEmit + vite build (must pass)
 npm run verify:devops   # headless end-to-end run of the DevOps module (see below)
+npm run verify:dw       # DataWeave interpreter cases + every MuleSoft exercise (solution passes, starter does not)
 ```
 
 ## Repo orientation

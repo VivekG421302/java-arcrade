@@ -1,0 +1,54 @@
+id: mu6-selectors
+module: 6
+after: 4
+title: Pick the right selector
+level: Easy
+@@ task
+Return an object with two arrays:
+
+- `orderIds`: the `id` of every order
+- `skus`: the `sku` of every item in every order, in document order
+
+Use selectors only, no `map`. One of them is the descendants selector.
+@@ hint
+A key selector on an array of objects collects that key from every element: `input.orders.id`. For something nested at any depth, the descendants selector is `..`, for example `input..sku`.
+@@ expect
+{
+  "orderIds": [
+    "O-1",
+    "O-2"
+  ],
+  "skus": [
+    "A-1",
+    "B-2",
+    "C-3"
+  ]
+}
+@@ starter
+%dw 2.0
+output application/json
+var input = {
+  orders: [
+    { id: "O-1", items: [ { sku: "A-1", qty: 2 }, { sku: "B-2", qty: 1 } ] },
+    { id: "O-2", items: [ { sku: "C-3", qty: 5 } ] }
+  ]
+}
+---
+{
+  orderIds: [],
+  skus: []
+}
+@@ solution
+%dw 2.0
+output application/json
+var input = {
+  orders: [
+    { id: "O-1", items: [ { sku: "A-1", qty: 2 }, { sku: "B-2", qty: 1 } ] },
+    { id: "O-2", items: [ { sku: "C-3", qty: 5 } ] }
+  ]
+}
+---
+{
+  orderIds: input.orders.id,
+  skus: input..sku
+}

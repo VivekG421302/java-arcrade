@@ -1,0 +1,40 @@
+id: mu3-event-parts
+module: 3
+after: 2
+title: Read the event like a flow does
+level: Easy
+@@ task
+Inside a flow, `attributes.uriParams` and `attributes.queryParams` carry the request metadata and `payload` carries the body. This IDE has no incoming message, so the header defines a `var attributes` and a `var payload` that look like what an HTTP Listener hands you.
+
+Return an object with the `id` from the URI, the `lang` query parameter (use `"en"` when it is missing, as in Hello Mule), and the customer's `name` from the payload. The request has no `lang`, so `lang` must come out as `"en"`.
+@@ hint
+Selectors chain with dots: `attributes.uriParams.id`. A missing query parameter is `null`, and `default` supplies a value for `null`.
+@@ expect
+{
+  "id": "C-1001",
+  "lang": "en",
+  "name": "Ada"
+}
+@@ starter
+%dw 2.0
+output application/json
+var attributes = { method: "GET", uriParams: { id: "C-1001" }, queryParams: {} }
+var payload = { customer: { name: "Ada" } }
+---
+// TODO: fill in the three fields
+{
+  id: null,
+  lang: null,
+  name: null
+}
+@@ solution
+%dw 2.0
+output application/json
+var attributes = { method: "GET", uriParams: { id: "C-1001" }, queryParams: {} }
+var payload = { customer: { name: "Ada" } }
+---
+{
+  id: attributes.uriParams.id,
+  lang: attributes.queryParams.lang default "en",
+  name: payload.customer.name
+}

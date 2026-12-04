@@ -1,0 +1,27 @@
+id: mu6-rename-keys
+module: 6
+after: 11
+title: Rename keys with a dynamic key
+level: Medium
+@@ task
+Return the same object with every key prefixed by `customer_` (so `id` becomes `customer_id`). Do it for any object, without listing the keys.
+@@ hint
+`mapObject` gives you `(value, key)`. Wrap the new key in parentheses so DataWeave evaluates it: `{ ("customer_" ++ key): value }`.
+@@ expect
+{
+  "customer_id": "C-1",
+  "customer_name": "Ada",
+  "customer_tier": "gold"
+}
+@@ starter
+%dw 2.0
+output application/json
+var input = { id: "C-1", name: "Ada", tier: "gold" }
+---
+input   // TODO: prefix every key
+@@ solution
+%dw 2.0
+output application/json
+var input = { id: "C-1", name: "Ada", tier: "gold" }
+---
+input mapObject ((value, key) -> { ("customer_" ++ key): value })

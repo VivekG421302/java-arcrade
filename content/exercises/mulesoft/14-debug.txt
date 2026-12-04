@@ -1,0 +1,37 @@
+id: mu6-debug
+module: 6
+after: 14
+title: Fix the broken transform
+level: Medium
+@@ task
+This transform has two of the classic mistakes from the Common mistakes table. Run it, read the error, fix it, and run again until it prints the expected object. The third line is already correct, so leave it alone.
+
+Expected: `label` is `"Order O-7"`, `total` is `28.5`, and `rush` is `true`.
+@@ hint
+The first error tells you to join text with `++`, not `+`. The second error is a coercion: `qty` arrives as the string `"3"`, so convert it with `as Number` before multiplying.
+@@ expect
+{
+  "label": "Order O-7",
+  "total": 28.5,
+  "rush": true
+}
+@@ starter
+%dw 2.0
+output application/json
+var order = { id: "O-7", qty: "3", price: 9.5, note: "rush" }
+---
+{
+  label: "Order " + order.id,
+  total: order.qty * order.price,
+  rush: order.note == "rush"
+}
+@@ solution
+%dw 2.0
+output application/json
+var order = { id: "O-7", qty: "3", price: 9.5, note: "rush" }
+---
+{
+  label: "Order " ++ order.id,
+  total: order.qty as Number * order.price,
+  rush: order.note == "rush"
+}

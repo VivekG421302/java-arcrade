@@ -1,0 +1,35 @@
+id: mu6-match
+module: 6
+after: 6
+title: Classify order size with match
+level: Medium
+@@ task
+Turn each total into a size label: below 10 is `"small"`, below 100 is `"medium"`, anything else is `"large"`. Use `match` with guards, not nested `if`.
+@@ hint
+`$ match { case t if t < 10 -> "small" ... else -> "large" }`. Cases are tried in order, so the first guard that is true wins.
+@@ expect
+[
+  "small",
+  "medium",
+  "large",
+  "small",
+  "large"
+]
+@@ starter
+%dw 2.0
+output application/json
+var totals = [5, 50, 500, 9.99, 100]
+---
+totals map ($ match {
+  else -> "unknown"   // TODO: add the guarded cases above this line
+})
+@@ solution
+%dw 2.0
+output application/json
+var totals = [5, 50, 500, 9.99, 100]
+---
+totals map ($ match {
+  case t if t < 10 -> "small"
+  case t if t < 100 -> "medium"
+  else -> "large"
+})

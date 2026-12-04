@@ -1,0 +1,44 @@
+id: mu6-order-totals
+module: 6
+after: 5
+title: Total per order with map
+level: Medium
+@@ task
+Each order has `lines` with a `qty` and a `price`. Return one object per order with its `id` and its `total`, which is the sum of `qty * price` over its lines.
+@@ hint
+Map over the orders, and inside the lambda map over `o.lines` to get each line's cost, then `sum` them: `sum(o.lines map ($.qty * $.price))`.
+@@ expect
+[
+  {
+    "id": "O-1",
+    "total": 25.5
+  },
+  {
+    "id": "O-2",
+    "total": 12
+  }
+]
+@@ starter
+%dw 2.0
+output application/json
+var input = [
+  { id: "O-1", lines: [ { qty: 2, price: 10 }, { qty: 1, price: 5.5 } ] },
+  { id: "O-2", lines: [ { qty: 3, price: 4 } ] }
+]
+---
+input map (o) -> {
+  id: o.id,
+  total: 0   // TODO
+}
+@@ solution
+%dw 2.0
+output application/json
+var input = [
+  { id: "O-1", lines: [ { qty: 2, price: 10 }, { qty: 1, price: 5.5 } ] },
+  { id: "O-2", lines: [ { qty: 3, price: 4 } ] }
+]
+---
+input map (o) -> {
+  id: o.id,
+  total: sum(o.lines map ($.qty * $.price))
+}

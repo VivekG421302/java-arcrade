@@ -38,6 +38,16 @@ public class Main {
     println!("Hello, Rust!");
 }
 `,
+  dataweave: `%dw 2.0
+output application/json
+// The IDE has no incoming Mule message, so define your input in the header.
+var payload = { customer: "Ada", items: [ { sku: "A-1", qty: 2, price: 10 }, { sku: "B-2", qty: 1, price: 5.5 } ] }
+---
+{
+  customer: payload.customer,
+  total: sum(payload.items map ($.qty * $.price))
+}
+`,
   sql: `-- A fresh PostgreSQL database is created every time you press Run.
 CREATE TABLE city (id int PRIMARY KEY, name text, population int);
 INSERT INTO city VALUES (1, 'Mumbai', 12442373), (2, 'Thane', 1841488), (3, 'Kalyan', 1247327);
@@ -122,9 +132,9 @@ function IdePanel({ narrow }: { narrow: boolean }) {
   const exDone = useExercises()
   const [taskOpen, setTaskOpen] = usePersisted('ide:taskOpen', true)
   const q = !ex && qn ? content.questions.find((x) => x.n === qn) : undefined
-  const lang = meta.lang === 'rust' ? 'rust' : meta.lang === 'sql' ? 'sql' : 'java'   // the languages the IDE can run
+  const lang = meta.lang === 'rust' ? 'rust' : meta.lang === 'sql' ? 'sql' : meta.lang === 'dataweave' ? 'dataweave' : 'java'   // the languages the IDE can run
   const starter = ex?.starter ?? q?.starter ?? SCRATCH[lang]
-  const key = ex ? `code:ex:${ex.id}` : `code:${course === 'rust' ? 'rust:' : ''}${qn ?? 'scratch'}`          // Java keys keep their old names
+  const key = ex ? `code:ex:${ex.id}` : `code:${course === 'rust' ? 'rust:' : course === 'mulesoft' ? 'mule:' : ''}${qn ?? 'scratch'}`          // Java keys keep their old names
   const read = () => { try { return localStorage.getItem(key) ?? starter } catch { return starter } }
   const [code, setCode] = useState(read)
   const [res, setRes] = useState<Res>({ state: 'idle' })
@@ -434,8 +444,8 @@ function Terminal({ meta, res, verdict, onClear, onJump }: { meta: CourseMeta; r
         {res.state !== 'idle' && <button type="button" onClick={onClear} aria-label="Clear terminal" className="rounded px-2 py-1 hover:bg-slate-900/5 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-white">Clear</button>}
       </div>
       <pre tabIndex={0} className="m-0 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-4 pb-4 font-mono leading-6 text-slate-800 outline-none dark:text-[#d4d4d4]" aria-live="polite">
-        {res.state === 'idle' && <span className={dim}>Press Run ({keyLabel('run')}) to {meta.lang === 'sql' ? 'run' : 'compile and run'} {meta.file}</span>}
-        {res.state === 'running' && <><span className="text-emerald-700 dark:text-emerald-400">$ </span>{meta.build}{'\n'}<span className={dim}>{meta.lang === 'sql' ? 'Running… (the first run downloads PostgreSQL, about 15 MB)' : 'Compiling and running…'}</span></>}
+        {res.state === 'idle' && <span className={dim}>Press Run ({keyLabel('run')}) to {meta.lang === 'sql' || meta.lang === 'dataweave' ? 'run' : 'compile and run'} {meta.file}</span>}
+        {res.state === 'running' && <><span className="text-emerald-700 dark:text-emerald-400">$ </span>{meta.build}{'\n'}<span className={dim}>{meta.lang === 'sql' ? 'Running… (the first run downloads PostgreSQL, about 15 MB)' : meta.lang === 'dataweave' ? 'Running…' : 'Compiling and running…'}</span></>}
         {res.state === 'error' && <span className="text-red-700 dark:text-red-400">{res.message}</span>}
         {res.state === 'done' && (
           <>

@@ -1,0 +1,37 @@
+id: mu6-groupby
+module: 6
+after: 5
+title: Count orders per status
+level: Medium
+@@ task
+Return an object that has one key per order status and, as the value, how many orders have that status. Keys appear in the order the statuses are first seen.
+@@ hint
+`groupBy $.status` gives an object whose values are arrays. Then `mapObject` turns each array into its size: `(value, key) -> { (key): sizeOf(value) }`.
+@@ expect
+{
+  "paid": 2,
+  "pending": 1,
+  "failed": 1
+}
+@@ starter
+%dw 2.0
+output application/json
+var input = [
+  { id: "O-1", status: "paid" },
+  { id: "O-2", status: "pending" },
+  { id: "O-3", status: "paid" },
+  { id: "O-4", status: "failed" }
+]
+---
+input groupBy $.status   // TODO: turn each group into its size
+@@ solution
+%dw 2.0
+output application/json
+var input = [
+  { id: "O-1", status: "paid" },
+  { id: "O-2", status: "pending" },
+  { id: "O-3", status: "paid" },
+  { id: "O-4", status: "failed" }
+]
+---
+(input groupBy $.status) mapObject ((orders, status) -> { (status): sizeOf(orders) })

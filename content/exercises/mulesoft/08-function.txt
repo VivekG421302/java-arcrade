@@ -1,0 +1,28 @@
+id: mu6-function
+module: 6
+after: 7
+title: Give a function a default argument
+level: Medium
+@@ task
+The function `priceWithTax` should add tax to an amount. Calling it with one argument fails because `rate` is missing: it is `null`, and you cannot multiply by `null`.
+
+Fix the function header so that `rate` defaults to `0.18` when the caller does not pass it. Do not change the body of the script.
+@@ hint
+A parameter can have a default value in the `fun` header: `fun name(a, b = 10) = ...`.
+@@ expect
+[
+  118,
+  295
+]
+@@ starter
+%dw 2.0
+output application/json
+fun priceWithTax(amount, rate) = amount + amount * rate
+---
+[100, 250] map priceWithTax($)
+@@ solution
+%dw 2.0
+output application/json
+fun priceWithTax(amount, rate = 0.18) = amount + amount * rate
+---
+[100, 250] map priceWithTax($)

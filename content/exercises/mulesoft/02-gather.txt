@@ -1,0 +1,43 @@
+id: mu5-gather
+module: 5
+after: 4
+title: Read a scatter-gather result
+level: Easy
+@@ task
+After a `scatter-gather` the payload is an **array of messages**, one per route in route order, and the data of each route is in that message's `payload`. The header below is exactly that shape: route 1 returned a customer, route 2 returned a list of orders.
+
+Return the customer's `name` and `tier` (from route 1) and the number of orders (`orderCount`, from route 2).
+@@ hint
+Route 1 is `payload[0]`, and its data is `payload[0].payload`. Use `sizeOf(...)` to count an array.
+@@ expect
+{
+  "name": "Ada",
+  "tier": "gold",
+  "orderCount": 3
+}
+@@ starter
+%dw 2.0
+output application/json
+var payload = [
+  { payload: { name: "Ada", tier: "gold" }, attributes: { statusCode: 200 } },
+  { payload: [ { id: "O-1" }, { id: "O-2" }, { id: "O-3" } ], attributes: { statusCode: 200 } }
+]
+---
+{
+  name: null,
+  tier: null,
+  orderCount: null
+}
+@@ solution
+%dw 2.0
+output application/json
+var payload = [
+  { payload: { name: "Ada", tier: "gold" }, attributes: { statusCode: 200 } },
+  { payload: [ { id: "O-1" }, { id: "O-2" }, { id: "O-3" } ], attributes: { statusCode: 200 } }
+]
+---
+{
+  name: payload[0].payload.name,
+  tier: payload[0].payload.tier,
+  orderCount: sizeOf(payload[1].payload)
+}

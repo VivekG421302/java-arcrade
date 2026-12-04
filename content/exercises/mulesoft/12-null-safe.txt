@@ -1,0 +1,35 @@
+id: mu6-null-safe
+module: 6
+after: 12
+title: Survive missing data
+level: Medium
+@@ task
+Some lines have no `price` and some have no `qty`. Return `{ total: ... }` where a missing price counts as `0` and a missing `qty` counts as `1`.
+
+Right now the script fails because multiplying by `null` is an error. Remember that `default` replaces `null`.
+@@ hint
+Give each side its own default, and use parentheses so the default applies before the multiplication: `($.price default 0) * ($.qty default 1)`.
+@@ expect
+{
+  "total": 24
+}
+@@ starter
+%dw 2.0
+output application/json
+var input = [
+  { sku: "A", price: 10, qty: 2 },
+  { sku: "B", qty: 1 },
+  { sku: "C", price: 4 }
+]
+---
+{ total: sum(input map ($.price * $.qty)) }
+@@ solution
+%dw 2.0
+output application/json
+var input = [
+  { sku: "A", price: 10, qty: 2 },
+  { sku: "B", qty: 1 },
+  { sku: "C", price: 4 }
+]
+---
+{ total: sum(input map (($.price default 0) * ($.qty default 1))) }

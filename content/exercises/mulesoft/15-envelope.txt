@@ -1,0 +1,47 @@
+id: mu8-envelope
+module: 8
+after: 6
+title: Build the standard error envelope
+level: Easy
+@@ task
+Every API in the network answers failure in the same shape. Build it: an object with one key `error`, holding
+
+- `code`: the error type as `NAMESPACE:IDENTIFIER`, for example `APP:ORDER_NOT_FOUND`
+- `message`: the error's description
+- `correlationId`: the correlation ID
+@@ hint
+Join text with `++`: `error.errorType.namespace ++ ":" ++ error.errorType.identifier`.
+@@ expect
+{
+  "error": {
+    "code": "APP:ORDER_NOT_FOUND",
+    "message": "No order found for id 99",
+    "correlationId": "abc-123"
+  }
+}
+@@ starter
+%dw 2.0
+output application/json
+var error = { errorType: { namespace: "APP", identifier: "ORDER_NOT_FOUND" }, description: "No order found for id 99" }
+var correlationId = "abc-123"
+---
+{
+  error: {
+    code: null,
+    message: null,
+    correlationId: null
+  }
+}
+@@ solution
+%dw 2.0
+output application/json
+var error = { errorType: { namespace: "APP", identifier: "ORDER_NOT_FOUND" }, description: "No order found for id 99" }
+var correlationId = "abc-123"
+---
+{
+  error: {
+    code: error.errorType.namespace ++ ":" ++ error.errorType.identifier,
+    message: error.description,
+    correlationId: correlationId
+  }
+}

@@ -1,0 +1,31 @@
+id: mu6-csv
+module: 6
+after: 10
+title: Flatten JSON into CSV
+level: Medium
+@@ task
+The output is CSV, which can only hold simple values in each cell, and each customer has a nested `contact` object. Return an array with one object per customer having exactly three columns: `id`, `name` and `email`.
+@@ hint
+CSV needs an array of flat objects. Build each row with `map`, and reach into the nested object yourself: `$.contact.email`.
+@@ expect
+id,name,email
+1,Ada,ada@example.com
+2,Bo,bo@example.com
+@@ starter
+%dw 2.0
+output application/csv
+var input = [
+  { id: 1, name: "Ada", contact: { email: "ada@example.com", phone: "555-0101" } },
+  { id: 2, name: "Bo", contact: { email: "bo@example.com", phone: "555-0102" } }
+]
+---
+input   // TODO: one flat row per customer
+@@ solution
+%dw 2.0
+output application/csv
+var input = [
+  { id: 1, name: "Ada", contact: { email: "ada@example.com", phone: "555-0101" } },
+  { id: 2, name: "Bo", contact: { email: "bo@example.com", phone: "555-0102" } }
+]
+---
+input map { id: $.id, name: $.name, email: $.contact.email }
