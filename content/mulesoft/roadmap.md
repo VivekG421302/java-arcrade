@@ -2161,17 +2161,17 @@ When a processor fails, Mule raises an **error** with:
 
 Handlers decide what to do mostly from `errorType`, so that is the field to log first.
 
-Error types are **hierarchical**: `HTTP:UNAUTHORIZED` matches a handler for `HTTP:ANY` or `ANY`. Matching is by specificity — the most specific declared handler wins, regardless of declaration order.
+Error types are **hierarchical**. `HTTP:UNAUTHORIZED` is a kind of `MULE:CLIENT_SECURITY`, which is a kind of `MULE:SECURITY`, which sits under `ANY`. A handler for a parent type also matches its children. When several handlers could match, Mule tries them **in the order they are written** and runs the first one that matches, so write specific handlers first and `ANY` last.
 
-> **Imagine:** Addresses. A letter for "Flat 5, Maple Road" is also a letter for "Maple Road" and for "the city". A handler for the whole street catches mail for any flat on it, but a flat's own mailbox is checked first.
+> **Imagine:** A security desk with a rule list that is read from top to bottom. "Visitors from the red team: send to room 4." "Everyone else: send to reception." A red-team visitor matches the first rule and goes to room 4. Swap the two rules and everybody, red team included, goes to reception, because the first rule that fits is the one that is used.
 
-#### The picture: error types form a hierarchy
+#### The picture: the chain above an HTTP error
 
 ```diagram
-{"n":"A:ANY:0:0|H:HTTP:ANY:1:0|U:!HTTP:UNAUTHORIZED:2:0","e":"A>H:parent of|H>U:parent of"}
+{"n":"A:ANY:0:0|S:MULE:SECURITY:1:0|C:MULE:CLIENT_SECURITY:2:0|U:!HTTP:UNAUTHORIZED:3:0","e":"A>S:parent of|S>C:parent of|C>U:parent of"}
 ```
 
-The most specific matching handler wins, whatever its position in the file.
+A handler for any type on this chain matches an `HTTP:UNAUTHORIZED` error. If an `ANY` handler is written first, it matches first, and the more specific handlers below it never run.
 
 ### 8.3 On Error Continue vs. On Error Propagate
 
@@ -2251,40 +2251,44 @@ Each level only sees errors that the level before it did not handle.
 
 ### 8.5 Custom Error Types
 
-Create domain-meaningful errors with `raise-error`, optionally with a parent type:
+Create domain-meaningful errors with `raise-error`. A custom type needs its own **namespace** (for example `APP` or `ORDER`), which cannot be the namespace of a connector or module such as `HTTP` or `DB`. Once you use a namespace in a `raise-error`, you can use it in other `raise-error` components.
 
 ```xml
 <raise-error type="APP:ORDER_NOT_FOUND" description="#['No order found for id ' ++ vars.orderId]"/>
 <raise-error type="APP:PAYMENT_DECLINED" description="Card declined by issuer"/>
-<raise-error type="VALIDATION:INVALID_SKU" description="SKU failed format validation"/>
+<raise-error type="APP:INVALID_SKU" description="SKU failed format validation"/>
 ```
 
-Configure custom types in `mule-artifact.json`:
+You can only raise custom types and core runtime types (for example `MULE:CONNECTIVITY`). You cannot raise another connector's type such as `FILE:FILE_NOT_FOUND`.
 
-```json
-{
-  "minMuleVersion": "4.6.0",
-  "secureProperties": ["encryption.key"],
-  "redeploymentEnabled": true,
-  "configs": ["implementation.xml"],
-  "customErrorTypes": [
-    { "string": "APP:ORDER_NOT_FOUND", "parent": "MULE:SERVER_UNAVAILABLE" },
-    { "string": "APP:PAYMENT_DECLINED", "parent": "MULE:CLIENT_SECURITY" }
-  ]
-}
+Custom types have no parent, so to handle several of them in the same way, **list them in one handler** or match on a condition:
+
+```xml
+<error-handler>
+    <on-error-continue type="APP:ORDER_NOT_FOUND, APP:INVALID_SKU">
+        <set-variable variableName="httpStatus" value="#[404]"/>
+    </on-error-continue>
+    <on-error-propagate type="ANY" when="#[error.errorType.namespace == 'APP']"/>
+</error-handler>
 ```
 
-> **Imagine:** A new department in the org chart. You give it a name, such as `APP:ORDER_NOT_FOUND`, and say which existing department it reports to. All the escalation rules that already exist for that department now cover the new one too.
+To turn a connector error into your own type, map it where it happens:
 
-#### The picture: a custom error under a known parent
+```xml
+<http:request config-ref="Billing_Request_config" path="/invoices" method="POST">
+    <error-mapping sourceType="HTTP:CONNECTIVITY" targetType="APP:BILLING_UNAVAILABLE"/>
+</http:request>
+```
+
+> **Imagine:** A new form in the incident system. You give it its own prefix, such as `ORDER`, so everyone can tell where it came from. It does not automatically belong to an existing category, so to treat several forms the same way you list them together in one rule.
+
+#### The picture: grouping custom errors in a handler
 
 ```diagram
-{"n":"P:MULE:SERVER_UNAVAILABLE:0:0|C:!APP:UPSTREAM_TIMEOUT:1:0|H:Handler for MULE:SERVER_UNAVAILABLE:0:1","e":"C>P:child of|H>P:catches it and its children"}
+{"n":"R:raise-error ORDER:NOT_FOUND:0:0|Q:raise-error ORDER:INVALID_DATA:0:1|H:!One handler lists both types:1:0","e":"R>H:caught by|Q>H:caught by"}
 ```
 
-Without a parent, only a handler written for your exact type, or for `ANY`, would catch it.
-
-Parenting custom errors under a known supertype lets generic handlers (`type="MULE:SERVER_UNAVAILABLE"`) catch your domain errors too.
+There is no parent to inherit from, so the grouping is done in the handler's `type` list or its `when` expression.
 
 ### 8.6 HTTP Status Mapping Pattern
 
@@ -2361,7 +2365,7 @@ Upstream handlers then deal with domain errors only and never have to know which
 | Mistake | Why it hurts | Fix |
 | --- | --- | --- |
 | `on-error-continue` swallowing real failures | Failures vanish silently | Log in every continue handler with context (`correlationId`, `errorType`) |
-| Ordering confusion | Handlers match by most specific type, not document order | Still put `ANY` last, by convention |
+| Ordering confusion | Handlers are tried top to bottom and the first match runs, so an `ANY` handler written first hides every handler below it | Write specific types first and `ANY` last |
 | `raise-error` without a `description` | Logs show an empty message | Always describe the error |
 | No handling inside scatter-gather | The whole API returns 500 because one enrichment route failed, when a partial result would have been acceptable | Wrap risky routes in `try` with `on-error-continue` |
 | Logging the same exception twice | Default error logger plus a custom logger make noise | Set `logException="false"` |
@@ -2369,10 +2373,10 @@ Upstream handlers then deal with domain errors only and never have to know which
 ### 8.10 Self-Check
 
 1. A flow's `on-error-continue` runs and sets a payload — does the HTTP listener return the `<http:response>` or `<http:error-response>` config?
-2. Which error handler runs for `HTTP:UNAUTHORIZED` if handlers exist for `HTTP:ANY` and `ANY`?
+2. A flow lists `on-error-continue type="ANY"` first and `on-error-propagate type="HTTP:UNAUTHORIZED"` second. Which one runs for an `HTTP:UNAUTHORIZED` error?
 3. How do you make one failing scatter-gather route produce a fallback instead of failing the whole route?
 
-*(Answers: 1. `<http:response>` (flow completed successfully). 2. `HTTP:ANY` (more specific). 3. Wrap that route in `<try>` with `on-error-continue`.)*
+*(Answers: 1. `<http:response>` (flow completed successfully). 2. The `ANY` handler: handlers are tried in order and the first match runs, so specific types must be written above `ANY`. 3. Wrap that route in `<try>` with `on-error-continue`.)*
 
 ---
 ## Module 9: Security, API Governance & Policies
