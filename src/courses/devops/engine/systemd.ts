@@ -2,6 +2,7 @@
 // and Restart=on-failure really loops (one attempt per RestartSec of simulated time). Everything it does lands in the journal.
 import { startApp } from './app'
 import { settleDocker } from './docker'
+import { natState, subnetIsPublic, instanceState, dbReachable, targetHealth } from './cloud'
 import { deriveCompose } from './composefacts'
 import { mkdirp, realpath, resolveLink, resolvePath, writeFile } from './fs'
 import { nginxStart } from './nginx'
@@ -231,6 +232,34 @@ function derive(w: World) {
   d.appDbHost = /^jdbc:postgresql:\/\/([^:/]+)/.exec(appC?.env.DB_URL ?? '')?.[1] ?? ''
   d.appOnShopnet = !!appC?.nets.includes('shopnet')
   if (w.state.stage >= 5 && w.x.docker) deriveCompose(w)
+  // ---- Stage 6 facts (cloud)
+  const cld = w.x.cloud
+  d.cloudVpc = !!cld?.vpcs.some((v) => v.cidr === '10.20.0.0/16')
+  d.vpcDns = !!cld?.vpcs.some((v) => v.dnsHostnames)
+  const pubIds = new Set<string>()
+  for (const s of cld?.subnets ?? []) if (subnetIsPublic(w, s)) pubIds.add(s.id)
+  d.pubSubnets = pubIds.size
+  d.privSubnets = (cld?.subnets.length ?? 0) - pubIds.size
+  d.natReady = !!cld?.nats.some((n) => natState(w, n) === 'available')
+  const sgApp = cld?.sgs.find((x) => x.name === 'sg-app'), sgRds = cld?.sgs.find((x) => x.name === 'sg-rds'), sgAlb = cld?.sgs.find((x) => x.name === 'sg-alb')
+  d.sgChainOk = !!sgApp && !!sgRds && !!sgAlb
+    && sgRds.ingress.some((r) => r.sg === sgApp.id && r.from <= 5432 && r.to >= 5432) && !sgRds.ingress.some((r) => r.cidr === '0.0.0.0/0')
+    && sgApp.ingress.some((r) => r.sg === sgAlb.id && r.from <= 8080 && r.to >= 8080) && !sgApp.ingress.some((r) => r.cidr === '0.0.0.0/0')
+  d.appPublicIps = (cld?.instances ?? []).filter((i) => i.publicIp && instanceState(w, i) !== 'terminated').length
+  const dbi = cld?.rds[0]
+  d.rdsHardened = !!dbi && dbi.multiAz && dbi.encrypted
+  const tgr = cld?.tgs[0]
+  d.targetsTotal = tgr?.targets.length ?? 0
+  d.targetsHealthy = tgr ? tgr.targets.filter((t) => targetHealth(w, tgr, t.id).state === 'healthy').length : 0
+  const live = (cld?.instances ?? []).filter((i) => instanceState(w, i) === 'running')
+  d.appDbReachable = live.length > 0 && live.every((i) => dbReachable(w, i).ok)
+  d.poolSize = Number(/maximum-pool-size=(\d+)/.exec(live[0]?.props ?? '')?.[1] ?? 0)
+  d.leakFixed = live.length > 0 && live.every((i) => !i.leak)
+  d.actuatorOn = live.length > 0 && live.every((i) => i.actuator)
+  d.albHealthTuned = !!tgr && tgr.healthyThreshold <= 2 && tgr.interval <= 15 && tgr.healthPath === '/actuator/health'
+  const bkt = cld?.buckets[0]
+  d.bucketTlsOnly = !!bkt?.policy && /aws:SecureTransport/.test(bkt.policy)
+  d.bucketObjects = bkt ? Object.keys(bkt.objects).length : 0
   if (w.x.cron) w.state.releases = { current: d.currentTarget || null, versions: rels.map((p) => p.split('/').pop()!).sort(), brokenSymlink: !!d.currentBroken }
 }
 

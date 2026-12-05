@@ -40,6 +40,8 @@ export interface SgR { id: string; name: string; desc: string; vpc: string; ingr
 export interface InstR {
   id: string; subnet: string; vpc: string; sgs: string[]; type: string; image: string; privateIp: string; publicIp?: string; state: 'pending' | 'running' | 'stopped' | 'terminated'
   readyAt: number; launched: number; userData: string; tags: Tag[]; actuator: boolean; leak: boolean
+  /** The shop on the instance: its application.properties, the build it runs, and whether a load burst has hit it since it last started. */
+  props: string; version: string; loaded: boolean
 }
 export interface TgR { arn: string; name: string; vpc: string; port: number; protocol: string; healthPath: string; interval: number; healthyThreshold: number; unhealthyThreshold: number; targets: { id: string; since: number }[] }
 export interface ListenerR { arn: string; port: number; protocol: string; tg: string }
@@ -52,6 +54,7 @@ export interface CloudState {
   seq: number; configured: boolean
   vpcs: VpcR[]; subnets: SubnetR[]; igws: IgwR[]; nats: NatR[]; rtbs: RtbR[]; sgs: SgR[]; instances: InstR[]; tgs: TgR[]; albs: AlbR[]
   dbSubnetGroups: DbSubnetGroup[]; rds: RdsR[]; buckets: BucketR[]; eips: { id: string; ip: string }[]
+  rr?: number   // round-robin counter for the load balancer
 }
 
 export const emptyCloud = (): CloudState => ({ seq: 1, configured: true, vpcs: [], subnets: [], igws: [], nats: [], rtbs: [], sgs: [], instances: [], tgs: [], albs: [], dbSubnetGroups: [], rds: [], buckets: [], eips: [] })
@@ -159,8 +162,20 @@ export function reachFromInstance(w: World, src: InstR, host: string, port: numb
 export function appConfig(i: InstR): { runs: boolean; db: string; pool: number } {
   const ud = i.userData
   const db = /DB_URL=jdbc:postgresql:\/\/([^:/\s]+)/.exec(ud)?.[1] ?? /spring\.datasource\.url=jdbc:postgresql:\/\/([^:/\s]+)/.exec(ud)?.[1] ?? ''
-  const pool = Number(/maximum-pool-size=(\d+)/.exec(ud)?.[1] ?? 10)
+  const pool = Number(/maximum-pool-size=(\d+)/.exec(ud)?.[1] ?? 10)   // (the properties file on the instance is read with propOf)
   return { runs: /docker run|java -jar|systemctl start/.test(ud) || ud.trim() === '', db, pool }
+}
+
+export const defaultProps = (db: string) => ['server.port=8080', `spring.datasource.url=jdbc:postgresql://${db || 'localhost'}:5432/shopdb`, 'spring.datasource.hikari.maximum-pool-size=10', 'spring.datasource.hikari.minimum-idle=3', 'spring.datasource.hikari.connection-timeout=30000', 'spring.datasource.hikari.idle-timeout=600000', 'spring.datasource.hikari.max-lifetime=1700000', 'spring.datasource.hikari.leak-detection-threshold=60000', ''].join('\n')
+export const propOf = (i: InstR, key: string) => new RegExp(`^spring\\.datasource\\.hikari\\.${key}=(.*)$`, 'm').exec(i.props)?.[1]?.trim()
+
+/** Can the shop on this instance reach the database it is configured for? (An unknown name is ignored: only a real RDS endpoint is judged.) */
+export function dbReachable(w: World, i: InstR): { ok: boolean; why?: 'timeout' | 'refused'; host: string } {
+  const host = appConfig(i).db
+  const t = host ? resolveName(w, host) : null
+  if (!t || t.kind !== 'rds') return { ok: true, host }
+  const r = reachFromInstance(w, i, host, 5432)
+  return r.result === 'ok' ? { ok: true, host } : { ok: false, why: r.result === 'refused' ? 'refused' : 'timeout', host }
 }
 
 export type Health = 'initial' | 'healthy' | 'unhealthy' | 'unused'
@@ -172,6 +187,7 @@ export function targetHealth(w: World, tg: TgR, targetId: string): { state: Heal
   if (instanceState(w, inst) !== 'running') return { state: 'unhealthy', reason: 'Target.Timeout', desc: 'Request timed out' }
   if (w.clock - reg.since < tg.interval * tg.healthyThreshold) return { state: 'initial', reason: 'Elb.InitialHealthChecking', desc: 'Initial health checking in progress' }
   const answers = ['/', '/api/health', ...(inst.actuator ? ['/actuator/health'] : [])]
+  if (!dbReachable(w, inst).ok) return { state: 'unhealthy', reason: 'Target.FailedHealthChecks', desc: 'Health checks failed' }
   if (!answers.includes(tg.healthPath)) return { state: 'unhealthy', reason: 'Target.ResponseCodeMismatch', desc: 'Health checks failed with these codes: [404]' }
   if (!sgAllows(w, inst.sgs, tg.port, null, cl(w).albs.find((a) => a.vpc === tg.vpc)?.sgs ?? [])) return { state: 'unhealthy', reason: 'Target.Timeout', desc: 'Request timed out' }
   return { state: 'healthy' }

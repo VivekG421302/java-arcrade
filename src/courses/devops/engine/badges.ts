@@ -1,6 +1,7 @@
 // Health badges for the topology map, derived ONLY from the simulated world (spec 4.4.3). No component hard-codes a badge.
 import type { HealthBadge } from '../types'
 import { listensOn } from './nginx'
+import { dbReachable, instanceState, rdsState, targetHealth } from './cloud'
 import { appProc, pgAccepting, ufwBlocks, type World } from './world'
 
 export const BADGE_META: Record<HealthBadge, { emoji: string; label: string; tone: 'ok' | 'warn' | 'bad' }> = {
@@ -35,7 +36,46 @@ function dockerBadges(w: World): Badges {
   return { customer: published ? 'RUNNING' : 'PENDING', laptop: 'RUNNING', vps: 'RUNNING', app, db: badge(dbC), nginx: badge(nginxC), systemd: 'PENDING', redis: badge(redisC) }
 }
 
+/** From Stage 6 on the shop is a cloud account: the load balancer, the app instances and the managed database come from the cloud model. */
+function cloudBadges(w: World): Badges {
+  const c = w.x.cloud!
+  const alb = c.albs[0], tg = c.tgs[0]
+  const running = c.instances.filter((i) => instanceState(w, i) === 'running')
+  const healthy = tg ? tg.targets.filter((t) => targetHealth(w, tg, t.id).state === 'healthy').length : 0
+  const albUp = !!alb && w.clock >= alb.readyAt && alb.listeners.length > 0
+  const nginx: HealthBadge = !albUp || !tg || !tg.targets.length ? 'PENDING' : healthy > 0 ? 'RUNNING' : '502_BAD_GATEWAY'
+  let app: HealthBadge = 'PENDING'
+  if (c.instances.length) {
+    if (!running.length) app = 'CRASHED'
+    else if (running.some((i) => !dbReachable(w, i).ok)) app = 'DB_CONN_REFUSED'
+    else if (running.some((i) => i.leak && i.loaded)) app = 'CRASHED'
+    else if (running.length < c.instances.filter((i) => instanceState(w, i) !== 'terminated').length) app = '502_BAD_GATEWAY'
+    else app = 'RUNNING'
+  }
+  const rds = c.rds[0]
+  return { customer: nginx, laptop: 'RUNNING', vps: 'RUNNING', app, db: !rds || rdsState(w, rds) !== 'available' ? 'PENDING' : 'RUNNING', nginx, systemd: 'PENDING' }
+}
+
+/** A line on the map in a cloud world (null: not a cloud world). */
+export function cloudEdgeState(w: World, from: string, to: string): 'live' | 'broken' | 'idle' | null {
+  if (!(w.state.stage >= 6 && w.x.cloud?.vpcs.length)) return null
+  const c = w.x.cloud, alb = c.albs[0], tg = c.tgs[0], rds = c.rds[0]
+  const running = c.instances.filter((i) => instanceState(w, i) === 'running')
+  const healthy = tg ? tg.targets.filter((t) => targetHealth(w, tg, t.id).state === 'healthy').length : 0
+  const albUp = !!alb && w.clock >= alb.readyAt && alb.listeners.length > 0
+  switch (`${from}>${to}`) {
+    case 'customer>nginx': return albUp ? 'live' : alb ? 'broken' : 'idle'
+    case 'nginx>app': return !albUp || !tg?.targets.length ? 'idle' : healthy > 0 ? 'live' : 'broken'
+    case 'app>db': return !running.length || !rds ? 'idle' : running.every((i) => dbReachable(w, i).ok) && rdsState(w, rds) === 'available' ? 'live' : 'broken'
+    case 'laptop>vps': return 'live'
+    case 'vps>app': return running.length ? 'live' : 'idle'
+    default: return null
+  }
+}
+
 export function deriveBadges(w: World): Badges {
+  if (w.state.stage >= 6 && w.x.cloud?.vpcs.length) return cloudBadges(w)
+  if (w.state.stage >= 6 && w.x.cloud) return { customer: 'PENDING', laptop: 'RUNNING', vps: 'RUNNING', app: 'PENDING', db: 'PENDING', nginx: 'PENDING', systemd: 'PENDING' }
   if (w.state.stage >= 4 && w.x.docker) return dockerBadges(w)
   const s = w.state
   const appUp = !!appProc(w)

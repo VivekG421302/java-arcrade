@@ -10,6 +10,8 @@ import { PLAYGROUND_STAGE4, STAGE_4 } from '../data/stage4'
 import { PLAYGROUND_STAGE5, STAGE_5 } from '../data/stage5'
 import { emptyDocker } from './docker'
 import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
+import { enterStage6 } from './stage6world'
+import { cloudEdgeState } from './badges'
 import { COMPOSE_BOOT_RACE, COMPOSE_LITERAL_PW, COMPOSE_SHOP, COMPOSE_WRONG_NET, ENV_FILE_5, NGINX_CONF, enterStage5 } from './stage5world'
 import { enterStage3 } from './stage3world'
 import { JAR_NAME, LOCAL_PROJECT, PEM } from './world'
@@ -1128,6 +1130,100 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   o = await o6('aws sts get-caller-identity --query Account --output text'); ok(o.trim() === '123456789012', 'sts get-caller-identity', () => o)
   o = await o6('aws ec2 describe-nothing'); ok(/Invalid choice/.test(o), 'an unknown operation is explained', () => o)
   o = await o6('aws --version'); ok(/aws-cli\/2/.test(o), 'aws --version')
+}
+
+// =====================================================================================================================
+// STAGE 6 WORLD (Phase 6b): the starting account, cloud badges and edges, derived facts, and the three incidents with their fixes.
+// =====================================================================================================================
+{
+  const mk6 = (key: string, inject?: string) => {
+    const s = new Simulator(PLAYGROUND_STAGE5, { stage: 6, key: `devops:v1:sim:stage-6w-${key}`, init: enterStage6 })
+    if (inject) s.inject(inject)
+    const L = s.current.shell.id
+    const run = async (line: string) => { await s.run(L, line); const ls = s.tab(L)!.lines; const i = [...ls].reverse().findIndex((q) => q.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((q) => q.s).join('\n')) }
+    return { s, run }
+  }
+  const ssm = (id: string, cmd: string) => `aws ssm start-session --target $${id} --document-name AWS-StartInteractiveCommand --parameters command="${cmd}"`
+  const ids = async (run: (l: string) => Promise<string>) => {
+    await run("APPI=$(aws ec2 describe-instances --filters Name=tag:Name,Values=shop-app-1 --query 'Reservations[0].Instances[0].InstanceId' --output text)")
+    await run("APPI2=$(aws ec2 describe-instances --filters Name=tag:Name,Values=shop-app-2 --query 'Reservations[0].Instances[0].InstanceId' --output text)")
+    await run("SGAPP=$(aws ec2 describe-security-groups --filters Name=group-name,Values=sg-app --query 'SecurityGroups[0].GroupId' --output text)")
+    await run("SGRDS=$(aws ec2 describe-security-groups --filters Name=group-name,Values=sg-rds --query 'SecurityGroups[0].GroupId' --output text)")
+    await run("RDSEP=$(aws rds describe-db-instances --db-instance-identifier shop-db --query 'DBInstances[0].Endpoint.Address' --output text)")
+    await run("TG=$(aws elbv2 describe-target-groups --query 'TargetGroups[0].TargetGroupArn' --output text)")
+    await run("ALBDNS=$(aws elbv2 describe-load-balancers --query 'LoadBalancers[0].DNSName' --output text)")
+  }
+  {
+    const { s, run } = mk6('start')
+    let o = await run('aws ec2 describe-vpcs --query Vpcs --output text'); ok(o.trim() === '' || o.trim() === 'None', 'stage 6 start: an empty account', () => o)
+    ok(s.world.state.stage === 6 && !s.world.x.docker && !!s.world.x.cloud && s.world.x.cloud.vpcs.length === 0, 'stage 6 start: cloud world, no containers')
+    const b = deriveBadges(s.world); ok(b.app === 'PENDING' && b.db === 'PENDING' && b.laptop === 'RUNNING', 'stage 6 start: badges are pending', () => JSON.stringify(b))
+    ok(s.world.x.d.cloudVpc === false && s.world.x.d.targetsTotal === 0, 'stage 6 start: derived facts are empty')
+  }
+  {
+    const { s, run } = mk6('sg', 'sgBlocked()'); await ids(run)
+    const b0 = deriveBadges(s.world); ok(b0.app === 'DB_CONN_REFUSED' && b0.db === 'RUNNING', 'chaos 6.1: app badge DB_CONN_REFUSED, db RUNNING', () => JSON.stringify(b0))
+    ok(cloudEdgeState(s.world, 'app', 'db') === 'broken', 'chaos 6.1: the app to database line is broken')
+    ok(s.world.x.d.sgChainOk === false && s.world.x.d.appDbReachable === false, 'chaos 6.1: derived facts show the chain open at one end')
+    let o = await run(ssm('APPI', 'dig +short $RDSEP')); ok(/\b10\.20\.21\.4\b/.test(o), 'chaos 6.1: DNS is fine', () => o)
+    o = await run(ssm('APPI', 'nc -zv $RDSEP 5432')); ok(/timed out/.test(o), 'chaos 6.1: timeout, not refused', () => o)
+    o = await run(ssm('APPI', 'journalctl -u shop -n 20')); ok(/Exception during pool initialization/.test(o) && /connect timed out/.test(o), 'chaos 6.1: the shop log shows the pool failing to start', () => o)
+    o = await run("aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[0].TargetHealth.State' --output text"); ok(/unhealthy/.test(o), 'chaos 6.1: the target is unhealthy', () => o)
+    o = await run('aws ec2 authorize-security-group-ingress --group-id $SGRDS --protocol tcp --port 5432 --source-group $SGAPP'); ok(/"Return": true/.test(o), 'chaos 6.1: the fix rule is accepted', () => o)
+    o = await run(ssm('APPI', 'nc -zv $RDSEP 5432')); ok(/succeeded!/.test(o), 'chaos 6.1 fixed: nc succeeds', () => o)
+    o = await run(ssm('APPI', 'journalctl -u shop -n 20')); ok(/HikariPool-1 - Start completed/.test(o), 'chaos 6.1 fixed: HikariPool-1 - Start completed', () => o)
+    const b1 = deriveBadges(s.world); ok(b1.app === 'RUNNING' && b1.nginx === 'RUNNING' && cloudEdgeState(s.world, 'app', 'db') === 'live', 'chaos 6.1 fixed: all green', () => JSON.stringify(b1))
+    ok(s.world.x.d.sgChainOk === true && s.world.x.d.targetsHealthy === 2, 'chaos 6.1 fixed: derived facts (chain ok, 2/2 healthy)')
+    o = await run("aws ec2 describe-instances --instance-ids $APPI --query 'Reservations[0].Instances[0].PublicIpAddress' --output text"); ok(o.trim() === 'None', 'the app instances stay private', () => o)
+  }
+  {
+    const { s, run } = mk6('pool', 'poolExhausted()'); await ids(run)
+    ok(deriveBadges(s.world).app === 'CRASHED', 'chaos 6.2: the app badge is red while the CPU story looks calm')
+    let o = await run(ssm('APPI', 'curl -s localhost:8080/actuator/metrics/hikaricp.connections.active')); ok(/"value":10\b/.test(o), 'chaos 6.2: active is pinned at the pool size', () => o)
+    o = await run(ssm('APPI', 'curl -s localhost:8080/actuator/metrics/hikaricp.connections.pending')); ok(/"value":24\b/.test(o), 'chaos 6.2: pending is growing', () => o)
+    o = await run(ssm('APPI', 'journalctl -u shop -n 20')); ok(/Connection leak detection triggered/.test(o) && /OrderRepository\.findOpenOrders/.test(o), 'chaos 6.2: the leak detector names OrderRepository.findOpenOrders', () => o)
+    o = await run(ssm('APPI', 'loadtest')); ok(/status 200: 10\b/.test(o) && /status 500: 90/.test(o) && /Connection is not available, request timed out after 30000ms/.test(o), 'chaos 6.2: the load test shows the 30 s timeouts', () => o)
+    ok(s.world.x.d.leakFixed === false, 'chaos 6.2: derived leakFixed is false')
+    o = await run(ssm('APPI', 'sudo shop-update v1.1')); ok(/Restarting shop/.test(o), 'chaos 6.2: shop-update restarts the instance', () => o)
+    await run(ssm('APPI2', 'sudo shop-update v1.1'))
+    o = await run(ssm('APPI', 'curl -s localhost:8080/actuator/metrics/hikaricp.connections.active')); ok(/"value":1\b/.test(o), 'chaos 6.2 fixed: active returns to about idle', () => o)
+    o = await run(ssm('APPI', 'loadtest')); ok(/status 200: 100/.test(o) && !/status 500/.test(o), 'chaos 6.2 fixed: the load test passes', () => o)
+    o = await run(ssm('APPI', 'curl -s localhost:8080/actuator/metrics/hikaricp.connections.active')); ok(/"value":1\b/.test(o), 'chaos 6.2 fixed: active falls back between bursts', () => o)
+    ok(s.world.x.d.leakFixed === true && deriveBadges(s.world).app === 'RUNNING', 'chaos 6.2 fixed: derived leakFixed and a green app')
+    // Lab 6.2: size the pool against the database's connection limit
+    o = await run(ssm('APPI', 'cat /opt/shop/application.properties')); ok(/maximum-pool-size=10/.test(o) && /leak-detection-threshold=60000/.test(o), 'lab 6.2: the properties show the Hikari settings', () => o)
+    await run(ssm('APPI', "sed -i 's/maximum-pool-size=10/maximum-pool-size=20/' /opt/shop/application.properties && sudo systemctl restart shop"))
+    o = await run(ssm('APPI', 'grep maximum-pool-size /opt/shop/application.properties')); ok(/=20/.test(o), 'lab 6.2: the pool size can be tuned', () => o)
+    o = await run(ssm('APPI', 'curl -s localhost:8080/actuator/metrics/hikaricp.connections.max')); ok(/"value":20\b/.test(o), 'lab 6.2: the new maximum is live after the restart', () => o)
+    ok(s.world.x.d.poolSize === 20, 'lab 6.2: derived poolSize')
+    o = await run("aws rds describe-db-instances --db-instance-identifier shop-db --query 'DBInstances[0].MultiAZ' --output text"); ok(/true|True/.test(o), 'the managed database is Multi-AZ', () => o)
+    ok(s.world.x.d.rdsHardened === true, 'derived rdsHardened (Multi-AZ and encrypted)')
+  }
+  {
+    const { s, run } = mk6('az', 'azFailure()'); await ids(run)
+    let o = await run("aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[].TargetHealth.State' --output text"); ok(/unhealthy\s+unhealthy/.test(o), 'chaos 6.3: no target is healthy', () => o)
+    o = await run("aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[].TargetHealth.Reason' --output text"); ok(/ResponseCodeMismatch/.test(o) && /Timeout/.test(o), 'chaos 6.3: one 404, one timeout', () => o)
+    const codes: string[] = []
+    for (let k = 0; k < 6; k++) codes.push((await run(ssm('APPI', 'curl -s -o /dev/null -w "%{http_code}" http://$ALBDNS/'))).trim().split('\n').filter((l) => /^\d{3}$/.test(l.trim())).join(''))
+    ok(codes.includes('502') && codes.includes('200'), 'chaos 6.3: about half the requests get 502', () => codes.join(','))
+    o = await run("aws ec2 describe-instances --instance-ids $APPI2 --query 'Reservations[0].Instances[0].State.Name' --output text"); ok(/stopped/.test(o), 'chaos 6.3: the second instance is down', () => o)
+    ok(deriveBadges(s.world).nginx === '502_BAD_GATEWAY' && s.world.x.d.targetsHealthy === 0, 'chaos 6.3: the load balancer badge is 502 BAD GATEWAY')
+    o = await run(ssm('APPI', 'curl -s localhost:8080/actuator/health')); ok(/"status":404/.test(o), 'chaos 6.3: the app has no /actuator/health', () => o)
+    o = await run(ssm('APPI', 'sudo shop-update v1.2')); ok(/Restarting shop/.test(o), 'chaos 6.3: v1.2 adds Spring Actuator', () => o)
+    o = await run(ssm('APPI', 'curl -s localhost:8080/actuator/health')); ok(/"status":"UP"/.test(o), 'chaos 6.3 fixed: /actuator/health answers', () => o)
+    await run('aws elbv2 modify-target-group --target-group-arn $TG --health-check-path /actuator/health --healthy-threshold-count 2 --health-check-interval-seconds 15')
+    await run('aws elbv2 deregister-targets --target-group-arn $TG --targets Id=$APPI2')
+    o = await run("aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[].TargetHealth.State' --output text"); ok(o.trim() === 'healthy', 'chaos 6.3 fixed: the target group is 1/1 healthy', () => o)
+    const after: string[] = []
+    for (let k = 0; k < 6; k++) after.push((await run(ssm('APPI', 'curl -s -o /dev/null -w "%{http_code}" http://$ALBDNS/'))).trim().split('\n').filter((l) => /^\d{3}$/.test(l.trim())).join(''))
+    ok(after.every((c) => c === '200'), 'chaos 6.3 fixed: 100 % of requests are routed to the survivor', () => after.join(','))
+    ok(s.world.x.d.albHealthTuned === true && s.world.x.d.targetsHealthy === 1 && s.world.x.d.actuatorOn === true, 'chaos 6.3 fixed: derived albHealthTuned, 1 healthy target, actuator on the running instance', () => JSON.stringify({ a: s.world.x.d.albHealthTuned, b: s.world.x.d.targetsHealthy, c: s.world.x.d.actuatorOn }))
+  }
+  {
+    const { s, run } = mk6('s3', 'sgBlocked()')
+    let o = await run('aws s3 presign s3://shop-uploads-123456789012/invoice.pdf --expires-in 900'); ok(/X-Amz-Expires=900/.test(o) && /X-Amz-Signature=/.test(o), 'lab 6.3: a presigned URL with a 15 minute expiry', () => o)
+    await run('echo "pdf" > invoice.pdf'); void s
+  }
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

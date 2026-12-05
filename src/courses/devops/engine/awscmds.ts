@@ -3,7 +3,7 @@
 import { hex } from './docker'
 import {
   ACCOUNT, REGION, appConfig, cidrContains, cidrContainsIp, cidrOverlap, cl, findInstance, findSg, findSubnet, findVpc, instanceState, intToIp, ipToInt, nameOf, natState,
-  nextPrivateIp, parseCidr, rdsState, reachFromInstance, resolveName, rid, routeTableOf, sgAllows, subnetIsPublic, targetHealth,
+  nextPrivateIp, parseCidr, rdsState, reachFromInstance, defaultProps, dbReachable, propOf, resolveName, rid, routeTableOf, sgAllows, subnetIsPublic, targetHealth,
   type AlbR, type InstR, type RdsR, type SgR, type SgRule, type Tag, type TgR,
 } from './cloud'
 import type { CmdCtx, CmdFn } from './shellTypes'
@@ -233,7 +233,7 @@ function ec2(c: CmdCtx, op: string, a: Args): number {
       const count = Number(one(a, 'count') ?? 1), out: unknown[] = []
       for (let k = 0; k < count; k++) {
         const pub = sub.mapPublicIp || !!a.opt['associate-public-ip-address']
-        const inst: InstR = { id: rid(w, 'i'), subnet, vpc: sub.vpc, sgs, type: one(a, 'instance-type') ?? 't3.small', image: one(a, 'image-id') ?? 'ami-0f5ee92e2d63afc18', privateIp: nextPrivateIp(w, sub), ...(pub ? { publicIp: `13.234.${30 + s.instances.length}.${40 + s.instances.length * 3}` } : {}), state: 'pending', readyAt: w.clock + 10, launched: w.clock, userData: ud, tags: tagsOf(a), actuator: false, leak: false }
+        const inst: InstR = { id: rid(w, 'i'), subnet, vpc: sub.vpc, sgs, type: one(a, 'instance-type') ?? 't3.small', image: one(a, 'image-id') ?? 'ami-0f5ee92e2d63afc18', privateIp: nextPrivateIp(w, sub), ...(pub ? { publicIp: `13.234.${30 + s.instances.length}.${40 + s.instances.length * 3}` } : {}), state: 'pending', readyAt: w.clock + 10, launched: w.clock, userData: ud, tags: tagsOf(a), actuator: false, leak: false, props: defaultProps(appConfig({ userData: ud } as InstR).db), version: 'v1.0', loaded: false }
         s.instances.push(inst); out.push({ ...instShape(c, inst), State: { Code: 0, Name: 'pending' } })
       }
       emit(c, a, { Instances: out }); return 0
@@ -383,6 +383,12 @@ function s3(c: CmdCtx, op: string, a: Args, api: boolean): number {
       }
       c.err('This simulator uploads to S3 (aws s3 cp FILE s3://bucket/key); downloads come with a presigned URL.'); return 1
     }
+    if (op === 'presign') {
+      const u = a.pos[0] ?? ''; const b = s.buckets.find((x) => x.name === bucketOf(u))
+      if (!b) { c.err('An error occurred (NoSuchBucket) when calling the PresignedUrl operation: The specified bucket does not exist'); return 254 }
+      const exp = Number(one(a, 'expires-in') ?? 3600)
+      c.out(`https://${b.name}.s3.${REGION}.amazonaws.com/${keyOf(u)}?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLE%2F20261124%2F${REGION}%2Fs3%2Faws4_request&X-Amz-Date=20261124T090000Z&X-Amz-Expires=${exp}&X-Amz-SignedHeaders=host&X-Amz-Signature=${hex(w.clock + exp).slice(0, 64)}`); return 0
+    }
     if (op === 'rm') { const b = s.buckets.find((x) => x.name === bucketOf(a.pos[0] ?? '')); if (b) { delete b.objects[keyOf(a.pos[0])]; c.out(`delete: ${a.pos[0]}`) } return 0 }
     c.err(`aws: error: argument operation: Invalid choice for s3: ${op}`); return 252
   }
@@ -394,6 +400,11 @@ function s3(c: CmdCtx, op: string, a: Args, api: boolean): number {
     try { JSON.parse(pol) } catch { return fail(c, 'MalformedPolicy', 'PutBucketPolicy', 'This policy contains invalid Json') }
     b.policy = pol; return 0
   }
+  if (op === 'head-object') {
+    const key = one(a, 'key') ?? ''
+    if (!(key in b.objects)) return fail(c, 'NotFound', 'HeadObject', 'Not Found')
+    emit(c, a, { ContentLength: b.objects[key], ETag: `"${hex(b.objects[key]).slice(0, 32)}"`, ServerSideEncryption: b.encrypted ? 'aws:kms' : 'AES256', ContentType: 'binary/octet-stream' }); return 0
+  }
   if (op === 'get-bucket-policy') { if (!b.policy) return fail(c, 'NoSuchBucketPolicy', 'GetBucketPolicy', 'The bucket policy does not exist'); emit(c, a, { Policy: b.policy }); return 0 }
   if (op === 'put-bucket-encryption') { b.encrypted = true; return 0 }
   if (op === 'get-bucket-encryption') { emit(c, a, { ServerSideEncryptionConfiguration: { Rules: [{ ApplyServerSideEncryptionByDefault: { SSEAlgorithm: b.encrypted ? 'aws:kms' : 'AES256' } }] } }); return 0 }
@@ -402,12 +413,19 @@ function s3(c: CmdCtx, op: string, a: Args, api: boolean): number {
 
 // ---------- inside an instance (aws ssm start-session) ----------
 
-/** One command as the instance itself would run it: this is where timeouts and refusals are felt. */
-function inInstance(c: CmdCtx, inst: InstR, line: string): number {
-  const w = c.w
+/** One command as the instance itself would run it: this is where timeouts and refusals are felt, and where the shop's pool, logs and properties live. */
+function inInstance(c: CmdCtx, inst: InstR, line0: string): number {
+  const w = c.w, s = cl(w)
+  const line = line0.trim().replace(/^sudo\s+/, '')
+  if (/\s&&\s/.test(line)) { let code = 0; for (const part of line.split(/\s+&&\s+/)) { code = inInstance(c, inst, part); if (code !== 0) break } return code }
   const words = line.match(/"[^"]*"|'[^']*'|\S+/g)?.map((x) => x.replace(/^["']|["']$/g, '')) ?? []
   const cmd = words[0]
   const args = words.slice(1).filter((x) => !x.startsWith('-') || /^-\d/.test(x))
+  const pool = Number(propOf(inst, 'maximum-pool-size') ?? 10), minIdle = Number(propOf(inst, 'minimum-idle') ?? 3)
+  const db = dbReachable(w, inst)
+  const leaking = inst.leak && inst.loaded
+  const ts = () => new Date(w.clock * 1000).toISOString().replace('T', ' ').slice(0, 19)
+  const metric = (name: string, value: number) => { c.out(JSON.stringify({ name, description: null, baseUnit: 'connections', measurements: [{ statistic: 'VALUE', value }], availableTags: [{ tag: 'pool', values: ['HikariPool-1'] }] })); return 0 }
   switch (cmd) {
     case 'hostname': c.out(`ip-${inst.privateIp.replace(/\./g, '-')}`); return 0
     case 'nc': {
@@ -422,21 +440,104 @@ function inInstance(c: CmdCtx, inst: InstR, line: string): number {
     case 'dig': {
       const host = args.find((x) => !x.startsWith('+')) ?? ''
       const t = resolveName(w, host)
-      if (!t || t.kind === 'internet' && ipToInt(host) === null && !/\./.test(host)) return 0   // an empty answer
+      if (!t || (t.kind === 'internet' && ipToInt(host) === null && !/\./.test(host))) return 0   // an empty answer
       c.out(t.ip); return 0
     }
+    case 'cat': {
+      if (args[0] === '/etc/hostname') { c.out(`ip-${inst.privateIp.replace(/\./g, '-')}`); return 0 }
+      if (args[0] === '/opt/shop/application.properties') { inst.props.replace(/\n$/, '').split('\n').forEach((l) => c.out(l)); return 0 }
+      c.err(`cat: ${args[0] ?? ''}: No such file or directory`); return 1
+    }
+    case 'grep': {
+      const [pat, file] = args
+      if (file !== '/opt/shop/application.properties') { c.err(`grep: ${file ?? ''}: No such file or directory`); return 2 }
+      const hits = inst.props.split('\n').filter((l) => l.includes(pat ?? ''))
+      hits.forEach((l) => c.out(l)); return hits.length ? 0 : 1
+    }
+    case 'sed': {
+      const expr = words.find((x) => /^s\/.*\/.*\//.test(x)), file = words[words.length - 1]
+      if (!expr || file !== '/opt/shop/application.properties') { c.err('sed: only s/old/new/ on /opt/shop/application.properties is supported here'); return 1 }
+      const [, from, to] = expr.split('/')
+      inst.props = inst.props.split('\n').map((l) => l.replace(from, to)).join('\n'); return 0
+    }
+    case 'systemctl': {
+      if (args[0] === 'is-active') { c.out(instanceState(w, inst) === 'running' ? 'active' : 'inactive'); return 0 }
+      if (args[0] === 'restart' || args[0] === 'start') { inst.loaded = false; return 0 }
+      c.err('systemctl: only restart, start and is-active on the shop service are simulated here'); return 1
+    }
+    case 'shop-update': {
+      const v = args[0]
+      if (v !== 'v1.1' && v !== 'v1.2') { c.err(`shop-update: no build named ${v ?? ''} in the registry (try v1.1 or v1.2)`); return 1 }
+      c.out(`Pulling shop:${v} ... done`)
+      inst.version = v; inst.leak = false; if (v === 'v1.2') inst.actuator = true; inst.loaded = false
+      c.out('Restarting shop ... done'); return 0
+    }
+    case 'loadtest': case '/opt/shop/loadtest': {
+      inst.loaded = true
+      c.out('Running load test: 100 requests, 20 at a time ...')
+      const okCount = !db.ok ? 0 : inst.leak ? pool : 100
+      c.out(`status 200: ${okCount}`)
+      if (okCount < 100) c.out(`status 500: ${100 - okCount}   (HikariPool-1 - Connection is not available, request timed out after ${propOf(inst, 'connection-timeout') ?? 30000}ms)`)
+      return 0
+    }
+    case 'journalctl': {
+      c.out(`-- Logs begin at ${ts()} --`)
+      c.out(`${ts()} INFO  ShopApplication : Starting ShopApplication ${inst.version} with PID 1`)
+      if (!db.ok) {
+        c.out(`${ts()} WARN  HikariPool-1 - Exception during pool initialization.`)
+        c.out(db.why === 'refused' ? `org.postgresql.util.PSQLException: Connection to ${db.host}:5432 refused.` : `org.postgresql.util.PSQLException: The connection attempt failed.\nCaused by: java.net.SocketTimeoutException: connect timed out`)
+        return 0
+      }
+      c.out(`${ts()} INFO  HikariPool-1 - Start completed.`)
+      c.out(`${ts()} INFO  TomcatWebServer : Tomcat started on port 8080 (http)`)
+      if (leaking) {
+        c.out(`${ts()} WARN  ProxyLeakTask : Connection leak detection triggered for org.postgresql.jdbc.PgConnection@1a2b3c on thread http-nio-8080-exec-7, stack trace follows`)
+        c.out('java.lang.Exception: Apparent connection leak detected')
+        c.out('\tat com.zaxxer.hikari.HikariDataSource.getConnection(HikariDataSource.java:128)')
+        c.out('\tat com.shop.repo.OrderRepository.findOpenOrders(OrderRepository.java:48)')
+        c.out(`${ts()} ERROR HikariPool-1 - Connection is not available, request timed out after ${propOf(inst, 'connection-timeout') ?? 30000}ms.`)
+      }
+      return 0
+    }
     case 'curl': {
-      const url = words.find((x) => /^https?:\/\//.test(x)) ?? ''
+      let url = ''
+      for (let k = 1; k < words.length; k++) { if (['-o', '-w', '-H', '-X', '-d', '-u'].includes(words[k])) { k++; continue } if (words[k].startsWith('-')) continue; url = words[k]; break }
+      if (url && !/^https?:\/\//.test(url)) url = `http://${url}`
+      const silent = words.includes('-o') && words[words.indexOf('-o') + 1] === '/dev/null'
+      const wfmt = words.includes('-w') ? words[words.indexOf('-w') + 1] : ''
       const m = /^https?:\/\/([^/:]+)(?::(\d+))?(\/.*)?$/.exec(url)
       if (!m) { c.err('curl: (3) URL rejected: No host part in the URL'); return 3 }
-      const port = Number(m[2] ?? (url.startsWith('https') ? 443 : 80))
+      const path = m[3] ?? '/', port = Number(m[2] ?? (url.startsWith('https') ? 443 : 80))
+      const show = (code: number, body: string) => { if (silent && /%\{http_code\}/.test(wfmt)) c.out(String(code)); else c.out(body); return code >= 500 ? 0 : 0 }
+      if (m[1] === 'localhost' || m[1] === '127.0.0.1') {
+        if (instanceState(w, inst) !== 'running') { c.err('curl: (7) Failed to connect to localhost port 8080 after 0 ms: Connection refused'); return 7 }
+        if (path === '/actuator/health') return inst.actuator ? show(200, '{"status":"UP"}') : show(404, '{"timestamp":"2026-11-24T09:00:00.000+00:00","status":404,"error":"Not Found","path":"/actuator/health"}')
+        if (path.startsWith('/actuator/metrics/hikaricp.connections')) {
+          if (!inst.actuator) return show(404, '{"status":404,"error":"Not Found"}')
+          const what = path.split('.').pop()
+          return metric(`hikaricp.connections.${what}`, what === 'active' ? (leaking ? pool : 1) : what === 'pending' ? (leaking ? 24 : 0) : what === 'max' ? pool : what === 'min' ? minIdle : what === 'idle' ? (leaking ? 0 : minIdle) : 0)
+        }
+        if (path === '/api/health' || path === '/') return show(db.ok ? 200 : 503, db.ok ? '{"status":"UP"}' : '{"status":"DOWN"}')
+        return show(404, '{"status":404,"error":"Not Found"}')
+      }
       const r = reachFromInstance(w, inst, m[1], port)
       if (r.result === 'dns') { c.err(`curl: (6) Could not resolve host: ${m[1]}`); return 6 }
       if (r.result === 'timeout') { c.err(`curl: (28) Failed to connect to ${m[1]} port ${port} after 130000 ms: Timeout was reached`); return 28 }
       if (r.result === 'refused') { c.err(`curl: (7) Failed to connect to ${m[1]} port ${port} after 1 ms: Connection refused`); return 7 }
-      c.out(JSON.stringify({ status: 'UP' })); return 0
+      const alb = s.albs.find((x) => x.dns === m[1])
+      if (alb) {
+        const tg = s.tgs.find((x) => x.arn === alb.listeners.find((l) => l.port === port)?.tg)
+        const regs = tg?.targets ?? []
+        const healthy = regs.filter((t) => targetHealth(w, tg!, t.id).state === 'healthy')
+        const pick = (healthy.length ? healthy : regs)
+        if (!pick.length) return show(503, '<html><head><title>503 Service Temporarily Unavailable</title></head></html>')
+        const t = pick[(s.rr = (s.rr ?? 0) + 1) % pick.length]
+        const ti = findInstance(w, t.id)
+        if (!ti || instanceState(w, ti) !== 'running') return show(502, '<html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1></center></body></html>')
+        return show(200, '{"status":"UP"}')
+      }
+      return show(200, '{"status":"UP"}')
     }
-    case 'cat': if (args[0] === '/etc/hostname') { c.out(`ip-${inst.privateIp.replace(/\./g, '-')}`); return 0 } c.err(`cat: ${args[0] ?? ''}: No such file or directory`); return 1
     case 'echo': c.out(words.slice(1).join(' ')); return 0
     default: c.err(`sh: 1: ${cmd}: not found`); return 127
   }
