@@ -130,7 +130,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 5c (done, Stage 5 is live):** `data/stage5.ts`, registered in `runtime.ts` and `catalog.ts`; map edges follow containers (`dockerEdgeState`); `grep -A/-B/-C`. Verifier: 609 checks. `config.ts` `devopsAccess.unlockAll` is TRUE for testing: set it to false before real learners.
 - **Phase 6a (done, engine only):** `cloud.ts` (VPC / subnet / route / SG / instance / ALB / RDS / S3 model, CIDR math, reachability = timeout vs refused, target health), `awscmds.ts` (`aws ec2|elbv2|rds|s3|s3api|ssm|sts` with real output shapes, `--query`, `--output text`); shell variables and `$(...)` at the prompt (`Shell.vars`). Verifier: 657 checks.
 - **Phase 6b (done):** `stage6world.ts` (`enterStage6`, `buildCity`, incidents `sgBlocked()`, `poolExhausted()`, `azFailure()`), in-instance shop tools (`shop-update`, `loadtest`, `journalctl`, Hikari metrics via `curl`), `s3 presign` / `head-object`, cloud badges and edges (`cloudBadges`, `cloudEdgeState`), Stage 6 derived facts. Verifier: 703 checks.
-- **Next:** Phase 6c (content `data/stage6.ts`, playground, catalog `live: true`, Tracker walkthrough). See HANDOFF section 4.
+- **Phase 6c (done, Stage 6 is live):** `data/stage6.ts` (labs 6.1 to 6.3, chaos 6.1 to 6.3, quiz, gate), `cloudVars` preloads ids into the terminal on incidents. Verifier: 806 checks.
+- **Next:** Phase 7 (Stage 7, CI/CD). See HANDOFF section 4.
 
 ## Display settings (accessibility)
 

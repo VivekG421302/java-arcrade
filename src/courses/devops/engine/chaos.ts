@@ -7,7 +7,7 @@ import type { OutLine, Shell } from './shellTypes'
 import { fullyHardened } from './stage2world'
 import { chaos31, chaos32, chaos33 } from './stage3world'
 import { chaos41, chaos42, chaos43 } from './stage4world'
-import { chaos61, chaos62, chaos63 } from './stage6world'
+import { chaos61, chaos62, chaos63, cloudVars } from './stage6world'
 import { chaos51, chaos52, chaos53 } from './stage5world'
 import { nginxReload } from './nginx'
 import { startUnit, stopUnit } from './systemd'
@@ -103,18 +103,21 @@ const INJECTIONS: Record<string, Injection> = {
     return '💥 A trainee ran DROP TABLE orders on the production database. Last night\'s backup is in the backups folder.'
   },
   /** Chaos 6.1: the database's security group does not admit the app's group. */
-  sgBlocked(w) {
+  sgBlocked(w, shells) {
     chaos61(w)
+    for (const sh of shells) sh.vars = { ...sh.vars, ...cloudVars(w) }
     return '💥 The new database is up, but the shop cannot connect to it: every request to the database just hangs.'
   },
   /** Chaos 6.2: a connection leak exhausts the pool under load. */
-  poolExhausted(w) {
+  poolExhausted(w, shells) {
     chaos62(w)
+    for (const sh of shells) sh.vars = { ...sh.vars, ...cloudVars(w) }
     return '💥 Under load the API fails with "Connection is not available, request timed out", while the CPU of the app and the database both look calm.'
   },
   /** Chaos 6.3: one zone is down and the health check path does not exist. */
-  azFailure(w) {
+  azFailure(w, shells) {
     chaos63(w)
+    for (const sh of shells) sh.vars = { ...sh.vars, ...cloudVars(w) }
     return '💥 About half of the requests to the load balancer return 502. One of the two instances is dead.'
   },
   /** Chaos 4.1: the JVM may use more memory than its container; the kernel's OOM killer ends it. */

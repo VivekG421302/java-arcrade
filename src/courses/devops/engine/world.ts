@@ -66,6 +66,7 @@ export interface Extras {
     /** Stage 5 facts (docker compose): see composefacts.ts. */
     envFile?: 'missing' | 'ok' | 'invalid'; envPrivate?: boolean; composeFile?: 'missing' | 'ok' | 'invalid'; composeHealthGate?: boolean; composeBackend?: boolean; composeLiteralPw?: boolean
     svc_app?: string; svc_db?: string; svc_nginx?: string; svc_redis?: string; svcDbHealth?: string; svcAppOnBackend?: boolean; svcAllUp?: boolean; svcAppRestarts?: number
+    subnetCount?: number; igwAttached?: boolean; pubMapIp?: number; rtbCount?: number; natCount?: number; privNat?: number; sgCount?: number; sgAlbOpen?: boolean; sgAppFromAlb?: boolean; rdsAvailable?: boolean; instanceCount?: number; albExists?: boolean; tgExists?: boolean; listenerExists?: boolean; bucketCount?: number
     cloudVpc?: boolean; vpcDns?: boolean; pubSubnets?: number; privSubnets?: number; natReady?: boolean; sgChainOk?: boolean; appPublicIps?: number; rdsHardened?: boolean
     targetsHealthy?: number; targetsTotal?: number; appDbReachable?: boolean; poolSize?: number; leakFixed?: boolean; actuatorOn?: boolean; albHealthTuned?: boolean; bucketTlsOnly?: boolean; bucketObjects?: number
     cronInstalled?: boolean; diskUnder70?: boolean; backupCount?: number; currentTarget?: string; currentBroken?: boolean; oldReleases?: number }

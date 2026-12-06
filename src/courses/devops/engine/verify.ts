@@ -11,6 +11,7 @@ import { PLAYGROUND_STAGE5, STAGE_5 } from '../data/stage5'
 import { emptyDocker } from './docker'
 import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
 import { enterStage6 } from './stage6world'
+import { PLAYGROUND_STAGE6, STAGE_6 } from '../data/stage6'
 import { cloudEdgeState } from './badges'
 import { COMPOSE_BOOT_RACE, COMPOSE_LITERAL_PW, COMPOSE_SHOP, COMPOSE_WRONG_NET, ENV_FILE_5, NGINX_CONF, enterStage5 } from './stage5world'
 import { enterStage3 } from './stage3world'
@@ -1224,6 +1225,59 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
     let o = await run('aws s3 presign s3://shop-uploads-123456789012/invoice.pdf --expires-in 900'); ok(/X-Amz-Expires=900/.test(o) && /X-Amz-Signature=/.test(o), 'lab 6.3: a presigned URL with a 15 minute expiry', () => o)
     await run('echo "pdf" > invoice.pdf'); void s
   }
+}
+
+// =====================================================================================================================
+// STAGE 6 WALKTHROUGH (Phase 6c): every lab and chaos step from data/stage6.ts, through the real Simulator and Tracker.
+// =====================================================================================================================
+{
+  const sim6 = new Simulator(PLAYGROUND_STAGE6, { stage: 6, key: 'devops:v1:sim:stage-6', init: enterStage6 })
+  const tr6 = new Tracker(STAGE_6, sim6)
+  const text6 = (id: number, n = 14) => stripAnsi(sim6.tab(id)!.lines.slice(-n).map((l) => (l.t === 'cmd' ? `${l.prompt}${l.s}` : l.s)).join('\n'))
+  const where6 = () => { const c = tr6.current(); return c ? `   at ${c.ref.id} step ${c.index + 1}/${c.total}: ${c.step.instruction}\n   last output:\n${text6(sim6.current.shell.id, 18)}` : '   (no active step)' }
+  ok(sim6.world.state.stage === 6 && !!sim6.world.x.cloud, 'stage 6 world starts with an empty cloud account')
+
+  async function play6(tab: number, st: { command?: string; snippet?: { text: string }; instruction: string }, label: string, at = -1) {
+    const before = tr6.current(); const idx = before?.index
+    const skipped = at >= 0 && !!before && before.index > at
+    if (st.snippet) {
+      await sim6.run(tab, st.command!)
+      ok(!!sim6.tab(tab)!.edit, `[s6] ${label}: ${st.command} opens the editor`, where6)
+      const r = sim6.saveEditor(tab, st.snippet.text); ok(r.ok, `[s6] ${label}: saving works`, () => r.msg); sim6.closeEditor(tab)
+    } else {
+      for (const line of st.command!.split('\n')) await sim6.run(tab, line)   // a step may need several lines
+      if (sim6.tab(tab)?.hold) sim6.interrupt(tab)
+    }
+    if (before && !skipped) { const after = tr6.current(); ok(!after || after.ref.id !== before.ref.id || after.index > idx!, `[s6] ${label}: "${st.command!.split('\n')[0]}" should complete the step`, where6) }
+  }
+
+  for (const lab of STAGE_6.labs) {
+    tr6.focus({ kind: 'lab', id: lab.id })
+    for (let i = 0; i < lab.steps.length; i++) await play6(sim6.current.shell.id, lab.steps[i], `${lab.id} step ${i + 1}`, i)
+    ok(tr6.labDone(lab.id), `${lab.id} done`, where6)
+  }
+  let bd6 = deriveBadges(sim6.world)
+  ok(bd6.app === 'RUNNING' && bd6.db === 'RUNNING' && bd6.nginx === 'RUNNING' && bd6.customer === 'RUNNING', 'all-green topology after the labs', () => JSON.stringify(bd6))
+  ok(cloudEdgeState(sim6.world, 'customer', 'nginx') === 'live' && cloudEdgeState(sim6.world, 'nginx', 'app') === 'live' && cloudEdgeState(sim6.world, 'app', 'db') === 'live', 'all lines live after the labs')
+
+  for (const inc of STAGE_6.chaosLabs) {
+    tr6.inject(inc.id)
+    const tab = sim6.current.shell.id
+    bd6 = deriveBadges(sim6.world)
+    if (inc.id === 'chaos-6-1') ok(bd6.app === 'DB_CONN_REFUSED' && cloudEdgeState(sim6.world, 'app', 'db') === 'broken', 'chaos 6.1: app DB_CONN_REFUSED and the app-db line is broken', () => JSON.stringify(bd6))
+    if (inc.id === 'chaos-6-2') ok(bd6.app === 'CRASHED', 'chaos 6.2: the app badge is CRASHED', () => JSON.stringify(bd6))
+    if (inc.id === 'chaos-6-3') ok(bd6.nginx === '502_BAD_GATEWAY', 'chaos 6.3: the load balancer badge is 502', () => JSON.stringify(bd6))
+    ok(!!sim6.tab(tab)!.shell.vars?.APPI, `${inc.id}: the incident preloads the learner's variables`)
+    const steps = [...inc.diagnosticTrail, ...inc.exactFix]
+    for (let i = 0; i < steps.length; i++) await play6(sim6.current.shell.id, steps[i], `${inc.id} step ${i + 1}`, i)
+    ok(tr6.chaosDone(inc.id), `${inc.id} done`, where6)
+  }
+  await sim6.run(sim6.current.shell.id, "aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[].TargetHealth.State' --output text"); ok(tr6.p.gate['gate-healthy'] === true, 'gate: targets healthy', () => text6(sim6.current.shell.id, 6))
+  await sim6.run(sim6.current.shell.id, "aws ec2 describe-instances --instance-ids $APPI --query 'Reservations[0].Instances[0].PublicIpAddress' --output text"); ok(tr6.p.gate['gate-private'] === true, 'gate: no public IP', () => text6(sim6.current.shell.id, 6))
+  ok(!tr6.isComplete(), 'stage 6 incomplete before the quiz')
+  ok(!tr6.submitQuiz([0, 0, 0, 0, 0]).passed, 'stage 6 wrong answers fail')
+  ok(tr6.submitQuiz(STAGE_6.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 6 right answers pass')
+  ok(tr6.isComplete() && tr6.p.stageComplete, 'stage 6 complete', () => JSON.stringify(tr6.gateItems().filter((i) => !i.done)))
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

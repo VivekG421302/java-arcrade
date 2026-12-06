@@ -58,6 +58,17 @@ export function buildCity(w: World, o: CityOptions) {
   c.buckets.push({ name: `shop-uploads-${ACCOUNT}`, created: t - 86_400, policy: null, encrypted: true, objects: {} })
 }
 
+/** The ids an incident hands to the learner's terminal, so the commands stay short: $APPI, $RDSEP, $SGRDS ... */
+export function cloudVars(w: World): Record<string, string> {
+  const c = cl(w)
+  const sg = (n: string) => c.sgs.find((x) => x.name === n)?.id ?? ''
+  const v: Record<string, string> = {
+    VPC: c.vpcs[0]?.id ?? '', APPI: c.instances[0]?.id ?? '', APPI2: c.instances[1]?.id ?? '', SGALB: sg('sg-alb'), SGAPP: sg('sg-app'), SGRDS: sg('sg-rds'),
+    RDSEP: c.rds[0]?.endpoint ?? '', TG: c.tgs[0]?.arn ?? '', ALB: c.albs[0]?.arn ?? '', ALBDNS: c.albs[0]?.dns ?? '',
+  }
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => x))
+}
+
 const fresh = (w: World) => { w.x.cloud = emptyCloud() }
 
 /** Chaos 6.1, "The Warehouse Bouncer Lost the Guest List": sg-rds has no rule for sg-app, so the database port times out. */

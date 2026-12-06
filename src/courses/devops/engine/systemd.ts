@@ -2,7 +2,7 @@
 // and Restart=on-failure really loops (one attempt per RestartSec of simulated time). Everything it does lands in the journal.
 import { startApp } from './app'
 import { settleDocker } from './docker'
-import { natState, subnetIsPublic, instanceState, dbReachable, targetHealth } from './cloud'
+import { natState, subnetIsPublic, instanceState, dbReachable, targetHealth, rdsState, routeTableOf } from './cloud'
 import { deriveCompose } from './composefacts'
 import { mkdirp, realpath, resolveLink, resolvePath, writeFile } from './fs'
 import { nginxStart } from './nginx'
@@ -234,6 +234,21 @@ function derive(w: World) {
   if (w.state.stage >= 5 && w.x.docker) deriveCompose(w)
   // ---- Stage 6 facts (cloud)
   const cld = w.x.cloud
+  d.subnetCount = cld?.subnets.length ?? 0
+  d.igwAttached = !!cld?.vpcs.some((v) => v.igw)
+  d.pubMapIp = (cld?.subnets ?? []).filter((x) => x.mapPublicIp).length
+  d.rtbCount = (cld?.rtbs ?? []).filter((r) => !r.main).length
+  d.natCount = cld?.nats.length ?? 0
+  d.privNat = (cld?.subnets ?? []).filter((x) => routeTableOf(w, x)?.routes.some((r) => r.dest === '0.0.0.0/0' && r.target.startsWith('nat-'))).length
+  d.sgCount = (cld?.sgs ?? []).filter((x) => x.name !== 'default').length
+  d.sgAlbOpen = !!cld?.sgs.find((x) => x.name === 'sg-alb')?.ingress.some((r) => r.cidr === '0.0.0.0/0' && r.from <= 443 && r.to >= 443)
+  d.sgAppFromAlb = !!cld?.sgs.find((x) => x.name === 'sg-app')?.ingress.some((r) => r.sg === cld?.sgs.find((y) => y.name === 'sg-alb')?.id && r.from <= 8080 && r.to >= 8080)
+  d.rdsAvailable = !!cld?.rds[0] && rdsState(w, cld.rds[0]) === 'available'
+  d.instanceCount = (cld?.instances ?? []).filter((i) => instanceState(w, i) !== 'terminated').length
+  d.albExists = !!cld?.albs.length
+  d.tgExists = !!cld?.tgs.length
+  d.listenerExists = !!cld?.albs.some((a) => a.listeners.length)
+  d.bucketCount = cld?.buckets.length ?? 0
   d.cloudVpc = !!cld?.vpcs.some((v) => v.cidr === '10.20.0.0/16')
   d.vpcDns = !!cld?.vpcs.some((v) => v.dnsHostnames)
   const pubIds = new Set<string>()
