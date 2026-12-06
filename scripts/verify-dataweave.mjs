@@ -61,6 +61,12 @@ const cases = [
   ['range selector', H + '---\n{ a: [10, 20, 30, 40][1 to 2], b: "hello"[0 to 1], c: [1, 2][0 to 0] }', '{\n  "a": [\n    20,\n    30\n  ],\n  "b": "he",\n  "c": [\n    1\n  ]\n}\n'],
   ['orderBy with negative key (descending)', H + '---\n[1, 3, 2] orderBy -$', '[\n  3,\n  2,\n  1\n]\n'],
   ['missing argument is null and errors clearly', H + 'fun tax(a, rate) = a * rate\n---\ntax(100)', { error: "'*'" }],
+  ['bindings are visible to the script', '__BIND__'],
+  ['read csv', H + '---\nread("id,name\\n1,Ada\\n2,\\"Bo, B\\"\\n", "application/csv")', '[\n  {\n    "id": "1",\n    "name": "Ada"\n  },\n  {\n    "id": "2",\n    "name": "Bo, B"\n  }\n]\n'],
+  ['read json then write csv', H + '---\nwrite(read("[{\\"a\\":1}]", "application/json"), "application/csv")', '"a\\n1\\n"\n'],
+  ['uuid has the right shape', H + '---\nsizeOf(uuid())', '36\n'],
+  ['string interpolation', H + 'var o = { id: 7, items: [1, 2] }\n---\n[ "Order $(o.id) has $(sizeOf(o.items)) items", \'x $(o.id + 1)\', "cost \\$5", "plain $ sign" ]', '[\n  "Order 7 has 2 items",\n  "x 8",\n  "cost $5",\n  "plain $ sign"\n]\n'],
+  ['interpolation inside a lambda', H + '---\n["a", "b"] map "item $($)"', '[\n  "item a",\n  "item b"\n]\n'],
   // errors the course teaches, with correct line numbers
   ['error: + on strings', H + '---\n"a" + "b"', { error: "To join text use '++'", line: 4 }],
   ['error: unknown reference with line', H + '---\n{\n  a: nope\n}', { error: 'Unable to resolve reference of: nope', line: 5 }],
@@ -73,8 +79,14 @@ const cases = [
   ['error: XML array under a key', '%dw 2.0\noutput application/xml\n---\n{ a: { b: [1, 2] } }', { error: 'spread them' }],
   ['error: incomplete expression', H + '---\n1 +', { error: 'incomplete' }],
 ]
-for (const [name, src, want] of cases) {
+for (const [name, src0, want] of cases) {
   checks++
+  if (src0 === '__BIND__') {
+    const b = runDataWeave(H + '---\n{ a: payload.x, b: vars.n + 1, c: p("k"), d: attributes.queryParams.q default "z" }', { payload: { x: 1 }, vars: { n: 41 }, attributes: { queryParams: {} }, p: (k) => 'v-' + k }).output
+    if (b !== '{\n  "a": 1,\n  "b": 42,\n  "c": "v-k",\n  "d": "z"\n}\n') fail('bindings: ' + JSON.stringify(b))
+    continue
+  }
+  const src = src0
   const r = run(src)
   if (typeof want === 'string') { if (!r.ok) fail(`${name}: threw "${r.err}"`); else if (r.out !== want) fail(`${name}:\n  got  ${JSON.stringify(r.out)}\n  want ${JSON.stringify(want)}`) }
   else {

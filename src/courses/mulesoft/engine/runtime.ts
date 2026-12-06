@@ -1,0 +1,625 @@
+// A simulated Mule 4 runtime for the Mule Lab. It compiles the learner's real Mule XML, validates it like Studio does, and executes
+// flows against mock systems, recording a before/after snapshot of the event at every processor (the "trace").
+// It is a teaching simulator, not Mule: it covers the components listed in SUPPORTED and simplifies threading, timing and transactions.
+import { DwError, parseCsv, runDataWeave, toPlain } from '../../../lib/dataweave'
+import { parseXml, XmlError, type XNode } from './xml'
+import { Vfs, base, join, norm } from './vfs'
+import { defaultSystems, type HttpReq, type Service } from './systems'
+
+// ---------------------------------------------------------------- types
+export interface Problem { file: string; line: number; message: string }
+export interface Snap { payload: unknown; vars: Record<string, unknown>; attributes: unknown }
+export interface ErrInfo { type: string; description: string }
+export interface Step {
+  id: number; flow: string; path: string; kind: string; label: string; file: string; line: number; depth: number; thread: string
+  status: 'ok' | 'error'; before: Snap; after: Snap; error?: ErrInfo; note?: string; ms: number
+}
+export interface LogLine { at: number; level: string; thread: string; where: string; event: string; msg: string }
+export interface NetCall { system: string; method: string; url: string; status: number; ms: number }
+export interface RunResult { steps: Step[]; logs: LogLine[]; net: NetCall[]; ms: number; flow: string; ok: boolean; error?: ErrInfo }
+export interface HttpResult extends RunResult { status: number; headers: Record<string, string>; body: string }
+export interface FileRun extends RunResult { file: string }
+
+interface Conn { host: string; port: number; basePath: string }
+export interface FlowDef { name: string; kind: 'flow' | 'sub-flow'; node: XNode; source?: XNode; procs: XNode[]; handler?: XNode; file: string }
+export interface App {
+  name: string; root: string; flows: Map<string, FlowDef>
+  listeners: Map<string, Conn>; requests: Map<string, Conn>; fileCfgs: Map<string, string>
+  props: Record<string, string>; globalHandlers: Map<string, XNode>; defaultHandler?: string
+  problems: Problem[]; files: string[]
+}
+interface Ev { payload: unknown; mediaType: string; attributes: unknown; vars: Record<string, unknown>; correlationId: string; error?: MuleErr }
+
+export class MuleErr extends Error {
+  constructor(public type: string, public description: string, public children: MuleErr[] = []) { super(description) }
+}
+
+export const SUPPORTED = [
+  'flow', 'sub-flow', 'flow-ref', 'set-payload', 'set-variable', 'remove-variable', 'logger', 'ee:transform', 'choice', 'foreach', 'scatter-gather', 'first-successful',
+  'try', 'error-handler', 'on-error-continue', 'on-error-propagate', 'raise-error', 'async', 'until-successful', 'http:listener', 'http:request',
+  'os:store', 'os:retrieve', 'os:contains', 'os:remove', 'file:listener', 'file:read', 'file:write', 'file:move', 'file:delete',
+]
+const CONTAINER_ONLY = ['when', 'otherwise', 'route', 'ee:message', 'ee:set-payload', 'ee:set-attributes', 'ee:variables', 'ee:set-variable', 'http:response', 'http:error-response',
+  'http:body', 'http:headers', 'http:query-params', 'http:uri-params', 'http:listener-config', 'http:listen-connection', 'http:request-config', 'http:request-connection',
+  'file:config', 'file:connection', 'file:content', 'os:value', 'os:default-value', 'os:config', 'configuration-properties', 'configuration', 'error-mapping', 'api-gateway:autodiscovery',
+  'http:basic-authentication']
+const KNOWN = new Set([...SUPPORTED, ...CONTAINER_ONLY, 'mule'])
+const RESERVED_NS = new Set(['HTTP', 'DB', 'FILE', 'OS', 'SFTP', 'JMS', 'VM', 'VALIDATION', 'APIKIT', 'EMAIL', 'FTP', 'SOCKETS', 'WSC', 'AMQP', 'OAUTH2', 'JSON', 'XML'])
+
+// ---------------------------------------------------------------- errors
+const PARENT: Record<string, string> = {
+  'HTTP:UNAUTHORIZED': 'MULE:CLIENT_SECURITY', 'HTTP:FORBIDDEN': 'MULE:CLIENT_SECURITY', 'MULE:CLIENT_SECURITY': 'MULE:SECURITY', 'MULE:SERVER_SECURITY': 'MULE:SECURITY', 'MULE:SECURITY': 'ANY',
+  'HTTP:CONNECTIVITY': 'MULE:CONNECTIVITY', 'MULE:CONNECTIVITY': 'ANY',
+}
+export const normType = (t: string) => { const x = t.trim(); return x === 'ANY' ? 'ANY' : x.includes(':') ? x : `MULE:${x}` }
+export function chain(type: string): string[] { const out = [type]; let cur = type; while (PARENT[cur]) { cur = PARENT[cur]; out.push(cur) } if (!out.includes('ANY')) out.push('ANY'); return out }
+const typeParts = (t: string) => { const i = t.indexOf(':'); return i < 0 ? { namespace: 'MULE', identifier: t } : { namespace: t.slice(0, i), identifier: t.slice(i + 1) } }
+const errObj = (e: MuleErr): unknown => ({ description: e.description, detailedDescription: e.description, errorType: typeParts(e.type), childErrors: e.children.map(errObj), cause: e.description })
+
+const STATUS: Record<number, [string, string]> = {
+  400: ['BAD_REQUEST', 'bad request'], 401: ['UNAUTHORIZED', 'unauthorized'], 403: ['FORBIDDEN', 'forbidden'], 404: ['NOT_FOUND', 'not found'], 405: ['METHOD_NOT_ALLOWED', 'method not allowed'],
+  406: ['NOT_ACCEPTABLE', 'not acceptable'], 415: ['UNSUPPORTED_MEDIA_TYPE', 'unsupported media type'], 429: ['TOO_MANY_REQUESTS', 'too many requests'],
+  500: ['INTERNAL_SERVER_ERROR', 'internal server error'], 503: ['SERVICE_UNAVAILABLE', 'service unavailable'],
+}
+const REASON: Record<number, string> = { 200: 'OK', 201: 'Created', 202: 'Accepted', 204: 'No Content', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 500: 'Internal Server Error', 503: 'Service Unavailable' }
+
+// ---------------------------------------------------------------- properties
+function loadProps(text: string, file: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (/\.properties$/.test(file)) { for (const l of text.split('\n')) { const m = /^\s*([^#=\s][^=]*?)\s*=\s*(.*)$/.exec(l); if (m) out[m[1]] = m[2].trim() } return out }
+  const stack: { indent: number; key: string }[] = []
+  for (const raw of text.split('\n')) {
+    const l = raw.replace(/\s+#.*$/, '').replace(/\r/g, '')
+    if (!l.trim() || l.trim().startsWith('#')) continue
+    const indent = l.length - l.trimStart().length
+    const m = /^\s*([\w.\-]+)\s*:\s*(.*)$/.exec(l)
+    if (!m) continue
+    while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop()
+    const full = [...stack.map((s) => s.key), m[1]].join('.')
+    const v = m[2].trim()
+    if (v === '') stack.push({ indent, key: m[1] })
+    else out[full] = v.replace(/^["'](.*)["']$/, '$1')
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- compile
+const isExpr = (s: string) => /^\s*#\[[\s\S]*\]\s*$/.test(s)
+
+export function compileApp(project: Vfs, root: string): App {
+  const app: App = { name: base(root), root, flows: new Map(), listeners: new Map(), requests: new Map(), fileCfgs: new Map(), props: {}, globalHandlers: new Map(), problems: [], files: [] }
+  const problem = (file: string, line: number, message: string) => app.problems.push({ file, line, message })
+  const pom = project.read(join(root, 'pom.xml'))
+  if (pom) { const m = /<artifactId>([^<]+)<\/artifactId>/.exec(pom.replace(/<parent>[\s\S]*?<\/parent>/, '')); if (m) app.name = m[1].trim() }
+  const muleDir = join(root, 'src/main/mule')
+  const xmlFiles = project.allFiles(muleDir).filter((f) => f.endsWith('.xml'))
+  if (!xmlFiles.length) problem(muleDir, 1, `No Mule configuration files found. Put your flows in ${muleDir}/*.xml`)
+  const trees: { file: string; node: XNode }[] = []
+  for (const f of xmlFiles) {
+    app.files.push(f)
+    try { const node = parseXml(project.read(f) ?? ''); if (node.name !== 'mule') problem(f, node.line, `The root element must be <mule>, but it is <${node.name}>`); else trees.push({ file: f, node }) }
+    catch (e) { problem(f, e instanceof XmlError ? e.line : 1, `XML error: ${(e as Error).message}`) }
+  }
+  // properties first, so ${placeholders} resolve everywhere
+  for (const { file, node } of trees) for (const c of node.children) if (c.name === 'configuration-properties') {
+    const pf = c.attrs.file
+    if (!pf) { problem(file, c.line, '<configuration-properties> needs a file attribute'); continue }
+    const t = project.read(join(root, 'src/main/resources', pf))
+    if (t === null) problem(file, c.line, `Cannot find the properties file ${pf} in src/main/resources`)
+    else Object.assign(app.props, loadProps(t, pf))
+  }
+  const resolve = (n: XNode, file: string) => {
+    for (const [k, v] of Object.entries(n.attrs)) n.attrs[k] = v.replace(/\$\{([^}]+)\}/g, (_, key: string) => {
+      const kk = key.replace(/^secure::/, '')
+      if (kk in app.props) return app.props[kk]
+      problem(file, n.line, `Could not resolve the placeholder \${${key}}. Add it to a properties file loaded by <configuration-properties>.`); return ''
+    })
+    n.children.forEach((c) => resolve(c, file))
+  }
+  const assign = (n: XNode, path: string) => { n.path = path; n.children.forEach((c, i) => assign(c, `${path}/${i}`)) }
+  for (const { file, node } of trees) {
+    resolve(node, file)
+    for (const c of node.children) {
+      switch (c.name) {
+        case 'http:listener-config': { const cn = c.children.find((x) => x.name === 'http:listen-connection'); app.listeners.set(c.attrs.name, { host: cn?.attrs.host ?? '0.0.0.0', port: Number(cn?.attrs.port ?? 8081), basePath: c.attrs.basePath ?? '' }); break }
+        case 'http:request-config': { const cn = c.children.find((x) => x.name === 'http:request-connection'); app.requests.set(c.attrs.name, { host: cn?.attrs.host ?? 'localhost', port: Number(cn?.attrs.port ?? 80), basePath: c.attrs.basePath ?? '' }); break }
+        case 'file:config': { const cn = c.children.find((x) => x.name === 'file:connection'); app.fileCfgs.set(c.attrs.name, cn?.attrs.workingDir ?? '/'); break }
+        case 'configuration': if (c.attrs.defaultErrorHandler) app.defaultHandler = c.attrs.defaultErrorHandler; if (c.attrs['defaultErrorHandler-ref']) app.defaultHandler = c.attrs['defaultErrorHandler-ref']; break
+        case 'error-handler': if (c.attrs.name) app.globalHandlers.set(c.attrs.name, c); else problem(file, c.line, 'A global <error-handler> needs a name'); break
+        case 'flow': case 'sub-flow': {
+          const name = c.attrs.name
+          if (!name) { problem(file, c.line, `<${c.name}> needs a name`); break }
+          if (app.flows.has(name)) { problem(file, c.line, `Two flows are named '${name}'. Flow names must be unique.`); break }
+          const kids = c.children
+          const source = c.name === 'flow' && kids[0] && (kids[0].name === 'http:listener' || kids[0].name === 'file:listener') ? kids[0] : undefined
+          const handler = kids.find((k) => k.name === 'error-handler')
+          const procs = kids.filter((k) => k !== source && k !== handler)
+          assign(c, name)
+          app.flows.set(name, { name, kind: c.name as 'flow' | 'sub-flow', node: c, source, procs, handler, file })
+          break
+        }
+        default: if (!KNOWN.has(c.name)) problem(file, c.line, `The element <${c.name}> is not supported by the Mule Lab simulator. Supported processors: ${SUPPORTED.join(', ')}.`)
+      }
+    }
+  }
+  // validation
+  const seenListen = new Map<string, string>()
+  const walk = (n: XNode, file: string, flow: string) => {
+    const where = (m: string) => problem(file, n.line, m)
+    if (!KNOWN.has(n.name)) where(`The element <${n.name}> is not supported by the Mule Lab simulator.`)
+    switch (n.name) {
+      case 'flow-ref': if (!n.attrs.name) where('<flow-ref> needs a name'); else if (!app.flows.has(n.attrs.name)) where(`<flow-ref> points at '${n.attrs.name}', but no flow or sub-flow has that name`); break
+      case 'set-variable': case 'remove-variable': if (!n.attrs.variableName) where(`<${n.name}> needs variableName`); break
+      case 'set-payload': if (n.attrs.value === undefined && !n.text.trim()) where('<set-payload> needs a value'); break
+      case 'raise-error': {
+        if (!n.attrs.type) where('<raise-error> needs a type, for example APP:NOT_FOUND')
+        else { const t = normType(n.attrs.type); const ns = typeParts(t).namespace; if (RESERVED_NS.has(ns)) where(`<raise-error> cannot raise ${n.attrs.type}: the namespace ${ns} belongs to a connector or module. Use your own namespace, for example APP:${typeParts(t).identifier}.`) }
+        break
+      }
+      case 'choice': if (!n.children.some((c) => c.name === 'when')) where('<choice> needs at least one <when>'); break
+      case 'when': if (!n.attrs.expression) where('<when> needs an expression'); break
+      case 'http:request': {
+        const cr = n.attrs['config-ref']
+        if (!cr && !n.attrs.url) where('<http:request> needs a config-ref or a url')
+        else if (cr && !app.requests.has(cr)) where(`<http:request> uses config-ref '${cr}', but there is no <http:request-config name="${cr}">`)
+        break
+      }
+      case 'http:listener': {
+        const cr = n.attrs['config-ref']
+        if (!cr || !app.listeners.has(cr)) where(`<http:listener> needs a config-ref that matches an <http:listener-config>${cr ? ` (no config named '${cr}')` : ''}`)
+        else if (n.attrs.path === undefined) where('<http:listener> needs a path')
+        else {
+          const c = app.listeners.get(cr)!
+          for (const m of (n.attrs.allowedMethods ?? '*').split(',')) { const key = `${c.port} ${m.trim().toUpperCase()} ${c.basePath}${n.attrs.path}`; if (seenListen.has(key)) where(`Another flow already listens on ${key}`); seenListen.set(key, flow) }
+        }
+        break
+      }
+      case 'file:listener': if (!n.attrs.directory) where('<file:listener> needs a directory'); break
+      case 'os:store': case 'os:retrieve': case 'os:contains': case 'os:remove': if (!n.attrs.key) where(`<${n.name}> needs a key`); break
+      case 'foreach': case 'async': case 'try': case 'until-successful': case 'scatter-gather': case 'first-successful': break
+    }
+    n.children.forEach((c) => walk(c, file, flow))
+  }
+  for (const f of app.flows.values()) { walk(f.node, f.file, f.name); if (f.kind === 'flow' && !f.source && f.node.children.length === 0) problem(f.file, f.node.line, `The flow '${f.name}' is empty`) }
+  if (app.defaultHandler && !app.globalHandlers.has(app.defaultHandler)) problem(trees[0]?.file ?? muleDir, 1, `The default error handler '${app.defaultHandler}' does not exist`)
+  for (const t of trees) for (const c of t.node.children) if (c.name === 'error-handler') walk(c, t.file, '(global)')
+  return app
+}
+
+// ---------------------------------------------------------------- runtime
+const clone = <T,>(x: T): T => { if (x === undefined) return null as T; try { return JSON.parse(JSON.stringify(x)) as T } catch { return x } }
+const snap = (e: Ev): Snap => ({ payload: clone(e.payload), vars: clone(e.vars), attributes: clone(e.attributes) })
+const THREAD: Record<string, string> = { 'ee:transform': 'cpuIntensive', 'http:request': 'io', 'file:read': 'io', 'file:write': 'io', 'file:move': 'io', 'file:delete': 'io', 'os:store': 'io', 'os:retrieve': 'io', 'os:contains': 'io', 'os:remove': 'io' }
+const short = (s: string, n = 48) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+const mimeOf = (path: string) => (/\.csv$/i.test(path) ? 'application/csv' : /\.json$/i.test(path) ? 'application/json' : 'text/plain')
+const ser = (v: unknown) => (v === null || v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v))
+const newId = () => Math.random().toString(16).slice(2, 10)
+
+class Ctx {
+  steps: Step[] = []; logs: LogLine[] = []; net: NetCall[] = []; ms = 0; seq = 0
+  deferred: (() => void)[] = []
+  thread = 'cpuLight'
+  constructor(public rt: Runtime, public flow: string) {}
+}
+
+export class Runtime {
+  systems: Service[] = defaultSystems()
+  app: App | null = null
+  project: Vfs | null = null
+  server: Vfs = new Vfs()
+  state: 'STOPPED' | 'STARTED' | 'FAILED' = 'STOPPED'
+  logs: LogLine[] = []
+  os = new Map<string, unknown>()
+  processed = new Set<string>()
+  private clock = 0
+
+  // ---- lifecycle
+  deploy(project: Vfs, root: string, server: Vfs): { ok: boolean; problems: Problem[] } {
+    this.project = project; this.server = server
+    this.os.clear(); this.processed.clear()
+    const app = compileApp(project, root)
+    this.logs = []
+    this.sys('INFO', 'Mule Lab runtime is starting')
+    this.sys('INFO', `Deploying application '${app.name}'`)
+    if (app.problems.length) {
+      this.app = null; this.state = 'FAILED'
+      for (const p of app.problems) this.sys('ERROR', `${base(p.file)}:${p.line}  ${p.message}`)
+      this.sys('ERROR', `Failed to deploy '${app.name}': ${app.problems.length} problem${app.problems.length > 1 ? 's' : ''}. Fix them and deploy again.`)
+      return { ok: false, problems: app.problems }
+    }
+    this.app = app; this.state = 'STARTED'
+    for (const f of app.flows.values()) {
+      const s = f.source
+      if (s?.name === 'http:listener') { const c = app.listeners.get(s.attrs['config-ref'])!; this.sys('INFO', `Flow '${f.name}' is listening on http://localhost:${c.port}${c.basePath}${s.attrs.path}${s.attrs.allowedMethods ? ` [${s.attrs.allowedMethods}]` : ''}`) }
+      else if (s?.name === 'file:listener') this.sys('INFO', `Flow '${f.name}' is watching the directory ${s.attrs.directory}`)
+      else this.sys('INFO', `Flow '${f.name}' started${f.kind === 'sub-flow' ? ' (sub-flow)' : ''}`)
+    }
+    this.sys('INFO', `* ${app.name} * default * DEPLOYED *`)
+    return { ok: true, problems: [] }
+  }
+  stop() { if (this.state === 'STARTED') this.sys('INFO', `Application '${this.app?.name}' stopped`); this.state = 'STOPPED'; this.app = null }
+  sys(level: string, msg: string) { this.logs.push({ at: this.clock++, level, thread: 'main', where: 'runtime', event: '', msg }); if (this.logs.length > 600) this.logs.shift() }
+
+  // ---- expressions
+  private bindings(ev: Ev, c: Ctx) {
+    let payload = ev.payload
+    if (typeof payload === 'string') {
+      if (/csv/.test(ev.mediaType)) { try { payload = toPlain(parseCsv(payload)) } catch { /* keep text */ } }
+      else if (/json/.test(ev.mediaType)) { try { payload = JSON.parse(payload) } catch { /* keep text */ } }
+    }
+    const b: Record<string, unknown> = {
+      payload, attributes: ev.attributes ?? {}, vars: ev.vars, correlationId: ev.correlationId, flow: { name: c.flow },
+      message: { payload, attributes: ev.attributes ?? {} }, p: (k: string) => this.app?.props[String(k)] ?? null,
+    }
+    if (ev.error) b.error = errObj(ev.error)
+    return b
+  }
+  private dw(script: string, ev: Ev, c: Ctx, node: XNode): { value: unknown; mime: string; output: string } {
+    try { return runDataWeave(script, this.bindings(ev, c)) }
+    catch (e) { if (e instanceof DwError) throw new MuleErr('MULE:EXPRESSION', `${e.message}${e.line ? ` (script line ${e.line})` : ''}`); throw e }
+  }
+  /** Attribute or text: `#[expression]` is evaluated, anything else is a literal. */
+  private expr(raw: string | undefined, ev: Ev, c: Ctx, node: XNode): unknown {
+    if (raw === undefined) return undefined
+    if (isExpr(raw)) { const inner = raw.trim().slice(2, -1); return this.dw(`%dw 2.0\noutput application/json\n---\n${inner}`, ev, c, node).value }
+    return raw
+  }
+  private exprText(n: XNode | undefined, ev: Ev, c: Ctx): unknown { return n ? this.expr(n.text.trim(), ev, c, n) : undefined }
+
+  // ---- logging and steps
+  private log(c: Ctx, ev: Ev, level: string, msg: string, where: string) {
+    const line = { at: this.clock++, level, thread: `[MuleRuntime].${c.thread}.01`, where, event: ev.correlationId.slice(0, 8), msg }
+    c.logs.push(line); this.logs.push(line); if (this.logs.length > 600) this.logs.shift()
+  }
+  private label(n: XNode): string {
+    const a = n.attrs
+    switch (n.name) {
+      case 'flow-ref': return `flow-ref → ${a.name}`
+      case 'set-variable': return `set-variable ${a.variableName}`
+      case 'remove-variable': return `remove-variable ${a.variableName}`
+      case 'set-payload': return `set-payload ${short(a.value ?? n.text.trim())}`
+      case 'logger': return `logger ${short(a.message ?? '')}`
+      case 'ee:transform': return a['doc:name'] ?? 'Transform Message'
+      case 'when': return `when ${short(a.expression ?? '')}`
+      case 'raise-error': return `raise-error ${a.type}`
+      case 'http:request': return `http:request ${(a.method ?? 'GET').toUpperCase()} ${a.path ?? a.url ?? ''}`
+      case 'http:listener': return `http:listener ${a.path}`
+      case 'file:listener': return `file:listener ${a.directory}`
+      case 'foreach': return 'foreach'
+      case 'on-error-continue': case 'on-error-propagate': return `${n.name}${a.type ? ` ${a.type}` : ' (ANY)'}`
+      case 'os:store': case 'os:retrieve': case 'os:contains': case 'os:remove': return `${n.name} ${short(a.key)}`
+      default: return a['doc:name'] ?? n.name + (a.path ? ` ${a.path}` : '')
+    }
+  }
+  private begin(c: Ctx, n: XNode, ev: Ev, depth: number, file: string, kind = n.name, note?: string): Step {
+    const s: Step = { id: c.seq++, flow: c.flow, path: n.path ?? '', kind, label: this.label(n), file, line: n.line, depth, thread: c.thread, status: 'ok', before: snap(ev), after: snap(ev), note, ms: c.ms }
+    if (THREAD[n.name]) s.thread = THREAD[n.name]
+    c.steps.push(s); return s
+  }
+  private end(c: Ctx, s: Step, ev: Ev) { s.after = snap(ev); s.ms = c.ms - s.ms + 1; c.ms += 1 }
+  private fail(c: Ctx, s: Step, ev: Ev, e: MuleErr) { s.status = 'error'; s.after = snap(ev); s.error = { type: e.type, description: e.description }; s.ms = c.ms - s.ms + 1; c.ms += 1 }
+
+  // ---- execution
+  private exec(nodes: XNode[], ev: Ev, c: Ctx, flow: FlowDef, depth: number) {
+    for (const n of nodes) {
+      if (n.name === 'error-handler') continue
+      const st = this.begin(c, n, ev, depth, flow.file)
+      try { this.run(n, ev, c, flow, depth, st); this.end(c, st, ev) }
+      catch (e) { if (e instanceof MuleErr) { this.fail(c, st, ev, e); throw e } throw e }
+    }
+  }
+  /** Runs a body with an error handler: handlers are tried in the order written and the first match runs. */
+  private handled(body: XNode[], handler: XNode | undefined, ev: Ev, c: Ctx, flow: FlowDef, depth: number) {
+    try { this.exec(body, ev, c, flow, depth) }
+    catch (e) {
+      if (!(e instanceof MuleErr)) throw e
+      const h = handler
+      if (!h) throw e
+      const prevErr = ev.error
+      ev.error = e
+      let chosen: XNode | undefined
+      for (const oe of h.children) {
+        if (oe.name !== 'on-error-continue' && oe.name !== 'on-error-propagate') continue
+        const types = (oe.attrs.type ?? 'ANY').split(',').map(normType)
+        if (!types.some((t) => chain(e.type).includes(t))) continue
+        if (oe.attrs.when !== undefined) {
+          const ok = this.expr(oe.attrs.when, ev, c, oe)
+          if (ok !== true) continue
+        }
+        chosen = oe; break
+      }
+      if (!chosen) { ev.error = prevErr; throw e }
+      const st = this.begin(c, chosen, ev, depth, flow.file, chosen.name, `caught ${e.type}`)
+      try { this.exec(chosen.children, ev, c, flow, depth + 1) }
+      catch (e2) { if (e2 instanceof MuleErr) { this.fail(c, st, ev, e2); throw e2 } throw e2 }
+      this.end(c, st, ev)
+      if (chosen.name === 'on-error-continue') { if (chosen.attrs.logException !== 'false') this.log(c, ev, 'ERROR', `${e.type}: ${e.description}`, chosen.path ?? ''); ev.error = prevErr; return }
+      if (chosen.attrs.logException !== 'false') this.log(c, ev, 'ERROR', `${e.type}: ${e.description}`, chosen.path ?? '')
+      throw e
+    }
+  }
+  private flowErrorHandler(f: FlowDef): XNode | undefined {
+    if (f.handler) return f.handler
+    const g = this.app?.defaultHandler; return g ? this.app?.globalHandlers.get(g) : undefined
+  }
+  private runFlowBody(f: FlowDef, ev: Ev, c: Ctx, depth: number) {
+    const saved = c.flow; c.flow = f.name
+    try { if (f.kind === 'flow') this.handled(f.procs, this.flowErrorHandler(f), ev, c, f, depth); else this.exec(f.procs, ev, c, f, depth) }
+    finally { c.flow = saved }
+  }
+  private copyEv(ev: Ev): Ev { return { payload: clone(ev.payload), mediaType: ev.mediaType, attributes: clone(ev.attributes), vars: clone(ev.vars), correlationId: ev.correlationId, error: ev.error } }
+
+  private run(n: XNode, ev: Ev, c: Ctx, flow: FlowDef, depth: number, st: Step) {
+    const a = n.attrs
+    switch (n.name) {
+      case 'set-payload': {
+        const v = this.expr(a.value ?? n.text.trim(), ev, c, n)
+        ev.payload = v ?? null; ev.mediaType = typeof v === 'string' ? (a.mimeType ?? 'text/plain') : 'application/json'; break
+      }
+      case 'set-variable': ev.vars[a.variableName] = this.expr(a.value ?? n.text.trim(), ev, c, n) ?? null; break
+      case 'remove-variable': delete ev.vars[a.variableName]; break
+      case 'logger': { const m = this.expr(a.message, ev, c, n); this.log(c, ev, (a.level ?? 'INFO').toUpperCase(), ser(m), n.path ?? ''); break }
+      case 'ee:transform': {
+        const msg = n.children.find((x) => x.name === 'ee:message')
+        const sp = msg?.children.find((x) => x.name === 'ee:set-payload')
+        const out: { kind: string; name?: string; r: { value: unknown; mime: string; output: string } }[] = []
+        if (sp) out.push({ kind: 'payload', r: this.dw(sp.text.trim(), ev, c, sp) })
+        const sa = msg?.children.find((x) => x.name === 'ee:set-attributes')
+        if (sa) out.push({ kind: 'attributes', r: this.dw(sa.text.trim(), ev, c, sa) })
+        for (const v of n.children.find((x) => x.name === 'ee:variables')?.children ?? []) if (v.name === 'ee:set-variable') out.push({ kind: 'var', name: v.attrs.variableName, r: this.dw(v.text.trim(), ev, c, v) })
+        for (const o of out) {
+          if (o.kind === 'payload') { if (/json/.test(o.r.mime)) { ev.payload = o.r.value; ev.mediaType = 'application/json' } else { ev.payload = o.r.output; ev.mediaType = o.r.mime } }
+          else if (o.kind === 'attributes') ev.attributes = o.r.value
+          else ev.vars[o.name!] = /json/.test(o.r.mime) ? o.r.value : o.r.output
+        }
+        break
+      }
+      case 'flow-ref': {
+        const t = this.app!.flows.get(a.name)
+        if (!t) throw new MuleErr('MULE:UNKNOWN', `Flow '${a.name}' does not exist`)
+        this.runFlowBody(t, ev, c, depth + 1); break
+      }
+      case 'choice': {
+        let ran = false
+        for (const w of n.children) {
+          if (w.name === 'when') {
+            const ws = this.begin(c, w, ev, depth + 1, flow.file)
+            let v: unknown
+            try { v = this.expr(w.attrs.expression, ev, c, w); if (typeof v !== 'boolean') throw new MuleErr('MULE:EXPRESSION', `The expression of a <when> must return true or false, but it returned ${v === null || v === undefined ? 'null' : typeof v}: ${w.attrs.expression}`) }
+            catch (e) { if (e instanceof MuleErr) { this.fail(c, ws, ev, e); throw e } throw e }
+            ws.note = v ? 'true: this branch runs' : 'false'; this.end(c, ws, ev)
+            if (v) { this.exec(w.children, ev, c, flow, depth + 2); ran = true; break }
+          } else if (w.name === 'otherwise') {
+            const os = this.begin(c, w, ev, depth + 1, flow.file); os.note = 'no when matched'; this.exec(w.children, ev, c, flow, depth + 2); this.end(c, os, ev); ran = true
+          }
+        }
+        if (!ran) st.note = 'no branch ran'
+        break
+      }
+      case 'foreach': {
+        const coll = a.collection !== undefined ? this.expr(a.collection, ev, c, n) : ev.payload
+        const arr = typeof coll === 'string' && /json/.test(ev.mediaType) ? JSON.parse(coll) : coll
+        if (!Array.isArray(arr)) throw new MuleErr('MULE:EXPRESSION', `foreach needs an array to iterate, but got ${arr === null ? 'null' : typeof arr}`)
+        const orig = ev.payload, origType = ev.mediaType, counter = a.counterVariableName ?? 'counter'
+        arr.forEach((item, i) => {
+          ev.payload = item; ev.mediaType = typeof item === 'string' ? 'text/plain' : 'application/json'; ev.vars[counter] = i + 1
+          const is = this.begin(c, n, ev, depth + 1, flow.file, 'foreach-item', `item ${i + 1} of ${arr.length}`); is.label = `item ${i + 1} of ${arr.length}`
+          try { this.exec(n.children, ev, c, flow, depth + 2); this.end(c, is, ev) } catch (e) { if (e instanceof MuleErr) { this.fail(c, is, ev, e); ev.payload = orig; throw e } throw e }
+        })
+        ev.payload = orig; ev.mediaType = origType; st.note = `${arr.length} item${arr.length === 1 ? '' : 's'}`; break
+      }
+      case 'scatter-gather': {
+        const routes = n.children.filter((r) => r.name === 'route')
+        const results: { payload: unknown; attributes: unknown }[] = [], errs: { i: number; e: MuleErr }[] = []
+        routes.forEach((r, i) => {
+          const re = this.copyEv(ev), rs = this.begin(c, r, re, depth + 1, flow.file, 'route', `route ${i + 1} of ${routes.length}, a copy of the event`); rs.label = `route ${i + 1}`
+          try { this.exec(r.children, re, c, flow, depth + 2); this.end(c, rs, re); results[i] = { payload: re.payload, attributes: re.attributes } }
+          catch (e) { if (e instanceof MuleErr) { this.fail(c, rs, re, e); errs.push({ i, e }) } else throw e }
+        })
+        if (errs.length) throw new MuleErr('MULE:COMPOSITE_ROUTING', `Exception(s) were found for route(s): ${errs.map((x) => `${x.i}: ${x.e.description}`).join('; ')}`, errs.map((x) => x.e))
+        ev.payload = results; ev.mediaType = 'application/json'; break
+      }
+      case 'first-successful': {
+        const routes = n.children.filter((r) => r.name === 'route'); let last: MuleErr | null = null
+        for (const [i, r] of routes.entries()) {
+          const re = this.copyEv(ev), rs = this.begin(c, r, re, depth + 1, flow.file, 'route', `try route ${i + 1}`); rs.label = `route ${i + 1}`
+          try { this.exec(r.children, re, c, flow, depth + 2); this.end(c, rs, re); ev.payload = re.payload; ev.mediaType = re.mediaType; ev.vars = re.vars; last = null; break }
+          catch (e) { if (e instanceof MuleErr) { this.fail(c, rs, re, e); last = e } else throw e }
+        }
+        if (last) throw last
+        break
+      }
+      case 'try': this.handled(n.children.filter((k) => k.name !== 'error-handler'), n.children.find((k) => k.name === 'error-handler'), ev, c, flow, depth + 1); break
+      case 'raise-error': throw new MuleErr(normType(a.type), ser(this.expr(a.description, ev, c, n) ?? a.type))
+      case 'async': {
+        const copy = this.copyEv(ev); st.note = 'scheduled; the flow does not wait'
+        c.deferred.push(() => {
+          const saved = c.thread; c.thread = 'async'
+          const as = this.begin(c, n, copy, depth + 1, flow.file, 'async-run', 'runs after the response, on another thread'); as.label = 'async scope runs'
+          try { this.exec(n.children, copy, c, flow, depth + 2); this.end(c, as, copy) } catch (e) { if (e instanceof MuleErr) { this.fail(c, as, copy, e); this.log(c, copy, 'ERROR', `Error inside async (nobody is waiting for it): ${e.description}`, n.path ?? '') } else throw e }
+          c.thread = saved
+        }); break
+      }
+      case 'until-successful': {
+        const max = Number(a.maxRetries ?? 5), delay = Number(a.millisBetweenRetries ?? 60000)
+        let last: MuleErr | null = null
+        for (let i = 0; i <= max; i++) {
+          const re = this.copyEv(ev), rs = this.begin(c, n, re, depth + 1, flow.file, 'attempt', `attempt ${i + 1} of ${max + 1}`); rs.label = `attempt ${i + 1}`
+          try { this.exec(n.children, re, c, flow, depth + 2); this.end(c, rs, re); ev.payload = re.payload; ev.mediaType = re.mediaType; ev.attributes = re.attributes; ev.vars = re.vars; last = null; break }
+          catch (e) { if (e instanceof MuleErr) { this.fail(c, rs, re, e); last = e; if (i < max) { c.ms += delay; this.log(c, ev, 'WARN', `Attempt ${i + 1} failed (${e.type}). Retrying in ${delay} ms`, n.path ?? '') } } else throw e }
+        }
+        if (last) throw new MuleErr('MULE:RETRY_EXHAUSTED', `Retry exhausted after ${max + 1} attempts: ${last.description}`, [last])
+        break
+      }
+      case 'http:request': this.httpRequest(n, ev, c); break
+      case 'os:store': {
+        const key = ser(this.expr(a.key, ev, c, n))
+        if (a.failIfPresent === 'true' && this.os.has(key)) throw new MuleErr('OS:KEY_ALREADY_EXISTS', `The key '${key}' already exists in the object store`)
+        const vn = n.children.find((x) => x.name === 'os:value')
+        this.os.set(key, clone(vn ? this.exprText(vn, ev, c) : ev.payload)); break
+      }
+      case 'os:retrieve': {
+        const key = ser(this.expr(a.key, ev, c, n)); let v: unknown
+        if (this.os.has(key)) v = clone(this.os.get(key))
+        else { const d = n.children.find((x) => x.name === 'os:default-value'); if (!d) throw new MuleErr('OS:KEY_NOT_FOUND', `The key '${key}' does not exist in the object store`); v = this.exprText(d, ev, c) }
+        if (a.target) ev.vars[a.target] = v ?? null; else { ev.payload = v ?? null; ev.mediaType = typeof v === 'string' ? 'text/plain' : 'application/json' }
+        break
+      }
+      case 'os:contains': { const has = this.os.has(ser(this.expr(a.key, ev, c, n))); if (a.target) ev.vars[a.target] = has; else { ev.payload = has; ev.mediaType = 'application/json' } break }
+      case 'os:remove': this.os.delete(ser(this.expr(a.key, ev, c, n))); break
+      case 'file:read': {
+        const p = this.filePath(n, ser(this.expr(a.path, ev, c, n))), t = this.server.read(p)
+        if (t === null) throw new MuleErr('FILE:FILE_DOESNT_EXIST', `The file '${p}' does not exist`)
+        ev.payload = t; ev.mediaType = mimeOf(p); ev.attributes = { fileName: base(p), path: p, size: t.length }; break
+      }
+      case 'file:write': {
+        const p = this.filePath(n, ser(this.expr(a.path, ev, c, n))), cn = n.children.find((x) => x.name === 'file:content')
+        const content = ser(cn ? this.exprText(cn, ev, c) : ev.payload)
+        this.server.write(p, a.mode === 'APPEND' ? (this.server.read(p) ?? '') + content : content); break
+      }
+      case 'file:move': {
+        const from = this.filePath(n, ser(this.expr(a.sourcePath, ev, c, n))), to = this.filePath(n, ser(this.expr(a.targetPath, ev, c, n)))
+        if (!this.server.exists(from)) throw new MuleErr('FILE:FILE_DOESNT_EXIST', `The file '${from}' does not exist`)
+        const dest = this.server.isDir(to) ? join(to, base(from)) : to
+        this.server.mv(from, dest); break
+      }
+      case 'file:delete': { const p = this.filePath(n, ser(this.expr(a.path, ev, c, n))); if (!this.server.rm(p, true)) throw new MuleErr('FILE:FILE_DOESNT_EXIST', `The file '${p}' does not exist`); break }
+      default: break   // containers and config elements are handled by their parents
+    }
+  }
+  private filePath(n: XNode, p: string) { const wd = this.app?.fileCfgs.get(n.attrs['config-ref'] ?? '') ?? '/'; return norm(p, wd) }
+
+  private httpRequest(n: XNode, ev: Ev, c: Ctx) {
+    const a = n.attrs, app = this.app!
+    const method = (a.method ?? 'GET').toUpperCase()
+    let host = 'localhost', port = 80, basePath = ''
+    if (a.url) { const m = /^https?:\/\/([^/:]+)(?::(\d+))?(\/.*)?$/.exec(a.url); if (m) { host = m[1]; port = Number(m[2] ?? 80); basePath = m[3] ?? '' } }
+    else { const cfg = app.requests.get(a['config-ref'])!; host = cfg.host; port = cfg.port; basePath = cfg.basePath }
+    let path = String(this.expr(a.path ?? '', ev, c, n) ?? '')
+    const child = (nm: string) => n.children.find((x) => x.name === nm)
+    const up = this.exprText(child('http:uri-params'), ev, c) as Record<string, unknown> | undefined
+    if (up) path = path.replace(/\{([^}]+)\}/g, (_, k: string) => encodeURIComponent(ser(up[k])))
+    const qp = this.exprText(child('http:query-params'), ev, c) as Record<string, unknown> | undefined
+    const headers = (this.exprText(child('http:headers'), ev, c) ?? {}) as Record<string, string>
+    const bodyNode = child('http:body')
+    let body: unknown = bodyNode ? this.exprText(bodyNode, ev, c) : (['POST', 'PUT', 'PATCH'].includes(method) ? ev.payload : null)
+    if (typeof body === 'string' && /json/.test(ev.mediaType) && !bodyNode) { try { body = JSON.parse(body) } catch { /* keep */ } }
+    const fullPath = (basePath + path).replace(/\/{2,}/g, '/')
+    const query: Record<string, string> = {}; if (qp) for (const [k, v] of Object.entries(qp)) query[k] = ser(v)
+    const qs = Object.keys(query).length ? '?' + Object.entries(query).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&') : ''
+    const url = `http://${host}:${port}${fullPath}${qs}`
+    const mapErr = (e: MuleErr): MuleErr => { for (const m of n.children.filter((x) => x.name === 'error-mapping')) { const src = m.attrs.sourceType ? normType(m.attrs.sourceType) : 'ANY'; if (chain(e.type).includes(src)) return new MuleErr(normType(m.attrs.targetType), e.description, [e]) } return e }
+    const svc = this.systems.find((s) => s.host === host && s.port === port)
+    const fail = (e: MuleErr, status = 0, ms = 1): never => { c.net.push({ system: svc?.id ?? `${host}:${port}`, method, url, status, ms }); throw mapErr(e) }
+    if (!svc || !svc.up) fail(new MuleErr('HTTP:CONNECTIVITY', `HTTP ${method} on resource '${url}' failed: Connection refused (${svc ? `${svc.name} is down` : `nothing is listening on ${host}:${port}`}).`), 0, 1)
+    if (svc!.slow) { c.ms += 5000; fail(new MuleErr('HTTP:TIMEOUT', `HTTP ${method} on resource '${url}' failed: Response timeout of 5000 ms exceeded.`), 0, 5000) }
+    svc!.calls++
+    let res: { status: number; body: unknown; headers?: Record<string, string> }
+    if (svc!.failNext > 0) { svc!.failNext--; res = { status: 503, body: { message: 'Service temporarily unavailable' } } }
+    else res = svc!.handle({ method, path: fullPath, query, headers, body } as HttpReq, svc!)
+    c.ms += 40
+    svc!.log.push({ at: this.clock++, method, path: fullPath + qs, status: res.status })
+    c.net.push({ system: svc!.id, method, url, status: res.status, ms: 40 })
+    if (res.status >= 400) {
+      const known = STATUS[res.status]
+      fail(known ? new MuleErr(`HTTP:${known[0]}`, `HTTP ${method} on resource '${url}' failed: ${known[1]} (${res.status}).`) : new MuleErr('MULE:UNKNOWN', `HTTP ${method} on resource '${url}' failed with status ${res.status}.`), res.status, 40)
+    }
+    const resp: Ev = { ...ev, payload: res.body, mediaType: 'application/json', attributes: { statusCode: res.status, reasonPhrase: REASON[res.status] ?? '', headers: { 'content-type': 'application/json', ...(res.headers ?? {}) } }, vars: ev.vars }
+    if (a.target) ev.vars[a.target] = a.targetValue ? this.expr(a.targetValue, resp, c, n) : { payload: res.body, attributes: resp.attributes }
+    else { ev.payload = res.body; ev.mediaType = 'application/json'; ev.attributes = resp.attributes }
+  }
+
+  // ---- entry points
+  private result(c: Ctx, ev: Ev, err?: MuleErr): RunResult {
+    while (c.deferred.length) c.deferred.shift()!()
+    return { steps: c.steps, logs: c.logs, net: c.net, ms: c.ms, flow: c.flow, ok: !err, error: err ? { type: err.type, description: err.description } : undefined }
+  }
+
+  /** Sends an HTTP request to the deployed application's listeners. */
+  request(req: { method: string; path: string; query?: Record<string, string>; headers?: Record<string, string>; body?: string; port?: number }): HttpResult {
+    const empty = (status: number, body: string): HttpResult => ({ status, headers: { 'content-type': 'application/json' }, body, steps: [], logs: [], net: [], ms: 0, flow: '', ok: status < 400 })
+    const app = this.app
+    if (this.state !== 'STARTED' || !app) return empty(0, 'curl: (7) Failed to connect to localhost port 8081: Connection refused. Deploy the application first.')
+    const method = req.method.toUpperCase(), headers: Record<string, string> = {}
+    for (const [k, v] of Object.entries(req.headers ?? {})) headers[k.toLowerCase()] = v
+    let hit: { f: FlowDef; params: Record<string, string>; cfg: Conn } | null = null, methodMismatch = false
+    for (const f of app.flows.values()) {
+      const s = f.source; if (s?.name !== 'http:listener') continue
+      const cfg = app.listeners.get(s.attrs['config-ref']); if (!cfg || cfg.port !== (req.port ?? 8081)) continue
+      const tpl = (cfg.basePath + s.attrs.path).replace(/\/{2,}/g, '/').split('/').filter(Boolean), got = req.path.split('/').filter(Boolean)
+      const params: Record<string, string> = {}; let ok = true
+      for (let i = 0; i < tpl.length; i++) {
+        if (tpl[i] === '*') { ok = true; break }
+        if (i >= got.length) { ok = false; break }
+        if (/^\{.+\}$/.test(tpl[i])) params[tpl[i].slice(1, -1)] = decodeURIComponent(got[i]); else if (tpl[i] !== got[i]) { ok = false; break }
+        if (i === tpl.length - 1 && got.length > tpl.length) ok = false
+      }
+      if (!ok) continue
+      const allowed = (s.attrs.allowedMethods ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean)
+      if (allowed.length && !allowed.includes(method)) { methodMismatch = true; continue }
+      hit = { f, params, cfg }; break
+    }
+    if (!hit) return empty(methodMismatch ? 405 : 404, JSON.stringify({ message: methodMismatch ? `Method ${method} is not allowed for ${req.path}` : `No listener for endpoint: ${req.path}` }))
+    const { f, params } = hit
+    const ct = headers['content-type'] ?? ''
+    let payload: unknown = req.body ?? null
+    if (typeof payload === 'string' && /json/.test(ct)) { try { payload = JSON.parse(payload) } catch { return empty(400, JSON.stringify({ message: 'The request body is not valid JSON' })) } }
+    const query = req.query ?? {}
+    const qs = Object.keys(query).length ? '?' + Object.entries(query).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&') : ''
+    const ev: Ev = {
+      payload, mediaType: ct || (payload === null ? 'application/java' : 'text/plain'), vars: {}, correlationId: headers['x-correlation-id'] ?? newId() + '-' + newId(),
+      attributes: { method, requestPath: req.path, requestUri: req.path + qs, queryString: qs.slice(1), uriParams: params, queryParams: query, headers, version: 'HTTP/1.1', scheme: 'http', remoteAddress: '/127.0.0.1:52144', localAddress: `localhost/127.0.0.1:${hit.cfg.port}` },
+    }
+    const c = new Ctx(this, f.name)
+    const src = this.begin(c, f.source!, ev, 0, f.file, 'http:listener', 'request received'); src.label = `http:listener ${method} ${req.path}`; this.end(c, src, ev)
+    let err: MuleErr | undefined
+    try { this.runFlowBody(f, ev, c, 0) } catch (e) { if (e instanceof MuleErr) err = e; else throw e }
+    const lst = f.source!
+    const respNode = lst.children.find((x) => x.name === (err ? 'http:error-response' : 'http:response'))
+    if (err) ev.error = err
+    let status = err ? 500 : 200, body: unknown = ev.payload, hdrs: Record<string, unknown> = {}
+    try {
+      if (respNode) {
+        if (respNode.attrs.statusCode !== undefined) status = Number(this.expr(respNode.attrs.statusCode, ev, c, respNode))
+        const bn = respNode.children.find((x) => x.name === 'http:body'); if (bn) body = this.exprText(bn, ev, c)
+        const hn = respNode.children.find((x) => x.name === 'http:headers'); if (hn) hdrs = (this.exprText(hn, ev, c) ?? {}) as Record<string, unknown>
+      }
+    } catch (e) { if (e instanceof MuleErr) { status = 500; body = { message: e.description } } else throw e }
+    const text = typeof body === 'string' ? body : body === null || body === undefined ? '' : JSON.stringify(body)
+    const resHeaders: Record<string, string> = { 'content-type': typeof body === 'string' ? (ev.mediaType.startsWith('application/') || ev.mediaType.startsWith('text/') ? ev.mediaType : 'text/plain') : 'application/json', 'content-length': String(text.length), 'x-correlation-id': ev.correlationId }
+    for (const [k, v] of Object.entries(hdrs)) resHeaders[k.toLowerCase()] = ser(v)
+    const r = this.result(c, ev, err)
+    this.log(c, ev, err ? 'WARN' : 'INFO', `${method} ${req.path} → ${status} in ${c.ms} ms`, f.name)
+    return { ...r, status, headers: resHeaders, body: text, logs: c.logs }
+  }
+
+  /** Looks at the watched directories on the server and runs the file flows for new files. */
+  poll(): FileRun[] {
+    const app = this.app; const runs: FileRun[] = []
+    if (this.state !== 'STARTED' || !app) return runs
+    for (const f of app.flows.values()) {
+      const s = f.source; if (s?.name !== 'file:listener') continue
+      const wd = app.fileCfgs.get(s.attrs['config-ref'] ?? '') ?? '/', dir = norm(s.attrs.directory, wd)
+      for (const e of this.server.list(dir)) {
+        if (e.type !== 'file') continue
+        const p = join(dir, e.name), key = `${p}@${this.server.mtime(p)}`
+        if (this.processed.has(key)) continue
+        this.processed.add(key)
+        const content = this.server.read(p) ?? ''
+        const ev: Ev = { payload: content, mediaType: mimeOf(p), vars: {}, correlationId: newId() + '-' + newId(), attributes: { fileName: e.name, path: p, size: e.size, directory: dir } }
+        const c = new Ctx(this, f.name)
+        const src = this.begin(c, s, ev, 0, f.file, 'file:listener', `new file ${e.name}`); src.label = `file:listener new file ${e.name}`; this.end(c, src, ev)
+        let err: MuleErr | undefined
+        try { this.runFlowBody(f, ev, c, 0) } catch (x) { if (x instanceof MuleErr) err = x; else throw x }
+        if (!err && this.server.exists(p)) {
+          if (s.attrs.moveToDirectory) this.server.mv(p, join(norm(s.attrs.moveToDirectory, wd), e.name))
+          else if (s.attrs.autoDelete === 'true') this.server.rm(p)
+        }
+        const r = this.result(c, ev, err)
+        this.log(c, ev, err ? 'ERROR' : 'INFO', `File ${e.name} ${err ? 'failed: ' + err.description : 'processed'}`, f.name)
+        runs.push({ ...r, logs: c.logs, file: p })
+      }
+    }
+    return runs
+  }
+}

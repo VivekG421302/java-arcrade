@@ -1,0 +1,211 @@
+// Headless check of the Mule Lab runtime (src/courses/mulesoft/engine) and of every lab (solutions pass, starters do not).
+// Run: npm run verify:mule
+import { build } from 'esbuild'
+import { pathToFileURL } from 'node:url'
+
+const out = '/tmp/mulelab.bundle.mjs'
+await build({ entryPoints: ['src/courses/mulesoft/engine/index.ts'], bundle: true, format: 'esm', outfile: out, platform: 'node', logLevel: 'error' })
+const E = await import(pathToFileURL(out).href)
+const { Runtime, Vfs, chain } = E
+
+let checks = 0, bad = 0
+const ok = (cond, msg) => { checks++; if (!cond) { bad++; console.log('FAIL:', msg) } }
+const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}\n   got  ${JSON.stringify(a)}\n   want ${JSON.stringify(b)}`)
+
+const LISTEN = '<http:listener-config name="L"><http:listen-connection host="0.0.0.0" port="8081"/></http:listener-config>'
+const REQ = (n, port) => `<http:request-config name="${n}"><http:request-connection host="localhost" port="${port}"/></http:request-config>`
+const wrap = (body, extra = '') => `<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:file="http://www.mulesoft.org/schema/mule/file">\n${LISTEN}\n${extra}\n${body}\n</mule>`
+function boot(xml, { res = {}, server } = {}) {
+  const p = new Vfs({ '/p/pom.xml': '<project><artifactId>t-app</artifactId></project>', '/p/src/main/mule/app.xml': xml, ...res })
+  const rt = new Runtime()
+  const d = rt.deploy(p, '/p', server ?? new Vfs())
+  return { rt, d, p }
+}
+const get = (rt, path, query, headers) => rt.request({ method: 'GET', path, query, headers })
+const post = (rt, path, body, headers = { 'content-type': 'application/json' }) => rt.request({ method: 'POST', path, body: typeof body === 'string' ? body : JSON.stringify(body), headers })
+
+// ---- 1. hello
+{
+  const { rt, d } = boot(wrap('<flow name="hello"><http:listener config-ref="L" path="/hello"/><set-payload value="Hello Mule!"/></flow>'))
+  ok(d.ok, 'hello deploys'); const r = get(rt, '/hello')
+  eq([r.status, r.body], [200, 'Hello Mule!'], 'hello response')
+  eq(r.steps.map((s) => s.kind), ['http:listener', 'set-payload'], 'hello trace kinds')
+  eq(r.steps[1].before.payload, null, 'payload before set-payload'); eq(r.steps[1].after.payload, 'Hello Mule!', 'payload after set-payload')
+  eq(get(rt, '/nope').status, 404, 'unknown path is 404'); ok(get(rt, '/nope').body.includes('No listener'), '404 message')
+}
+// ---- 2. greeting: choice, query params, custom error, error-response
+const GREET = wrap(`<flow name="greet"><http:listener config-ref="L" path="/greetings/{name}" allowedMethods="GET"><http:error-response statusCode="#[vars.httpStatus default 500]"><http:body>#[payload]</http:body></http:error-response></http:listener>
+  <set-variable variableName="lang" value="#[attributes.queryParams.lang default 'en']"/>
+  <choice><when expression="#[vars.lang == 'en']"><set-payload value="#['Hello ' ++ attributes.uriParams.name]"/></when>
+  <when expression="#[vars.lang == 'hi']"><set-payload value="#['Namaste ' ++ attributes.uriParams.name]"/></when>
+  <otherwise><raise-error type="APP:UNSUPPORTED_LANGUAGE" description="#['Unsupported language: $(vars.lang)']"/></otherwise></choice>
+  <error-handler><on-error-propagate type="APP:UNSUPPORTED_LANGUAGE"><set-variable variableName="httpStatus" value="#[400]"/><set-payload value="#[{ error: error.description }]"/></on-error-propagate></error-handler></flow>`)
+{
+  const { rt, d } = boot(GREET); ok(d.ok, 'greet deploys: ' + JSON.stringify(d.problems))
+  eq(get(rt, '/greetings/Asha').body, 'Hello Asha', 'default language is en')
+  eq(get(rt, '/greetings/Asha', { lang: 'hi' }).body, 'Namaste Asha', 'hindi')
+  const bad = get(rt, '/greetings/Asha', { lang: 'xx' })
+  eq([bad.status, bad.body], [400, '{"error":"Unsupported language: xx"}'], 'unsupported language maps to 400 through on-error-propagate + error-response')
+  eq(post(rt, '/greetings/Asha', {}).status, 405, 'method not allowed')
+  const ch = get(rt, '/greetings/Asha', { lang: 'hi' }).steps.filter((s) => s.kind === 'when').map((s) => s.note)
+  eq(ch, ['false', 'true: this branch runs'], 'trace shows each when being evaluated in order')
+}
+// ---- 3. transform
+{
+  const { rt, d } = boot(wrap(`<flow name="sum"><http:listener config-ref="L" path="/sum" allowedMethods="POST"/>
+   <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ count: sizeOf(payload.items), total: sum(payload.items map ($.qty * $.price)), note: "Order $(payload.id)" }]]></ee:set-payload></ee:message>
+   <ee:variables><ee:set-variable variableName="orderId"><![CDATA[%dw 2.0
+output application/json
+---
+payload.id]]></ee:set-variable></ee:variables></ee:transform></flow>`))
+  ok(d.ok, 'transform deploys'); const r = post(rt, '/sum', { id: 'O-9', items: [{ qty: 2, price: 10 }, { qty: 1, price: 5.5 }] })
+  eq(JSON.parse(r.body), { count: 2, total: 25.5, note: 'Order O-9' }, 'transform computes'); eq(r.steps[1].after.vars.orderId, 'O-9', 'transform sets variable')
+  ok(r.steps[1].thread === 'cpuIntensive', 'transform runs on the CPU intensive pool')
+  const badj = post(rt, '/sum', '{nope'); eq(badj.status, 400, 'invalid JSON body is rejected')
+  const e = post(rt, '/sum', { id: 'x', items: [{ qty: 'a', price: 1 }] }); ok(e.status === 500, 'a script error with no handler is a 500'); ok(e.steps.some((s) => s.status === 'error' && s.error.type === 'MULE:EXPRESSION'), 'script errors are MULE:EXPRESSION')
+}
+// ---- 4. http:request to a system, errors, error mapping
+const CUST = (handlers) => wrap(`<flow name="profile"><http:listener config-ref="L" path="/customers/{id}"/>
+  <http:request config-ref="C" method="GET" path="/customers/{id}"><http:uri-params>#[{ id: attributes.uriParams.id }]</http:uri-params></http:request>
+  <set-payload value="#[{ id: payload.id, name: payload.name, tier: payload.tier }]"/>${handlers}</flow>`, REQ('C', 8082))
+{
+  const { rt, d } = boot(CUST('')); ok(d.ok, 'customer flow deploys: ' + JSON.stringify(d.problems))
+  const r = get(rt, '/customers/C-1001'); eq(JSON.parse(r.body), { id: 'C-1001', name: 'Ada Lovelace', tier: 'gold' }, 'profile through the Customers System API')
+  eq(r.net.length, 1, 'one network call recorded'); eq(r.steps[1].after.attributes.statusCode, 200, 'response attributes carry the status code')
+  const nf = get(rt, '/customers/C-9'); eq(nf.status, 500, '404 from the system is an error, unhandled -> 500'); ok(nf.steps.some((s) => s.error?.type === 'HTTP:NOT_FOUND'), 'HTTP:NOT_FOUND raised')
+  rt.systems.find((s) => s.id === 'customers-api').up = false
+  ok(get(rt, '/customers/C-1001').steps.some((s) => s.error?.type === 'HTTP:CONNECTIVITY'), 'a system that is down raises HTTP:CONNECTIVITY')
+  rt.systems.find((s) => s.id === 'customers-api').up = true; rt.systems.find((s) => s.id === 'customers-api').slow = true
+  const sl = get(rt, '/customers/C-1001'); ok(sl.steps.some((s) => s.error?.type === 'HTTP:TIMEOUT'), 'a slow system raises HTTP:TIMEOUT'); ok(sl.ms >= 5000, 'a timeout costs simulated time')
+}
+// ---- 5. handler order and the real error chain
+{
+  eq(chain('HTTP:UNAUTHORIZED'), ['HTTP:UNAUTHORIZED', 'MULE:CLIENT_SECURITY', 'MULE:SECURITY', 'ANY'], 'real parent chain of HTTP:UNAUTHORIZED')
+  eq(chain('APP:X'), ['APP:X', 'ANY'], 'custom errors sit directly under ANY')
+  const mk = (first, second) => wrap(`<flow name="f"><http:listener config-ref="L" path="/f"/><raise-error type="MULE:CLIENT_SECURITY" description="nope"/><error-handler>
+     ${first}${second}</error-handler></flow>`)
+  const any = '<on-error-continue type="ANY"><set-payload value="ANY handler"/></on-error-continue>'
+  const spec = '<on-error-continue type="MULE:CLIENT_SECURITY"><set-payload value="specific handler"/></on-error-continue>'
+  const parent = '<on-error-continue type="MULE:SECURITY"><set-payload value="parent handler"/></on-error-continue>'
+  eq(get(boot(mk(any, spec)).rt, '/f').body, 'ANY handler', 'ANY written first wins: first match in written order')
+  eq(get(boot(mk(spec, any)).rt, '/f').body, 'specific handler', 'specific handler written first wins')
+  eq(get(boot(mk(parent, any)).rt, '/f').body, 'parent handler', 'a handler for a parent type matches its child')
+  const by = wrap(`<flow name="f"><http:listener config-ref="L" path="/f"/><raise-error type="APP:A" description="a"/><error-handler>
+     <on-error-continue type="APP:B, APP:A"><set-payload value="listed"/></on-error-continue></error-handler></flow>`)
+  eq(get(boot(by).rt, '/f').body, 'listed', 'a type list matches any listed type')
+  const wh = wrap(`<flow name="f"><http:listener config-ref="L" path="/f"/><raise-error type="APP:A" description="boom"/><error-handler>
+     <on-error-continue type="ANY" when="#[error.description == 'other']"><set-payload value="when-no"/></on-error-continue>
+     <on-error-continue type="ANY" when="#[error.errorType.namespace == 'APP']"><set-payload value="when-yes"/></on-error-continue></error-handler></flow>`)
+  eq(get(boot(wh).rt, '/f').body, 'when-yes', 'when expressions can read the error')
+  const unmatched = wrap(`<flow name="f"><http:listener config-ref="L" path="/f"/><raise-error type="APP:A" description="x"/><error-handler><on-error-continue type="APP:B"><set-payload value="no"/></on-error-continue></error-handler></flow>`)
+  eq(get(boot(unmatched).rt, '/f').status, 500, 'no matching handler: the error propagates')
+  // continue vs propagate at the listener
+  const cont = wrap(`<flow name="f"><http:listener config-ref="L" path="/f"><http:response statusCode="201"/><http:error-response statusCode="502"/></http:listener><raise-error type="APP:A" description="x"/><error-handler><on-error-continue type="APP:A"><set-payload value="recovered"/></on-error-continue></error-handler></flow>`)
+  eq([get(boot(cont).rt, '/f').status], [201], 'on-error-continue returns the success response')
+  const prop = cont.replace('on-error-continue', 'on-error-propagate').replace('</on-error-continue>', '</on-error-propagate>')
+  eq([get(boot(prop).rt, '/f').status], [502], 'on-error-propagate returns the error response')
+}
+// ---- 6. validation problems, like Studio
+{
+  const prob = (xml, res) => boot(xml, { res }).d.problems.map((p) => p.message)
+  ok(prob(wrap('<flow name="f"><http:listener config-ref="L" path="/f"/><raise-error type="HTTP:BAD" description="x"/></flow>')).some((m) => m.includes('belongs to a connector')), 'raise-error with the HTTP namespace is rejected')
+  ok(prob(wrap('<flow name="f"><flow-ref name="ghost"/></flow>')).some((m) => m.includes("'ghost'")), 'flow-ref to a missing flow')
+  ok(prob(wrap('<flow name="f"><frobnicate/></flow>')).some((m) => m.includes('not supported')), 'unknown element')
+  ok(prob(wrap('<flow name="f"><http:listener config-ref="NOPE" path="/f"/></flow>')).some((m) => m.includes('config-ref')), 'listener with a missing config')
+  ok(prob(wrap('<flow name="f"><logger message="x"/></flow><flow name="f"><logger message="y"/></flow>')).some((m) => m.includes('unique')), 'duplicate flow name')
+  ok(prob(wrap('<flow name="f"><http:listener config-ref="L" path="${missing.path}"/></flow>')).some((m) => m.includes('placeholder')), 'unresolved placeholder')
+  ok(prob('<mule><flow name="a"></mule>').some((m) => m.includes('XML error')), 'malformed XML is reported')
+  const props = boot(wrap('<flow name="f"><http:listener config-ref="L" path="${api.path}"/><set-payload value="${api.greeting}"/></flow>', '<configuration-properties file="config.yaml"/>'),
+    { res: { '/p/src/main/resources/config.yaml': 'api:\n  path: "/cfg"\n  greeting: hi # comment\n' } })
+  ok(props.d.ok, 'properties resolve: ' + JSON.stringify(props.d.problems)); eq(get(props.rt, '/cfg').body, 'hi', 'placeholders come from config.yaml')
+}
+// ---- 7. scatter-gather
+const SG = (r2) => wrap(`<flow name="s"><http:listener config-ref="L" path="/s"/>
+  <scatter-gather><route><http:request config-ref="C" method="GET" path="/customers/C-1001"/></route>
+  <route>${r2}</route></scatter-gather>
+  <set-payload value="#[{ customer: payload[0].payload.name, orders: sizeOf(payload[1].payload) }]"/></flow>`, REQ('C', 8082) + REQ('O', 8083))
+const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:query-params>#[{ customerId: \'C-1001\' }]</http:query-params></http:request>'
+{
+  const { rt, d } = boot(SG(ORD)); ok(d.ok, 'scatter-gather deploys: ' + JSON.stringify(d.problems))
+  eq(JSON.parse(get(rt, '/s').body), { customer: 'Ada Lovelace', orders: 2 }, 'payload is an array of messages in route order')
+  rt.systems.find((s) => s.id === 'orders-api').up = false
+  const r = get(rt, '/s'); eq(r.status, 500, 'one failing route fails the whole router'); ok(r.steps.some((s) => s.error?.type === 'MULE:COMPOSITE_ROUTING'), 'MULE:COMPOSITE_ROUTING')
+  const safe = boot(SG(`<try>${ORD}<error-handler><on-error-continue type="ANY"><set-payload value="#[[]]"/></on-error-continue></error-handler></try>`))
+  safe.rt.systems.find((s) => s.id === 'orders-api').up = false
+  eq(JSON.parse(get(safe.rt, '/s').body), { customer: 'Ada Lovelace', orders: 0 }, 'a try with on-error-continue gives a fallback so the router succeeds')
+}
+// ---- 8. foreach, flow-ref, async, until-successful, object store
+{
+  const fe = boot(wrap(`<flow name="f"><http:listener config-ref="L" path="/f" allowedMethods="POST"/><foreach><set-variable variableName="last" value="#[payload.id]"/><logger message="#['item $(vars.counter): $(payload.id)']"/></foreach>
+     <set-payload value="#[{ n: sizeOf(payload), last: vars.last }]"/></flow>`))
+  const r = post(fe.rt, '/f', [{ id: 'a' }, { id: 'b' }, { id: 'c' }]); eq(JSON.parse(r.body), { n: 3, last: 'c' }, 'foreach restores the payload'); eq(r.steps.filter((s) => s.kind === 'foreach-item').length, 3, 'one trace item per iteration')
+  ok(r.logs.some((l) => l.msg === 'item 2: b'), 'logger sees the counter variable')
+  const sub = boot(wrap(`<flow name="m"><http:listener config-ref="L" path="/m"/><set-variable variableName="a" value="1"/><flow-ref name="s"/><set-payload value="#[vars.a ++ '-' ++ vars.b]"/></flow>
+     <sub-flow name="s"><set-variable variableName="b" value="2"/><set-variable variableName="a" value="9"/></sub-flow>`))
+  eq(get(sub.rt, '/m').body, '9-2', 'changes made in a flow-ref persist in the caller')
+  const as = boot(wrap(`<flow name="m"><http:listener config-ref="L" path="/m"/><async><logger message="in async"/><raise-error type="APP:LATE" description="late failure"/></async><set-payload value="done"/></flow>`))
+  const ar = get(as.rt, '/m'); eq([ar.status, ar.body], [200, 'done'], 'an error inside async never reaches the caller'); ok(ar.steps.some((s) => s.kind === 'async-run' && s.status === 'error' && s.thread === 'async'), 'the async run is traced on its own thread')
+  const US = (n) => wrap(`<flow name="u"><http:listener config-ref="L" path="/u" allowedMethods="POST"/><until-successful maxRetries="${n}" millisBetweenRetries="1000"><http:request config-ref="P" method="POST" path="/payments"/></until-successful></flow>`, REQ('P', 8085))
+  const u = boot(US(3)); u.rt.systems.find((s) => s.id === 'payments-api').failNext = 2
+  const ur = post(u.rt, '/u', { amount: 10 }); eq(ur.status, 200, 'until-successful succeeds on attempt 3'); eq(ur.steps.filter((s) => s.kind === 'attempt').length, 3, 'three attempts traced'); ok(ur.ms >= 2000, 'retry delays cost simulated time')
+  const u2 = boot(US(1)); u2.rt.systems.find((s) => s.id === 'payments-api').failNext = 5
+  ok(post(u2.rt, '/u', { amount: 10 }).steps.some((s) => s.error?.type === 'MULE:RETRY_EXHAUSTED'), 'MULE:RETRY_EXHAUSTED when attempts run out')
+  const OS = boot(wrap(`<flow name="o"><http:listener config-ref="L" path="/o" allowedMethods="POST"/>
+     <try><os:store key="#[attributes.headers.'idempotency-key']" failIfPresent="true"><os:value>#[payload]</os:value></os:store><set-payload value="first time"/>
+     <error-handler><on-error-continue type="OS:KEY_ALREADY_EXISTS"><set-payload value="duplicate"/></on-error-continue></error-handler></try></flow>`))
+  const h = { 'content-type': 'application/json', 'idempotency-key': 'k1' }
+  eq([post(OS.rt, '/o', { a: 1 }, h).body, post(OS.rt, '/o', { a: 1 }, h).body, post(OS.rt, '/o', { a: 1 }, { ...h, 'idempotency-key': 'k2' }).body], ['first time', 'duplicate', 'first time'], 'object store failIfPresent makes the receiver idempotent')
+}
+// ---- 9. file listener: CSV in, orders out
+{
+  const server = new Vfs({ '/srv/inbox/.keep': '' })
+  server.rm('/srv/inbox/.keep')
+  const xml = wrap(`<flow name="import"><file:listener config-ref="F" directory="inbox" moveToDirectory="processed"/>
+     <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map { customerId: $.customerId, total: $.total as Number }]]></ee:set-payload></ee:message></ee:transform>
+     <foreach><http:request config-ref="O" method="POST" path="/orders"/></foreach></flow>`, '<file:config name="F"><file:connection workingDir="/srv"/></file:config>' + REQ('O', 8083))
+  const { rt, d } = boot(xml, { server }); ok(d.ok, 'importer deploys: ' + JSON.stringify(d.problems))
+  eq(rt.poll(), [], 'nothing to do on an empty inbox')
+  server.write('/srv/inbox/orders.csv', 'customerId,total\nC-1001,10\nC-1002,20.5\nC-1003,7\n')
+  const runs = rt.poll(); eq(runs.length, 1, 'the new file is picked up'); ok(runs[0].ok, 'import flow succeeded: ' + JSON.stringify(runs[0].error))
+  eq([server.exists('/srv/inbox/orders.csv'), server.exists('/srv/processed/orders.csv')], [false, true], 'the file is moved to processed')
+  eq(rt.systems.find((s) => s.id === 'orders-api').calls, 3, 'one POST per CSV row'); eq(rt.poll(), [], 'a processed file is not read again')
+}
+// ---- 10. unhandled error body, default handler, stopped runtime
+{
+  const { rt } = boot(wrap('<flow name="f"><http:listener config-ref="L" path="/f"/><set-payload value="partial"/><raise-error type="APP:BOOM" description="boom"/></flow>'))
+  const r = get(rt, '/f'); eq([r.status, r.body], [500, 'partial'], 'an unhandled error answers 500 with the payload at that moment')
+  rt.stop(); ok(get(rt, '/f').status === 0, 'a stopped app refuses connections')
+  const g = boot(wrap(`<configuration defaultErrorHandler-ref="G"/><error-handler name="G"><on-error-continue type="ANY"><set-payload value="global"/></on-error-continue></error-handler>
+     <flow name="f"><http:listener config-ref="L" path="/f"/><raise-error type="APP:X" description="x"/></flow>`))
+  eq(get(g.rt, '/f').body, 'global', 'the global default error handler catches flows without their own')
+}
+
+// ---- labs (added once labs exist)
+let labCount = 0
+if (E.LABS) {
+  for (const lab of E.LABS) {
+    labCount++
+    const run = async (files, server) => {
+      const rt = new Runtime(); const p = new Vfs(files); const s = server ? server.clone() : E.makeServer(lab)
+      const d = rt.deploy(p, lab.root, s)
+      return { rt, d, p, s }
+    }
+    const sol = await run({ ...lab.files, ...lab.solution })
+    ok(sol.d.ok, `lab ${lab.id}: the solution deploys: ${JSON.stringify(sol.d.problems)}`)
+    let allPass = true
+    for (const st of lab.steps) { const r = await st.check({ rt: sol.rt, server: sol.s, project: sol.p, deployed: sol.d.ok }); if (!r.ok) { allPass = false; ok(false, `lab ${lab.id}: solution fails step "${st.title}": ${r.msg}`) } }
+    ok(allPass, `lab ${lab.id}: every step passes with the solution`)
+    const start = await run(lab.files)
+    let anyFail = false
+    for (const st of lab.steps) { const r = await st.check({ rt: start.rt, server: start.s, project: start.p, deployed: start.d.ok }); if (!r.ok) anyFail = true }
+    ok(anyFail, `lab ${lab.id}: the starter does not already pass every step`)
+  }
+}
+console.log(`${bad ? 'FAILED' : 'All'} ${checks} checks ${bad ? `(${bad} failed)` : 'passed ✓'}${labCount ? ` (${labCount} labs)` : ''}`)
+process.exit(bad ? 1 : 0)

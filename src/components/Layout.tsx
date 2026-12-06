@@ -198,6 +198,12 @@ function Sidebar({ open, overlay, onClose }: { open: boolean; overlay: boolean; 
           <NavLink to="/projects" className={({ isActive }) => `${link} ${isActive ? active : idle}`}>Projects to build ({content.projects.length})</NavLink>
           </>
           )}
+          {meta.id === 'mulesoft' && (
+          <>
+          <h2 className={heading}>Part 6 · Hands-on</h2>
+          <NavLink to="/lab" className={({ isActive }) => `${link} ${isActive ? active : idle}`}>Mule Lab (9 labs)</NavLink>
+          </>
+          )}
 
         </nav>
   )

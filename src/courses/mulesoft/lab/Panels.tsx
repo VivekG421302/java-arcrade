@@ -1,0 +1,133 @@
+import { CheckCircle2, ChevronDown, Lightbulb, Play, XCircle } from 'lucide-react'
+import { useState } from 'react'
+import ReactMarkdown from 'react-markdown'
+import { SUPPORTED } from '../engine'
+import { LABS } from '../labs'
+import { PRESETS } from './presets'
+import { applySolution, runChecks, save, type Session } from './session'
+
+const btn = 'inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold'
+const md = { code: ({ children }: { children?: React.ReactNode }) => <code className="rounded bg-slate-200 px-1 py-0.5 font-mono text-[0.85em] dark:bg-white/10">{children}</code>, p: ({ children }: { children?: React.ReactNode }) => <span>{children}</span> }
+const Md = ({ t }: { t: string }) => <ReactMarkdown components={md}>{t}</ReactMarkdown>
+
+export function Guide({ s, bump, pick }: { s: Session; bump: () => void; pick: (id: string) => void }) {
+  const lab = s.lab, [busy, setBusy] = useState(false), [confirm, setConfirm] = useState(false)
+  const done = s.checks.filter((c) => c?.ok).length
+  const check = () => { setBusy(true); const r = runChecks(s); s.checks = r; save(s); setBusy(false); bump() }
+  return (
+    <div className="space-y-4 p-3 text-sm">
+      <label className="block"><span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Lab</span>
+        <select value={lab.id} onChange={(e) => pick(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm dark:border-white/15 dark:bg-[#12151b]">
+          {LABS.map((l, i) => <option key={l.id} value={l.id}>{i + 1}. {l.title}</option>)}
+        </select></label>
+      <div><span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">{lab.level}</span><span className="ml-2 text-xs text-slate-500">Modules {lab.modules.join(', ')}</span>
+        <h2 className="mt-1 text-lg font-bold leading-snug">{lab.title}</h2><p className="mt-1 text-slate-600 dark:text-slate-300">{lab.summary}</p></div>
+      <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/[0.07] p-2.5"><div className="text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Your goal</div><div className="mt-0.5"><Md t={lab.goal} /></div></div>
+      <div><div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">What you will see</div>
+        <ul className="list-disc space-y-1 pl-5 text-slate-700 dark:text-slate-300">{lab.learn.map((l, i) => <li key={i}><Md t={l} /></li>)}</ul></div>
+      <div className="rounded-lg border border-slate-200 p-2.5 text-xs dark:border-white/10"><b>Trace tip.</b> <Md t={lab.trace} /></div>
+      <div>
+        <div className="mb-1 flex items-center justify-between"><span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Checks ({done}/{lab.steps.length})</span>
+          <button type="button" onClick={check} disabled={busy} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-500`}><Play size={13} aria-hidden /> Check my work</button></div>
+        <ol className="space-y-1.5">
+          {lab.steps.map((st, i) => {
+            const c = s.checks[i]
+            return (
+              <li key={i} className="flex gap-2 rounded-md border border-slate-200 p-2 dark:border-white/10">
+                {c === null || c === undefined ? <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border border-slate-400" aria-label="not checked yet" /> : c.ok ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-500" aria-label="passed" /> : <XCircle size={16} className="mt-0.5 shrink-0 text-red-500" aria-label="failed" />}
+                <div className="min-w-0"><div>{st.title}</div>{c && !c.ok && <div className="mt-0.5 text-xs text-red-600 dark:text-red-300">{c.msg}</div>}</div>
+              </li>
+            )
+          })}
+        </ol>
+        {done === lab.steps.length && lab.steps.length > 0 && <p role="status" className="mt-2 rounded-md bg-emerald-500/15 p-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">Lab complete. Try breaking something on purpose in the Systems tab and watch the trace.</p>}
+      </div>
+      <details className="rounded-lg border border-slate-200 dark:border-white/10"><summary className="flex cursor-pointer items-center gap-1.5 p-2.5 text-xs font-semibold"><Lightbulb size={14} aria-hidden /> Hints</summary>
+        <ol className="list-decimal space-y-1.5 px-7 pb-2.5 text-xs text-slate-600 dark:text-slate-300">{lab.hints.map((h, i) => <li key={i}><Md t={h} /></li>)}</ol></details>
+      <details className="rounded-lg border border-slate-200 text-xs dark:border-white/10"><summary className="cursor-pointer p-2.5 font-semibold">How faithful is this simulator?</summary>
+        <div className="space-y-2 px-3 pb-3 text-slate-600 dark:text-slate-300">
+          <p>It runs your real Mule XML, but it is a <b>teaching simulator, not Mule</b>. Timings are simulated, thread pools are simplified, and the systems are mocks.</p>
+          <p><b>Supported:</b> {SUPPORTED.join(', ')}. Expressions and transforms run on a DataWeave interpreter that covers the core language.</p>
+          <p><b>Simplified:</b> scatter-gather routes run one after the other and variables set inside a route are not merged back; the error-type hierarchy is only modelled where it is documented (security and connectivity chains, everything else sits under <code>ANY</code>); http:request raises errors only for the common status codes.</p>
+          <p><b>Not here yet:</b> APIKit, Database, Batch, Anypoint MQ, policies and CloudHub deployment. Use Anypoint Studio for those.</p>
+        </div></details>
+      <div className="text-xs">
+        {!confirm ? <button type="button" onClick={() => setConfirm(true)} className="text-slate-500 underline">Stuck? Show the solution</button>
+          : <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-2">This replaces your code with the solution. Try the hints first.
+            <div className="mt-2 flex gap-2"><button type="button" onClick={() => { applySolution(s); setConfirm(false); bump() }} className={`${btn} bg-amber-600 text-white`}>Replace my code</button><button type="button" onClick={() => setConfirm(false)} className={`${btn} border border-slate-300 dark:border-white/20`}>Cancel</button></div></div>}
+      </div>
+    </div>
+  )
+}
+
+export function RequestPanel({ s, bump, open }: { s: Session; bump: () => void; open: () => void }) {
+  const presets = PRESETS[s.lab.id] ?? []
+  const first = presets[0] ?? { method: 'GET', path: '/hello' }
+  const [method, setMethod] = useState(first.method), [path, setPath] = useState(first.path), [query, setQuery] = useState(first.query ?? ''), [headers, setHeaders] = useState(first.headers ?? ''), [body, setBody] = useState(first.body ?? '')
+  const apply = (i: number) => { const p = presets[i]; if (!p) return; setMethod(p.method); setPath(p.path); setQuery(p.query ?? ''); setHeaders(p.headers ?? ''); setBody(p.body ?? '') }
+  const send = () => {
+    const q: Record<string, string> = {}; for (const kv of query.split('&').filter(Boolean)) { const [k, v = ''] = kv.split('='); q[decodeURIComponent(k)] = decodeURIComponent(v) }
+    const h: Record<string, string> = {}; for (const l of headers.split('\n')) { const i = l.indexOf(':'); if (i > 0) h[l.slice(0, i).trim()] = l.slice(i + 1).trim() }
+    const r = s.rt.request({ method, path, query: q, headers: h, body: ['GET', 'HEAD'].includes(method) ? undefined : body })
+    s.last = { kind: 'http', label: `${method} ${path}${query ? '?' + query : ''}`, res: r }; bump(); if (r.steps.length) open()
+  }
+  const last = s.last?.kind === 'http' ? s.last : null, res = last?.res as import('../engine').HttpResult | undefined
+  const field = 'w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-[12.5px] dark:border-white/15 dark:bg-[#12151b]'
+  const ok = res && res.status >= 200 && res.status < 400
+  let bodyText = res?.body ?? ''; try { bodyText = JSON.stringify(JSON.parse(bodyText), null, 2) } catch { /* not JSON */ }
+  return (
+    <div className="space-y-2.5 p-3 text-sm">
+      {s.rt.state !== 'STARTED' && <p role="status" className="rounded-md bg-amber-500/15 p-2 text-xs text-amber-800 dark:text-amber-200">The application is not running. Press <b>Deploy</b> first.</p>}
+      {presets.length > 0 && <label className="block text-xs"><span className="font-bold uppercase tracking-wide text-slate-500">Example requests</span>
+        <select onChange={(e) => apply(Number(e.target.value))} className={`${field} mt-1`}>{presets.map((p, i) => <option key={i} value={i}>{p.name}</option>)}</select></label>}
+      <div className="flex gap-2"><select aria-label="HTTP method" value={method} onChange={(e) => setMethod(e.target.value)} className={`${field} w-24`}>{['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].map((m) => <option key={m}>{m}</option>)}</select>
+        <input aria-label="Path" value={path} onChange={(e) => setPath(e.target.value)} className={`${field} min-w-0 flex-1`} placeholder="/hello" /></div>
+      <input aria-label="Query string" value={query} onChange={(e) => setQuery(e.target.value)} className={field} placeholder="query string, for example lang=hi" />
+      <textarea aria-label="Headers" value={headers} onChange={(e) => setHeaders(e.target.value)} rows={2} className={field} placeholder={'Headers, one per line\nContent-Type: application/json'} />
+      <textarea aria-label="Body" value={body} onChange={(e) => setBody(e.target.value)} rows={4} className={field} placeholder="Request body (JSON)" />
+      <button type="button" onClick={send} className={`${btn} bg-sky-600 text-white hover:bg-sky-500`}><Play size={13} aria-hidden /> Send to http://localhost:8081</button>
+      {res && (
+        <div className="space-y-1.5" aria-live="polite">
+          <div className="flex items-center gap-2 text-xs"><span className={`rounded px-1.5 py-0.5 font-bold ${ok ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/20 text-red-700 dark:text-red-300'}`}>{res.status || 'no connection'}</span><span className="text-slate-500">{last!.label} · {res.ms} ms simulated</span></div>
+          <pre className="max-h-64 overflow-auto rounded-md bg-slate-100 p-2 font-mono text-[12px] dark:bg-black/30">{bodyText || '(empty body)'}</pre>
+          {res.steps.length > 0 && <button type="button" onClick={open} className="text-xs text-sky-600 underline dark:text-sky-400">See how Mule handled it in the Trace tab</button>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function Logs({ s }: { s: Session }) {
+  const color = (l: string) => (l === 'ERROR' ? 'text-red-400' : l === 'WARN' ? 'text-amber-400' : 'text-emerald-400')
+  return (
+    <div role="log" aria-label="Application log" className="h-full overflow-auto bg-[#0b0d11] p-2.5 font-mono text-[12px] text-slate-300">
+      {s.rt.logs.length === 0 && <span className="text-slate-500">Deploy the application to see its log.</span>}
+      {s.rt.logs.map((l, i) => <div key={i} className="whitespace-pre-wrap break-words"><span className={color(l.level)}>{l.level.padEnd(5)}</span> {l.event && <span className="text-slate-500">[{l.event}] </span>}{l.where && l.where !== 'runtime' && <span className="text-sky-300">{l.where}: </span>}{l.msg}</div>)}
+    </div>
+  )
+}
+
+export function Systems({ s, bump }: { s: Session; bump: () => void }) {
+  const [open, setOpen] = useState<string | null>(null)
+  const b = 'rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-100 dark:border-white/15 dark:hover:bg-white/10'
+  return (
+    <div className="space-y-2.5 p-3 text-sm">
+      <p className="text-xs text-slate-500">These are the systems your flows call. Break them on purpose and watch how your error handling reacts.</p>
+      {s.rt.systems.map((x) => (
+        <section key={x.id} className="rounded-lg border border-slate-200 p-2.5 dark:border-white/10" aria-label={x.name}>
+          <div className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${!x.up ? 'bg-red-500' : x.slow || x.failNext ? 'bg-amber-500' : 'bg-emerald-500'}`} aria-hidden />
+            <div className="min-w-0 flex-1"><div className="font-semibold">{x.name}</div><div className="font-mono text-[11px] text-slate-500">localhost:{x.port} · {!x.up ? 'DOWN' : x.slow ? 'UP, slow (times out)' : x.failNext ? `UP, next ${x.failNext} call(s) fail` : 'UP'} · {x.calls} call(s)</div></div></div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <button type="button" className={b} onClick={() => { x.up = !x.up; bump() }}>{x.up ? 'Take down' : 'Bring up'}</button>
+            <button type="button" className={b} onClick={() => { x.slow = !x.slow; bump() }}>{x.slow ? 'Make fast' : 'Make slow'}</button>
+            <button type="button" className={b} onClick={() => { x.failNext = x.failNext ? 0 : 2; bump() }}>{x.failNext ? 'Stop failing' : 'Fail next 2 calls'}</button>
+            <button type="button" className={`${b} inline-flex items-center gap-1`} aria-expanded={open === x.id} onClick={() => setOpen(open === x.id ? null : x.id)}>Calls <ChevronDown size={12} aria-hidden /></button>
+          </div>
+          {open === x.id && <ul className="mt-2 max-h-32 overflow-auto rounded bg-slate-100 p-1.5 font-mono text-[11.5px] dark:bg-black/30">{x.log.length === 0 ? <li className="text-slate-400">No calls yet.</li> : x.log.slice(-12).map((c, i) => <li key={i}>{c.method} {c.path} → {c.status}</li>)}</ul>}
+        </section>
+      ))}
+      <section className="rounded-lg border border-slate-200 p-2.5 text-xs dark:border-white/10"><div className="mb-1 font-bold uppercase tracking-wide text-slate-500">Object Store</div>
+        {s.rt.os.size === 0 ? <span className="text-slate-400">Empty. Flows that use os:store put their keys here.</span> : <ul className="font-mono">{[...s.rt.os.entries()].map(([k, v]) => <li key={k}>{k} → {JSON.stringify(v)}</li>)}</ul>}</section>
+    </div>
+  )
+}

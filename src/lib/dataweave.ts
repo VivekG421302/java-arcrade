@@ -50,7 +50,7 @@ function lex(src: string, line0: number): Tok[] {
       while (i < n && src[i] !== q) {
         if (src[i] === '\\' && i + 1 < n) {
           const d = src[i + 1]
-          s += d === 'n' ? '\n' : d === 't' ? '\t' : d === 'r' ? '\r' : d
+          s += d === 'n' ? '\n' : d === 't' ? '\t' : d === 'r' ? '\r' : d === '$' ? '\u0001' : d
           i += 2
         } else { if (src[i] === '\n') line++; s += src[i++] }
       }
@@ -73,7 +73,7 @@ function lex(src: string, line0: number): Tok[] {
 
 // ---------------------------------------------------------------- AST
 type Node =
-  | { k: 'num'; v: number; line: number } | { k: 'str'; v: string; line: number } | { k: 'bool'; v: boolean; line: number } | { k: 'null'; line: number }
+  | { k: 'num'; v: number; line: number } | { k: 'str'; v: string; line: number } | { k: 'interp'; parts: (string | Node)[]; line: number } | { k: 'bool'; v: boolean; line: number } | { k: 'null'; line: number }
   | { k: 'ph'; n: number; line: number } | { k: 'var'; name: string; line: number }
   | { k: 'arr'; items: Node[]; line: number }
   | { k: 'obj'; ents: ObjEnt[]; line: number }
@@ -104,6 +104,7 @@ class Parser {
   isId(v: string, t = this.tok) { return t.t === 'id' && t.v === v }
   eat() { const t = this.tok; if (t.t !== 'eof') this.i++; return t }
   atEof(): boolean { return this.tok.t === 'eof' }
+  get atEnd() { return this.atEof() }
   fail(msg: string, t = this.tok): never { throw new DwError(msg, t.line) }
   expectOp(v: string) { if (!this.isOp(v)) this.fail(`Expecting '${v}' but found ${this.tok.t === 'eof' ? 'end of script' : `'${this.tok.v}'`}`); return this.eat() }
   expectId(v: string) { if (!this.isId(v)) this.fail(`Expecting '${v}' but found ${this.tok.t === 'eof' ? 'end of script' : `'${this.tok.v}'`}`); return this.eat() }
@@ -231,6 +232,7 @@ class Parser {
         case 'ph': max = Math.max(max, x.n); break
         case 'lam': break
         case 'arr': x.items.forEach(walk); break
+        case 'interp': x.parts.forEach((q) => { if (typeof q !== 'string') walk(q) }); break
         case 'obj': x.ents.forEach((e) => { walk(e.key); walk(e.value); walk(e.spread); e.attrs?.forEach((a) => walk(a.v)) }); break
         case 'sel': walk(x.t); walk(x.idx); break
         case 'exists': walk(x.x); break
@@ -338,7 +340,7 @@ class Parser {
   primary(): Node {
     const t = this.tok
     if (t.t === 'num') { this.eat(); return { k: 'num', v: Number(t.v), line: t.line } }
-    if (t.t === 'str') { this.eat(); return { k: 'str', v: t.v, line: t.line } }
+    if (t.t === 'str') { this.eat(); return this.stringNode(t) }
     if (t.t === 'ph') { this.eat(); return { k: 'ph', n: Number(t.v), line: t.line } }
     if (t.t === 'id') {
       if (t.v === 'true' || t.v === 'false') { this.eat(); return { k: 'bool', v: t.v === 'true', line: t.line } }
@@ -361,6 +363,29 @@ class Parser {
       if (t.v === '{') return this.objectLit()
     }
     this.fail(t.t === 'eof' ? 'The expression is incomplete: the script ends where a value was expected' : `Unexpected '${t.v}'`)
+  }
+  /** A string literal; `$(expression)` inside it is interpolated. */
+  stringNode(t: Tok): Node {
+    const raw = t.v
+    if (!raw.includes('$(')) return { k: 'str', v: raw.replace(/\u0001/g, '$'), line: t.line }
+    const parts: (string | Node)[] = []
+    let i = 0, text = ''
+    while (i < raw.length) {
+      if (raw[i] === '$' && raw[i + 1] === '(') {
+        let d = 1, j = i + 2
+        while (j < raw.length && d > 0) { if (raw[j] === '(') d++; else if (raw[j] === ')') d--; j++ }
+        if (d !== 0) throw new DwError("Unclosed $( in a string", t.line)
+        if (text) { parts.push(text.replace(/\u0001/g, '$')); text = '' }
+        const sub = raw.slice(i + 2, j - 1)
+        const p = new Parser(lex(sub, t.line), sub)
+        const e = p.expr()
+        if (!p.atEof()) throw new DwError(`Unexpected '${p.tok.v}' inside $( )`, t.line)
+        parts.push(e)
+        i = j
+      } else text += raw[i++]
+    }
+    if (text) parts.push(text.replace(/\u0001/g, '$'))
+    return { k: 'interp', parts, line: t.line }
   }
   objectLit(): Node {
     const line = this.expectOp('{').line
@@ -435,6 +460,17 @@ const num = (n: number) => (Number.isFinite(n) ? Number(n.toPrecision(15)) : n)
 const fail = (msg: string, line?: number): never => { throw new DwError(msg, line) }
 const show = (v: Val): string => (v === null ? 'null' : typeof v === 'string' ? JSON.stringify(v) : isFn(v) ? 'a function' : Array.isArray(v) || v instanceof Obj ? JSON.stringify(toPlain(v)) : String(v))
 const desc = (v: Val) => `${typeOf(v)} (${show(v)})`
+
+/** Converts plain JavaScript data (JSON-like, plus functions) into DataWeave values, keeping key order. */
+export function fromPlain(v: unknown): Val {
+  if (v === null || v === undefined) return null
+  if (typeof v === 'boolean' || typeof v === 'number' || typeof v === 'string') return v
+  if (typeof v === 'function') { const f = v as (...a: unknown[]) => unknown; return { kind: 'fn', name: f.name || 'native', call: (a) => fromPlain(f(...a.map(toPlain))) } }
+  if (Array.isArray(v)) return v.map(fromPlain)
+  if (v instanceof Obj) return v
+  if (typeof v === 'object') return new Obj(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, fromPlain(x)] as [string, Val]))
+  return String(v)
+}
 
 export function toPlain(v: Val): unknown {
   if (Array.isArray(v)) return v.map(toPlain)
@@ -535,6 +571,21 @@ function builtins(): Map<string, Fn> {
   def('valuesOf', ([a]) => { const o = objOf(a, 'valuesOf'); return o ? o.e.map((e) => e[1]) : null })
   def('entriesOf', ([a]) => { const o = objOf(a, 'entriesOf'); return o ? o.e.map(([k, v]) => new Obj([['key', k], ['value', v]])) : null })
   def('typeOf', ([a]) => typeOf(a))
+  def('uuid', () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16) })))
+  def('read', ([a, mime]) => {
+    if (typeof a !== 'string') return a
+    const m = typeof mime === 'string' ? mime : 'application/json'
+    if (/json/.test(m)) { try { return fromPlain(JSON.parse(a)) } catch (e) { return fail(`Cannot parse the text as JSON: ${(e as Error).message}`) } }
+    if (/csv/.test(m)) return parseCsv(a)
+    return fail(`read does not support '${m}' in this IDE. Use application/json or application/csv.`)
+  })
+  def('write', ([a, mime]) => {
+    const m = typeof mime === 'string' ? mime : 'application/json'
+    if (/json/.test(m)) return writeJson(a)
+    if (/csv/.test(m)) return writeCsv(a, { sep: ',', header: true })
+    if (/xml/.test(m)) return writeXml(a)
+    return fail(`write does not support '${m}' in this IDE.`)
+  })
   def('abs', ([a]) => (typeof a === 'number' ? Math.abs(a) : fail(`You called the function 'abs' with ${desc(a)}`)))
   def('ceil', ([a]) => (typeof a === 'number' ? Math.ceil(a) : fail(`You called the function 'ceil' with ${desc(a)}`)))
   def('floor', ([a]) => (typeof a === 'number' ? Math.floor(a) : fail(`You called the function 'floor' with ${desc(a)}`)))
@@ -579,6 +630,7 @@ class Interp {
     switch (n.k) {
       case 'num': return n.v
       case 'str': return n.v
+      case 'interp': return n.parts.map((q) => (typeof q === 'string' ? q : toStr(this.ev(q, env)))).join('')
       case 'bool': return n.v
       case 'null': return null
       case 'ph': { const nm = '$'.repeat(n.n); if (!env.hasName(nm)) fail(`'${nm}' can only be used inside a lambda argument such as map, filter or reduce`, n.line); return env.find(nm) as Val }
@@ -751,6 +803,25 @@ class Interp {
 }
 
 // ---------------------------------------------------------------- writers
+export function parseCsv(text: string): Val {
+  const rows: string[][] = []
+  let row: string[] = [], cell = '', q = false
+  const src = text.replace(/\r\n?/g, '\n')
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]
+    if (q) { if (c === '"' && src[i + 1] === '"') { cell += '"'; i++ } else if (c === '"') q = false; else cell += c }
+    else if (c === '"') q = true
+    else if (c === ',') { row.push(cell); cell = '' }
+    else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = '' }
+    else cell += c
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row) }
+  const nonEmpty = rows.filter((r) => !(r.length === 1 && r[0] === ''))
+  if (!nonEmpty.length) return []
+  const head = nonEmpty[0]
+  return nonEmpty.slice(1).map((r) => new Obj(head.map((h, i) => [h, r[i] ?? ''] as [string, Val])))
+}
+
 const jsonNum = (n: number) => String(n)
 function writeJson(v: Val, ind = 0): string {
   const pad = '  '.repeat(ind + 1), end = '  '.repeat(ind)
@@ -788,10 +859,10 @@ function writeXml(v: Val): string {
 }
 
 // ---------------------------------------------------------------- public API
-export interface DwResult { output: string; mime: string }
+export interface DwResult { output: string; mime: string; value: unknown }
 
 /** Runs a DataWeave script (header, `---`, body) and returns the written output. Throws DwError (with a 1-based `line`) on any problem. */
-export function runDataWeave(source: string): DwResult {
+export function runDataWeave(source: string, bindings?: Record<string, unknown>): DwResult {
   const src = source.replace(/\r/g, '')
   const m = /^---[ \t]*$/m.exec(src)
   if (!m) throw new DwError('Missing the --- line that separates the header from the body. A script looks like: %dw 2.0, then output application/json, then ---, then the expression.', 1)
@@ -803,13 +874,15 @@ export function runDataWeave(source: string): DwResult {
   const body = bp.body()
   const env = new Env()
   const it = new Interp(env)
+  if (bindings) for (const [k, v] of Object.entries(bindings)) env.v.set(k, fromPlain(v))
   it.bindDefs(h.defs, env)
   let out: Val
   try { out = it.ev(body, env) } catch (e) { if (e instanceof RangeError) throw new DwError('Stack overflow: a function calls itself too many times. Check that every recursive function has a base case.'); throw e }
   const mime = h.output
-  if (/json/.test(mime)) return { output: writeJson(out) + '\n', mime }
-  if (/csv/.test(mime)) return { output: writeCsv(out, { sep: /separator\s*=\s*"(.)"/.exec(h.outLine)?.[1] ?? ',', header: !/header\s*=\s*false/.test(h.outLine) }), mime }
-  if (/xml/.test(mime)) return { output: writeXml(out), mime }
-  if (/(text|plain)/.test(mime)) return { output: toStr(out) + '\n', mime }
+  const value = toPlain(out)
+  if (/json/.test(mime)) return { output: writeJson(out) + '\n', mime, value }
+  if (/csv/.test(mime)) return { output: writeCsv(out, { sep: /separator\s*=\s*"(.)"/.exec(h.outLine)?.[1] ?? ',', header: !/header\s*=\s*false/.test(h.outLine) }), mime, value }
+  if (/xml/.test(mime)) return { output: writeXml(out), mime, value }
+  if (/(text|plain)/.test(mime)) return { output: toStr(out) + '\n', mime, value }
   throw new DwError(`The output format '${mime}' is not supported in this IDE. Use application/json, application/xml or application/csv.`, 1)
 }

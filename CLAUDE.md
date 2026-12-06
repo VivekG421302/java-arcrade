@@ -19,6 +19,7 @@ npm run dev             # content build + vite
 npm run build           # content build + tsc --noEmit + vite build (must pass)
 npm run verify:devops   # headless end-to-end run of the DevOps module (see below)
 npm run verify:dw       # DataWeave interpreter cases + every MuleSoft exercise (solution passes, starter does not)
+npm run verify:mule     # Mule Lab runtime scenarios + every lab (solution passes all steps, starter does not)
 ```
 
 ## Repo orientation

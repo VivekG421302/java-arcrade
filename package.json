@@ -9,7 +9,8 @@
     "build": "npm run content && tsc --noEmit && vite build",
     "preview": "vite preview",
     "verify:devops": "node scripts/verify-devops.mjs",
-    "verify:dw": "node scripts/verify-dataweave.mjs"
+    "verify:dw": "node scripts/verify-dataweave.mjs",
+    "verify:mule": "node scripts/verify-mulelab.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.17",
