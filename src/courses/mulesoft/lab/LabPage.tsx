@@ -51,7 +51,7 @@ export default function LabPage() {
   const state = s.rt.state
   const chip = state === 'STARTED' ? { t: 'Running on :8081', c: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' } : state === 'FAILED' ? { t: 'Deploy failed', c: 'bg-red-500/20 text-red-700 dark:text-red-300' } : { t: 'Stopped', c: 'bg-slate-500/20 text-slate-600 dark:text-slate-300' }
   const errLines = new Set(s.problems.filter((p) => p.file === s.active).map((p) => p.line))
-  const btn = 'inline-flex min-h-[40px] items-center gap-1.5 rounded-md px-3 text-sm font-semibold'
+  const btn = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-sm font-semibold'
   const pane = 'min-h-0 overflow-auto'
   const tabs: Tab[] = desktop ? RIGHT : ['guide', 'code', 'terminal', ...RIGHT]
   const activeTab = (t: Tab) => (desktop ? t === rTab : t === mTab)
@@ -60,19 +60,19 @@ export default function LabPage() {
   return (
     <div className="flex h-[100dvh] flex-col bg-white text-slate-900 dark:bg-[var(--app-bg,#0f1115)] dark:text-slate-100">
       <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2 dark:border-white/10">
-        <Link to="/" aria-label="Back to the MuleSoft course" className="grid h-10 w-10 place-items-center rounded-md hover:bg-slate-100 dark:hover:bg-white/10"><ArrowLeft size={18} aria-hidden /></Link>
+        <Link to="/" aria-label="Back to the MuleSoft course" data-tip="Back to the course" data-tip-start="" className="grid h-11 w-11 place-items-center rounded-md hover:bg-slate-100 dark:hover:bg-white/10"><ArrowLeft size={18} aria-hidden /></Link>
         <FlaskConical size={18} className="text-sky-500" aria-hidden /><h1 className="text-base font-bold">Mule Lab</h1>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${chip.c}`} role="status">{chip.t}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <button type="button" onClick={doDeploy} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-500`}><Play size={15} aria-hidden /> Deploy</button>
           <button type="button" onClick={() => { s.rt.stop(); bump() }} disabled={state !== 'STARTED'} className={`${btn} border border-slate-300 disabled:opacity-40 dark:border-white/20`}><Square size={14} aria-hidden /> Stop</button>
-          <button type="button" onClick={reset} className={`${btn} border border-slate-300 dark:border-white/20`} aria-label="Reset this lab"><RotateCcw size={14} aria-hidden /></button>
+          <button type="button" onClick={reset} className={`${btn} border border-slate-300 dark:border-white/20`} aria-label="Reset this lab" data-tip="Reset this lab" data-tip-end=""><RotateCcw size={14} aria-hidden /></button>
         </div>
       </header>
 
       {!desktop && (
         <nav aria-label="Lab sections" className="flex shrink-0 gap-1 overflow-x-auto border-b border-slate-200 px-2 py-1.5 dark:border-white/10">
-          {tabs.map((t) => <button key={t} type="button" onClick={() => goTab(t)} aria-pressed={activeTab(t)} className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium ${activeTab(t) ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200'}`}>{LABEL[t]}{t === 'trace' && traceLabel ? ` (${traceLabel})` : ''}</button>)}
+          {tabs.map((t) => <button key={t} type="button" onClick={() => goTab(t)} aria-pressed={activeTab(t)} className={`shrink-0 min-h-[44px] rounded-full px-4 text-sm font-medium ${activeTab(t) ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200'}`}>{LABEL[t]}{t === 'trace' && traceLabel ? ` (${traceLabel})` : ''}</button>)}
         </nav>
       )}
 
@@ -86,18 +86,18 @@ export default function LabPage() {
                 <div className="flex items-center gap-1 overflow-x-auto">
                   {s.open.map((p) => (
                     <span key={p} className={`flex shrink-0 items-center rounded-md border text-xs ${p === s.active ? 'border-sky-500 bg-sky-500/10' : 'border-slate-300 dark:border-white/15'}`}>
-                      <button type="button" onClick={() => openFile(p)} className="px-2.5 py-1.5 font-mono">{p.split('/').pop()}</button>
-                      {s.open.length > 1 && <button type="button" onClick={() => closeFile(p)} aria-label={`Close ${p.split('/').pop()}`} className="px-1.5 py-1.5 text-slate-400 hover:text-slate-700"><X size={12} aria-hidden /></button>}
+                      <button type="button" onClick={() => openFile(p)} className="min-h-[44px] px-2.5 font-mono">{p.split('/').pop()}</button>
+                      {s.open.length > 1 && <button type="button" onClick={() => closeFile(p)} aria-label={`Close ${p.split('/').pop()}`} className="grid min-h-[44px] min-w-[44px] place-items-center text-slate-400 hover:text-slate-700"><X size={12} aria-hidden /></button>}
                     </span>
                   ))}
-                  <select aria-label="Open another file" value="" onChange={(e) => e.target.value && openFile(e.target.value)} className="shrink-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-white/15 dark:bg-[#12151b]">
+                  <select aria-label="Open another file" value="" onChange={(e) => e.target.value && openFile(e.target.value)} className="min-h-[44px] shrink-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-white/15 dark:bg-[#12151b]">
                     <option value="">Open file…</option>{projectFiles(s).map((f) => <option key={f} value={f}>{f.slice(s.lab.root.length + 1)}</option>)}
                   </select>
                 </div>
                 <div className="min-h-[220px] flex-1"><Editor value={s.local.read(s.active) ?? ''} onChange={edit} lang={langOf(s.active)} errorLines={errLines} gotoLine={s.goto} /></div>
-                <div role="region" aria-label="Problems" className={`max-h-24 shrink-0 overflow-auto rounded-md border p-1.5 text-xs ${s.problems.length ? 'border-red-500/50 bg-red-500/[0.06]' : 'border-emerald-500/40 bg-emerald-500/[0.06]'}`}>
+                <div role="region" aria-label="Problems" className={`max-h-32 shrink-0 overflow-auto rounded-md border p-1.5 text-xs ${s.problems.length ? 'border-red-500/50 bg-red-500/[0.06]' : 'border-emerald-500/40 bg-emerald-500/[0.06]'}`}>
                   {s.problems.length === 0 ? <span className="text-emerald-700 dark:text-emerald-300">No problems. The configuration is valid.</span>
-                    : s.problems.map((p, i) => <button key={i} type="button" onClick={() => openFile(p.file, p.line)} className="block w-full text-left hover:underline"><b className="text-red-600 dark:text-red-300">{p.file.split('/').pop()}:{p.line}</b> {p.message}</button>)}
+                    : s.problems.map((p, i) => <button key={i} type="button" onClick={() => openFile(p.file, p.line)} className="block min-h-[44px] w-full py-1 text-left hover:underline"><b className="text-red-600 dark:text-red-300">{p.file.split('/').pop()}:{p.line}</b> {p.message}</button>)}
                 </div>
               </div>
             )}
@@ -109,7 +109,7 @@ export default function LabPage() {
           <section aria-label="Run and inspect" className="flex min-h-0 flex-col border-slate-200 lg:border-l dark:border-white/10">
             {desktop && (
               <div role="tablist" aria-label="Panels" className="flex shrink-0 gap-1 overflow-x-auto border-b border-slate-200 px-2 py-1.5 dark:border-white/10">
-                {RIGHT.map((t) => <button key={t} type="button" role="tab" aria-selected={rTab === t} onClick={() => goTab(t)} className={`shrink-0 rounded-md px-3 py-1.5 text-sm font-medium ${rTab === t ? 'bg-sky-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-white/10'}`}>{LABEL[t]}{t === 'trace' && traceLabel ? ` (${traceLabel})` : ''}</button>)}
+                {RIGHT.map((t) => <button key={t} type="button" role="tab" aria-selected={rTab === t} onClick={() => goTab(t)} className={`shrink-0 min-h-[44px] rounded-md px-3 text-sm font-medium ${rTab === t ? 'bg-sky-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-white/10'}`}>{LABEL[t]}{t === 'trace' && traceLabel ? ` (${traceLabel})` : ''}</button>)}
               </div>
             )}
             <div className="min-h-0 flex-1 overflow-auto">

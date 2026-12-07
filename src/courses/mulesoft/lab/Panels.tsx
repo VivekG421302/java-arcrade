@@ -6,7 +6,7 @@ import { LABS } from '../labs'
 import { PRESETS } from './presets'
 import { applySolution, runChecks, save, type Session } from './session'
 
-const btn = 'inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold'
+const btn = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold'
 const md = { code: ({ children }: { children?: React.ReactNode }) => <code className="rounded bg-slate-200 px-1 py-0.5 font-mono text-[0.85em] dark:bg-white/10">{children}</code>, p: ({ children }: { children?: React.ReactNode }) => <span>{children}</span> }
 const Md = ({ t }: { t: string }) => <ReactMarkdown components={md}>{t}</ReactMarkdown>
 
@@ -16,18 +16,18 @@ export function Guide({ s, bump, pick }: { s: Session; bump: () => void; pick: (
   const check = () => { setBusy(true); const r = runChecks(s); s.checks = r; save(s); setBusy(false); bump() }
   return (
     <div className="space-y-4 p-3 text-sm">
-      <label className="block"><span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Lab</span>
-        <select value={lab.id} onChange={(e) => pick(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm dark:border-white/15 dark:bg-[#12151b]">
+      <label className="block"><span className="text-[11px] font-bold text-slate-500">Lab</span>
+        <select value={lab.id} onChange={(e) => pick(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm dark:border-white/15 dark:bg-[#12151b]">
           {LABS.map((l, i) => <option key={l.id} value={l.id}>{i + 1}. {l.title}</option>)}
         </select></label>
       <div><span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">{lab.level}</span><span className="ml-2 text-xs text-slate-500">Modules {lab.modules.join(', ')}</span>
         <h2 className="mt-1 text-lg font-bold leading-snug">{lab.title}</h2><p className="mt-1 text-slate-600 dark:text-slate-300">{lab.summary}</p></div>
-      <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/[0.07] p-2.5"><div className="text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Your goal</div><div className="mt-0.5"><Md t={lab.goal} /></div></div>
-      <div><div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">What you will see</div>
+      <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/[0.07] p-2.5"><div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Your goal</div><div className="mt-0.5"><Md t={lab.goal} /></div></div>
+      <div><div className="mb-1 text-[11px] font-bold text-slate-500">What you will see</div>
         <ul className="list-disc space-y-1 pl-5 text-slate-700 dark:text-slate-300">{lab.learn.map((l, i) => <li key={i}><Md t={l} /></li>)}</ul></div>
       <div className="rounded-lg border border-slate-200 p-2.5 text-xs dark:border-white/10"><b>Trace tip.</b> <Md t={lab.trace} /></div>
       <div>
-        <div className="mb-1 flex items-center justify-between"><span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Checks ({done}/{lab.steps.length})</span>
+        <div className="mb-1 flex items-center justify-between"><span className="text-[11px] font-bold text-slate-500">Checks ({done}/{lab.steps.length})</span>
           <button type="button" onClick={check} disabled={busy} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-500`}><Play size={13} aria-hidden /> Check my work</button></div>
         <ol className="space-y-1.5">
           {lab.steps.map((st, i) => {
@@ -52,7 +52,7 @@ export function Guide({ s, bump, pick }: { s: Session; bump: () => void; pick: (
           <p><b>Not here yet:</b> APIKit, Database, Batch, Anypoint MQ, policies and CloudHub deployment. Use Anypoint Studio for those.</p>
         </div></details>
       <div className="text-xs">
-        {!confirm ? <button type="button" onClick={() => setConfirm(true)} className="text-slate-500 underline">Stuck? Show the solution</button>
+        {!confirm ? <button type="button" onClick={() => setConfirm(true)} className="inline-flex min-h-[44px] items-center text-slate-500 underline">Stuck? Show the solution</button>
           : <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-2">This replaces your code with the solution. Try the hints first.
             <div className="mt-2 flex gap-2"><button type="button" onClick={() => { applySolution(s); setConfirm(false); bump() }} className={`${btn} bg-amber-600 text-white`}>Replace my code</button><button type="button" onClick={() => setConfirm(false)} className={`${btn} border border-slate-300 dark:border-white/20`}>Cancel</button></div></div>}
       </div>
@@ -72,16 +72,17 @@ export function RequestPanel({ s, bump, open }: { s: Session; bump: () => void; 
     s.last = { kind: 'http', label: `${method} ${path}${query ? '?' + query : ''}`, res: r }; bump(); if (r.steps.length) open()
   }
   const last = s.last?.kind === 'http' ? s.last : null, res = last?.res as import('../engine').HttpResult | undefined
-  const field = 'w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-[12.5px] dark:border-white/15 dark:bg-[#12151b]'
+  const field = 'min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-[12.5px] dark:border-white/15 dark:bg-[#12151b]'
+  const fieldNW = field.replace('w-full ', '')
   const ok = res && res.status >= 200 && res.status < 400
   let bodyText = res?.body ?? ''; try { bodyText = JSON.stringify(JSON.parse(bodyText), null, 2) } catch { /* not JSON */ }
   return (
     <div className="space-y-2.5 p-3 text-sm">
       {s.rt.state !== 'STARTED' && <p role="status" className="rounded-md bg-amber-500/15 p-2 text-xs text-amber-800 dark:text-amber-200">The application is not running. Press <b>Deploy</b> first.</p>}
-      {presets.length > 0 && <label className="block text-xs"><span className="font-bold uppercase tracking-wide text-slate-500">Example requests</span>
+      {presets.length > 0 && <label className="block text-xs"><span className="font-bold text-slate-500">Example requests</span>
         <select onChange={(e) => apply(Number(e.target.value))} className={`${field} mt-1`}>{presets.map((p, i) => <option key={i} value={i}>{p.name}</option>)}</select></label>}
-      <div className="flex gap-2"><select aria-label="HTTP method" value={method} onChange={(e) => setMethod(e.target.value)} className={`${field} w-24`}>{['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].map((m) => <option key={m}>{m}</option>)}</select>
-        <input aria-label="Path" value={path} onChange={(e) => setPath(e.target.value)} className={`${field} min-w-0 flex-1`} placeholder="/hello" /></div>
+      <div className="flex gap-2"><select aria-label="HTTP method" value={method} onChange={(e) => setMethod(e.target.value)} className={`${fieldNW} w-24 shrink-0`}>{['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].map((m) => <option key={m}>{m}</option>)}</select>
+        <input aria-label="Path" value={path} onChange={(e) => setPath(e.target.value)} className={`${fieldNW} min-w-0 flex-1`} placeholder="/hello" /></div>
       <input aria-label="Query string" value={query} onChange={(e) => setQuery(e.target.value)} className={field} placeholder="query string, for example lang=hi" />
       <textarea aria-label="Headers" value={headers} onChange={(e) => setHeaders(e.target.value)} rows={2} className={field} placeholder={'Headers, one per line\nContent-Type: application/json'} />
       <textarea aria-label="Body" value={body} onChange={(e) => setBody(e.target.value)} rows={4} className={field} placeholder="Request body (JSON)" />
@@ -90,7 +91,7 @@ export function RequestPanel({ s, bump, open }: { s: Session; bump: () => void; 
         <div className="space-y-1.5" aria-live="polite">
           <div className="flex items-center gap-2 text-xs"><span className={`rounded px-1.5 py-0.5 font-bold ${ok ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/20 text-red-700 dark:text-red-300'}`}>{res.status || 'no connection'}</span><span className="text-slate-500">{last!.label} · {res.ms} ms simulated</span></div>
           <pre className="max-h-64 overflow-auto rounded-md bg-slate-100 p-2 font-mono text-[12px] dark:bg-black/30">{bodyText || '(empty body)'}</pre>
-          {res.steps.length > 0 && <button type="button" onClick={open} className="text-xs text-sky-600 underline dark:text-sky-400">See how Mule handled it in the Trace tab</button>}
+          {res.steps.length > 0 && <button type="button" onClick={open} className="inline-flex min-h-[44px] items-center text-xs text-sky-600 underline dark:text-sky-400">See how Mule handled it in the Trace tab</button>}
         </div>
       )}
     </div>
@@ -109,7 +110,7 @@ export function Logs({ s }: { s: Session }) {
 
 export function Systems({ s, bump }: { s: Session; bump: () => void }) {
   const [open, setOpen] = useState<string | null>(null)
-  const b = 'rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-100 dark:border-white/15 dark:hover:bg-white/10'
+  const b = 'inline-flex min-h-[44px] items-center rounded-md border border-slate-300 px-3 text-xs font-medium hover:bg-slate-100 dark:border-white/15 dark:hover:bg-white/10'
   return (
     <div className="space-y-2.5 p-3 text-sm">
       <p className="text-xs text-slate-500">These are the systems your flows call. Break them on purpose and watch how your error handling reacts.</p>
@@ -126,7 +127,7 @@ export function Systems({ s, bump }: { s: Session; bump: () => void }) {
           {open === x.id && <ul className="mt-2 max-h-32 overflow-auto rounded bg-slate-100 p-1.5 font-mono text-[11.5px] dark:bg-black/30">{x.log.length === 0 ? <li className="text-slate-400">No calls yet.</li> : x.log.slice(-12).map((c, i) => <li key={i}>{c.method} {c.path} → {c.status}</li>)}</ul>}
         </section>
       ))}
-      <section className="rounded-lg border border-slate-200 p-2.5 text-xs dark:border-white/10"><div className="mb-1 font-bold uppercase tracking-wide text-slate-500">Object Store</div>
+      <section className="rounded-lg border border-slate-200 p-2.5 text-xs dark:border-white/10"><div className="mb-1 font-bold text-slate-500">Object Store</div>
         {s.rt.os.size === 0 ? <span className="text-slate-400">Empty. Flows that use os:store put their keys here.</span> : <ul className="font-mono">{[...s.rt.os.entries()].map(([k, v]) => <li key={k}>{k} → {JSON.stringify(v)}</li>)}</ul>}</section>
     </div>
   )

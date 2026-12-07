@@ -37,9 +37,9 @@ function Node({ n, seen, sel, onPick }: { n: XNode; seen: Map<string, Step['stat
   return (
     <div className="relative">
       <button type="button" onClick={() => onPick(n)} aria-label={`Show ${describe(n)} in the editor`} aria-current={sel === n.path ? 'true' : undefined}
-        className={`block w-full rounded-md border-l-4 px-2.5 py-1.5 text-left text-[12.5px] shadow-sm hover:brightness-110 ${COLOR[n.name] ?? 'border-slate-400'} ${ring} ${sel === n.path ? 'outline outline-2 outline-sky-500' : ''}`}>
+        className={`block min-h-[44px] w-full rounded-md border-l-4 px-2.5 py-1.5 text-left text-[12.5px] shadow-sm hover:brightness-110 ${COLOR[n.name] ?? 'border-slate-400'} ${ring} ${sel === n.path ? 'outline outline-2 outline-sky-500' : ''}`}>
         <span className="font-medium text-slate-800 dark:text-slate-100">{describe(n)}</span>
-        {st && <span className={`ml-2 text-[10px] font-semibold uppercase ${st === 'error' ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}`}>{st === 'error' ? 'failed' : 'ran'}</span>}
+        {st && <span className={`ml-2 text-[10px] font-semibold ${st === 'error' ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}`}>{st === 'error' ? 'failed' : 'ran'}</span>}
       </button>
       {kids.length > 0 && <div className="ml-3 mt-1 space-y-1 border-l border-dashed border-slate-300 pl-3 dark:border-white/15">{kids.map((c, i) => <Node key={i} n={c} seen={seen} sel={sel} onPick={onPick} />)}</div>}
     </div>
@@ -56,7 +56,7 @@ export default function FlowCanvas({ app, steps, sel, onPick, problems }: { app:
       <p className="text-xs text-slate-500">Green steps ran in the last request, red failed, grey did not run. Click a step to jump to its code.</p>
       {[...app.flows.values()].map((f) => (
         <section key={f.name} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-white/10 dark:bg-white/[0.03]" aria-label={`Flow ${f.name}`}>
-          <h3 className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-slate-500"><span>{f.kind === 'sub-flow' ? 'Sub-flow' : 'Flow'}</span><span className="normal-case text-slate-800 dark:text-slate-100">{f.name}</span></h3>
+          <h3 className="mb-2 flex items-center gap-2 text-[11px] font-bold text-slate-500"><span>{f.kind === 'sub-flow' ? 'Sub-flow' : 'Flow'}</span><span className="text-slate-800 dark:text-slate-100">{f.name}</span></h3>
           <div className="space-y-1">
             {f.source && <Node n={f.source} seen={seen} sel={sel} onPick={(n) => onPick(f.file, n.line, n.path)} />}
             {f.procs.map((p, i) => SHOWN.has(p.name) ? <Node key={i} n={p} seen={seen} sel={sel} onPick={(n) => onPick(f.file, n.line, n.path)} /> : null)}
