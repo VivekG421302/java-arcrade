@@ -48,7 +48,7 @@ export function Guide({ s, bump, pick }: { s: Session; bump: () => void; pick: (
         <div className="space-y-2 px-3 pb-3 text-slate-600 dark:text-slate-300">
           <p>It runs your real Mule XML, but it is a <b>teaching simulator, not Mule</b>. Timings are simulated, thread pools are simplified, and the systems are mocks.</p>
           <p><b>Supported:</b> {SUPPORTED.join(', ')}. Expressions and transforms run on a DataWeave interpreter that covers the core language.</p>
-          <p><b>Simplified:</b> scatter-gather routes run one after the other and variables set inside a route are not merged back; the error-type hierarchy is only modelled where it is documented (security and connectivity chains, everything else sits under <code>ANY</code>); http:request raises errors only for the common status codes.</p>
+          <p><b>Simplified:</b> scatter-gather routes run one after the other (in Mule they run in parallel) and its result is an array of messages, where the docs describe an object keyed 0, 1, ...; when every <code>first-successful</code> route fails we rethrow the last route's error, because the docs only say that it throws an error; the error-type hierarchy is only modelled where it is documented (security, connectivity and routing chains, everything else sits under <code>ANY</code>); http:request raises errors only for the common status codes.</p>
           <p><b>Not here yet:</b> APIKit, Database, Batch, Anypoint MQ, policies and CloudHub deployment. Use Anypoint Studio for those.</p>
         </div></details>
       <div className="text-xs">

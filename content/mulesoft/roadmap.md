@@ -1046,17 +1046,19 @@ Only one route runs. The first `when` that evaluates to true is taken and the re
 
 ### 5.4 Scatter-Gather
 
-Sends the event to **all** routes **in parallel** and aggregates results into a list of `Message` objects, in route order. Each route gets a copy of the event; variables set inside routes do not leak out; the payload becomes `Array<Message>`:
+Sends the event to **all** routes **in parallel** and aggregates the results into one payload that holds a `Message` object per route, keyed by route position (`0`, `1`, ...). Each route starts from a copy of the event, and the variables a route adds or changes are carried into the aggregated event (details below):
 
 > **Imagine:** Asking three friends to check three shops for the same item at the same moment, and phoning you back with all three answers in the order you asked, however fast each one was.
 
 #### The picture: fan out, then gather in route order
 
 ```sequence
-{"p":"F:Your flow|S:scatter-gather|A:Customer API|B:Orders API","m":"F>S:event|S>A:copy of the event, route 1|S>B:copy of the event, route 2|A>S:~result 1|B>S:~result 2|S>F:~payload is an array of 2 messages"}
+{"p":"F:Your flow|S:scatter-gather|A:Customer API|B:Orders API","m":"F>S:event|S>A:copy of the event, route 1|S>B:copy of the event, route 2|A>S:~result 1|B>S:~result 2|S>F:~payload holds 2 messages, keys 0 and 1"}
 ```
 
-Read the first result with `payload[0].payload`. The routes run in parallel, but the array is always in route order.
+Read the first result with `payload[0].payload`. The routes run in parallel, but the results are always keyed in route order.
+
+**Variables:** every route starts with the same variable values. A variable that exactly one route adds or changes takes that route's value after aggregation; a variable that more than one route sets becomes a list of all the values those routes set. (Verified against the MuleSoft Scatter-Gather page, "Variable Propagation".)
 
 ```xml
 <scatter-gather doc:name="Enrich from three systems">
@@ -1079,7 +1081,7 @@ Read the first result with `payload[0].payload`. The routes run in parallel, but
 ]"/>
 ```
 
-**Error semantics:** by default a route failure fails the whole scatter-gather (rolled into a `MULE:COMPOSITE_ROUTING` error carrying route errors). Use a `<try>` scope *inside* the failing route with its own error handler to produce a fallback result and keep the aggregate going.
+**Error semantics:** by default a route failure fails the whole scatter-gather (rolled into a `MULE:COMPOSITE_ROUTING` error carrying route errors; its parent is `MULE:ROUTING`, so a handler for either type catches it). Use a `<try>` scope *inside* the failing route with its own error handler to produce a fallback result and keep the aggregate going.
 
 ```xml
 <route>
@@ -1286,7 +1288,7 @@ Use a batch job to sync data in volume. It is not meant for answering an API req
 
 | Mistake | Why it hurts | Fix |
 | --- | --- | --- |
-| Assuming the payload shape after scatter-gather | The payload is `Array<Message>`, not your data | Access results as `payload[N].payload` |
+| Assuming the payload shape after scatter-gather | The payload holds a `Message` per route (keys `0`, `1`, ...), not your data | Access results as `payload[N].payload` |
 | Using `<async>` for required work | The response cannot wait for it, and its errors never reach the caller | Use request-reply (VM or HTTP) when the response needs the result |
 | Using round-robin for failover | It only spreads load and does not react to failure | Use First Successful |
 | Using batch for request-reply | Batch is designed to trigger data-sync jobs, not synchronous API processing | Keep batch for volume jobs and answer API calls with ordinary flows |
@@ -1294,11 +1296,11 @@ Use a batch job to sync data in volume. It is not meant for answering an API req
 
 ### 5.12 Self-Check
 
-1. After `<scatter-gather>` with 2 routes, what is the payload type and how do you read the first route's result?
+1. After `<scatter-gather>` with 2 routes, what does the payload hold and how do you read the first route's result?
 2. Which scope retries a failing HTTP call with a fixed delay?
 3. Why does an exception inside `<async>` not reach the caller's error handler?
 
-*(Answers: 1. Array<Message>; `payload[0].payload`. 2. `<until-successful>`. 3. Async runs on a different thread with its own exception handling.)*
+*(Answers: 1. One `Message` per route, keyed `0`, `1`, ...; `payload[0].payload`. 2. `<until-successful>`. 3. Async runs on a different thread with its own exception handling.)*
 
 ---
 ## Module 6: DataWeave 2.0 Mastery

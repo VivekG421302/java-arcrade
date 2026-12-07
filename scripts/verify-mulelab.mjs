@@ -137,6 +137,21 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   safe.rt.systems.find((s) => s.id === 'orders-api').up = false
   eq(JSON.parse(get(safe.rt, '/s').body), { customer: 'Ada Lovelace', orders: 0 }, 'a try with on-error-continue gives a fallback so the router succeeds')
 }
+// ---- 7b. scatter-gather variable propagation and the ROUTING parent (docs: scatter-gather-concept, mule-error-concept)
+{
+  const V = wrap(`<flow name="v"><http:listener config-ref="L" path="/v"/>
+  <set-variable variableName="keep" value="same"/><set-variable variableName="one" value="before"/>
+  <scatter-gather><route><set-variable variableName="one" value="newValue"/><set-variable variableName="many" value="apple"/></route>
+  <route><set-variable variableName="many" value="banana"/></route><route><logger message="nothing"/></route></scatter-gather>
+  <set-payload value="#[{ keep: vars.keep, one: vars.one, many: vars.many }]"/></flow>`, '')
+  const { rt, d } = boot(V); ok(d.ok, 'variable propagation app deploys: ' + JSON.stringify(d.problems))
+  eq(JSON.parse(get(rt, '/v').body), { keep: 'same', one: 'newValue', many: ['apple', 'banana'] }, 'scatter-gather: unchanged variable stays, one changing route wins, several routes give a list')
+  const R = wrap(`<flow name="r"><http:listener config-ref="L" path="/r"/>
+  <try><scatter-gather><route><raise-error type="APP:BOOM"/></route><route><logger message="ok"/></route></scatter-gather>
+  <error-handler><on-error-continue type="MULE:ROUTING"><set-payload value="caught by ROUTING"/></on-error-continue></error-handler></try></flow>`, '')
+  const rr = boot(R); ok(rr.d.ok, 'ROUTING handler app deploys: ' + JSON.stringify(rr.d.problems))
+  eq(get(rr.rt, '/r').body, 'caught by ROUTING', 'MULE:COMPOSITE_ROUTING is matched by its parent MULE:ROUTING')
+}
 // ---- 8. foreach, flow-ref, async, until-successful, object store
 {
   const fe = boot(wrap(`<flow name="f"><http:listener config-ref="L" path="/f" allowedMethods="POST"/><foreach><set-variable variableName="last" value="#[payload.id]"/><logger message="#['item $(vars.counter): $(payload.id)']"/></foreach>

@@ -50,6 +50,7 @@ const RESERVED_NS = new Set(['HTTP', 'DB', 'FILE', 'OS', 'SFTP', 'JMS', 'VM', 'V
 const PARENT: Record<string, string> = {
   'HTTP:UNAUTHORIZED': 'MULE:CLIENT_SECURITY', 'HTTP:FORBIDDEN': 'MULE:CLIENT_SECURITY', 'MULE:CLIENT_SECURITY': 'MULE:SECURITY', 'MULE:SERVER_SECURITY': 'MULE:SECURITY', 'MULE:SECURITY': 'ANY',
   'HTTP:CONNECTIVITY': 'MULE:CONNECTIVITY', 'MULE:CONNECTIVITY': 'ANY',
+  'MULE:COMPOSITE_ROUTING': 'MULE:ROUTING', 'MULE:ROUTING': 'ANY', // docs: mule-error-concept, ROUTING > COMPOSITE_ROUTING
 }
 export const normType = (t: string) => { const x = t.trim(); return x === 'ANY' ? 'ANY' : x.includes(':') ? x : `MULE:${x}` }
 export function chain(type: string): string[] { const out = [type]; let cur = type; while (PARENT[cur]) { cur = PARENT[cur]; out.push(cur) } if (!out.includes('ANY')) out.push('ANY'); return out }
@@ -410,13 +411,18 @@ export class Runtime {
       }
       case 'scatter-gather': {
         const routes = n.children.filter((r) => r.name === 'route')
-        const results: { payload: unknown; attributes: unknown }[] = [], errs: { i: number; e: MuleErr }[] = []
+        const results: { payload: unknown; attributes: unknown }[] = [], errs: { i: number; e: MuleErr }[] = [], routeVars: Record<string, unknown>[] = []
         routes.forEach((r, i) => {
           const re = this.copyEv(ev), rs = this.begin(c, r, re, depth + 1, flow.file, 'route', `route ${i + 1} of ${routes.length}, a copy of the event`); rs.label = `route ${i + 1}`
-          try { this.exec(r.children, re, c, flow, depth + 2); this.end(c, rs, re); results[i] = { payload: re.payload, attributes: re.attributes } }
+          try { this.exec(r.children, re, c, flow, depth + 2); this.end(c, rs, re); results[i] = { payload: re.payload, attributes: re.attributes }; routeVars.push(re.vars) }
           catch (e) { if (e instanceof MuleErr) { this.fail(c, rs, re, e); errs.push({ i, e }) } else throw e }
         })
         if (errs.length) throw new MuleErr('MULE:COMPOSITE_ROUTING', `Exception(s) were found for route(s): ${errs.map((x) => `${x.i}: ${x.e.description}`).join('; ')}`, errs.map((x) => x.e))
+        // Variable propagation (docs: scatter-gather-concept): every route starts from the same variables; a variable added or
+        // changed by exactly one route keeps that route's value; one changed by several routes becomes a list of their values.
+        const changed: Record<string, unknown[]> = {}
+        for (const rv of routeVars) for (const [k, v] of Object.entries(rv)) if (JSON.stringify(v) !== JSON.stringify(ev.vars[k])) (changed[k] ??= []).push(v)
+        for (const [k, vals] of Object.entries(changed)) ev.vars[k] = vals.length === 1 ? vals[0] : vals
         ev.payload = results; ev.mediaType = 'application/json'; break
       }
       case 'first-successful': {

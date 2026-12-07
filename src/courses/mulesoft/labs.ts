@@ -324,7 +324,7 @@ export const LABS: Lab[] = [
     id: 'customer-360', title: 'Customer 360 with scatter-gather', level: 'Intermediate', modules: [5, 8], ...L6, openFile: at(L6.root, 'customer-360'),
     summary: 'Call two systems in parallel and keep working when one of them fails.',
     goal: 'Return `{ customer, orderCount, warnings }`. If Orders is down, still answer 200 with a warning.',
-    learn: ['`scatter-gather` runs its routes in parallel and gives you an **array of messages** in route order.', 'One failing route fails the whole router with `MULE:COMPOSITE_ROUTING`, unless that route handles its own error.', 'Read a route result with `payload[0].payload`.'],
+    learn: ['`scatter-gather` runs its routes in parallel and gives you **one message per route**, keyed `0`, `1`, ... in route order.', 'One failing route fails the whole router with `MULE:COMPOSITE_ROUTING`, unless that route handles its own error.', 'Read a route result with `payload[0].payload`.'],
     hints: ['Put each request in its own `route`. Wrap the Orders request in a `try` with `on-error-continue` that sets the payload to `{ failed: true }`.', 'In an `ee:transform`, use `if (orders is Object) ... else ...` to tell the fallback from real data.', 'For the 503, handle `MULE:COMPOSITE_ROUTING` in the flow\'s error handler.'],
     trace: 'In the trace, each route runs on a copy of the event. Break Orders in the Systems tab and see which route fails.',
     solution: { [at(L6.root, 'customer-360')]: L6s.files[at(L6.root, 'customer-360')] },
