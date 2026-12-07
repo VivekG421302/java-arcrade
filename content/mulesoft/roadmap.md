@@ -2261,7 +2261,7 @@ Create domain-meaningful errors with `raise-error`. A custom type needs its own 
 <raise-error type="APP:INVALID_SKU" description="SKU failed format validation"/>
 ```
 
-You can only raise custom types and core runtime types (for example `MULE:CONNECTIVITY`). You cannot raise another connector's type such as `FILE:FILE_NOT_FOUND`.
+You can only raise custom types and core runtime types (for example `MULE:CONNECTIVITY`). You cannot raise another connector's type such as `FILE:ILLEGAL_PATH`.
 
 Custom types have no parent, so to handle several of them in the same way, **list them in one handler** or match on a condition:
 

@@ -462,7 +462,10 @@ export class Runtime {
         const key = ser(this.expr(a.key, ev, c, n))
         if (a.failIfPresent === 'true' && this.os.has(key)) throw new MuleErr('OS:KEY_ALREADY_EXISTS', `The key '${key}' already exists in the object store`)
         const vn = n.children.find((x) => x.name === 'os:value')
-        this.os.set(key, clone(vn ? this.exprText(vn, ev, c) : ev.payload)); break
+        const val = vn ? this.exprText(vn, ev, c) : ev.payload
+        // docs (object-store-to-store-and-retrieve): null cannot be stored; OS:NULL_VALUE unless failOnNullValue="false", which does nothing
+        if (val === null || val === undefined) { if (a.failOnNullValue === 'false') break; throw new MuleErr('OS:NULL_VALUE', `Cannot store a null value under the key '${key}'`) }
+        this.os.set(key, clone(val)); break
       }
       case 'os:retrieve': {
         const key = ser(this.expr(a.key, ev, c, n)); let v: unknown
@@ -472,10 +475,10 @@ export class Runtime {
         break
       }
       case 'os:contains': { const has = this.os.has(ser(this.expr(a.key, ev, c, n))); if (a.target) ev.vars[a.target] = has; else { ev.payload = has; ev.mediaType = 'application/json' } break }
-      case 'os:remove': this.os.delete(ser(this.expr(a.key, ev, c, n))); break
+      case 'os:remove': { const key = ser(this.expr(a.key, ev, c, n)); if (!this.os.has(key)) throw new MuleErr('OS:KEY_NOT_FOUND', `The key '${key}' does not exist in the object store`); this.os.delete(key); break }
       case 'file:read': {
         const p = this.filePath(n, ser(this.expr(a.path, ev, c, n))), t = this.server.read(p)
-        if (t === null) throw new MuleErr('FILE:FILE_DOESNT_EXIST', `The file '${p}' does not exist`)
+        if (t === null) throw new MuleErr('FILE:ILLEGAL_PATH', `The file '${p}' does not exist`) // docs: file-read, a missing file throws FILE:ILLEGAL_PATH
         ev.payload = t; ev.mediaType = mimeOf(p); ev.attributes = { fileName: base(p), path: p, size: t.length }; break
       }
       case 'file:write': {
@@ -485,11 +488,11 @@ export class Runtime {
       }
       case 'file:move': {
         const from = this.filePath(n, ser(this.expr(a.sourcePath, ev, c, n))), to = this.filePath(n, ser(this.expr(a.targetPath, ev, c, n)))
-        if (!this.server.exists(from)) throw new MuleErr('FILE:FILE_DOESNT_EXIST', `The file '${from}' does not exist`)
+        if (!this.server.exists(from)) throw new MuleErr('FILE:ILLEGAL_PATH', `The file '${from}' does not exist`)
         const dest = this.server.isDir(to) ? join(to, base(from)) : to
         this.server.mv(from, dest); break
       }
-      case 'file:delete': { const p = this.filePath(n, ser(this.expr(a.path, ev, c, n))); if (!this.server.rm(p, true)) throw new MuleErr('FILE:FILE_DOESNT_EXIST', `The file '${p}' does not exist`); break }
+      case 'file:delete': { const p = this.filePath(n, ser(this.expr(a.path, ev, c, n))); if (!this.server.rm(p, true)) throw new MuleErr('FILE:ILLEGAL_PATH', `The file '${p}' does not exist`); break }
       default: break   // containers and config elements are handled by their parents
     }
   }

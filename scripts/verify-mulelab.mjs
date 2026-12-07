@@ -152,6 +152,21 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   const rr = boot(R); ok(rr.d.ok, 'ROUTING handler app deploys: ' + JSON.stringify(rr.d.problems))
   eq(get(rr.rt, '/r').body, 'caught by ROUTING', 'MULE:COMPOSITE_ROUTING is matched by its parent MULE:ROUTING')
 }
+// ---- 7c. Object Store errors (docs: object-store-to-store-and-retrieve, object-store-connector-reference)
+{
+  const OSF = (body) => wrap(`<flow name="o"><http:listener config-ref="L" path="/o"/><try>${body}<error-handler><on-error-continue type="ANY"><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>`, '')
+  const run = (body) => { const b = boot(OSF(body)); ok(b.d.ok, 'os app deploys: ' + JSON.stringify(b.d.problems)); return get(b.rt, '/o').body }
+  eq(run('<os:remove key="nope"/><set-payload value="removed"/>'), 'OS:KEY_NOT_FOUND', 'os:remove of a missing key raises OS:KEY_NOT_FOUND')
+  eq(run('<set-payload value="#[null]"/><os:store key="k"/><set-payload value="stored"/>'), 'OS:NULL_VALUE', 'os:store of a null value raises OS:NULL_VALUE')
+  eq(run('<set-payload value="#[null]"/><os:store key="k" failOnNullValue="false"/><set-payload value="skipped"/>'), 'skipped', 'failOnNullValue=false makes a null store do nothing')
+}
+// ---- 7d. File connector: a missing file raises FILE:ILLEGAL_PATH (docs: file-read)
+{
+  const F = wrap(`<flow name="f"><http:listener config-ref="L" path="/f"/><try><file:read path="/nope/missing.txt"/>
+  <error-handler><on-error-continue type="FILE:ILLEGAL_PATH"><set-payload value="illegal path"/></on-error-continue></error-handler></try></flow>`, '')
+  const b = boot(F); ok(b.d.ok, 'file app deploys: ' + JSON.stringify(b.d.problems))
+  eq(get(b.rt, '/f').body, 'illegal path', 'file:read of a missing file raises FILE:ILLEGAL_PATH')
+}
 // ---- 8. foreach, flow-ref, async, until-successful, object store
 {
   const fe = boot(wrap(`<flow name="f"><http:listener config-ref="L" path="/f" allowedMethods="POST"/><foreach><set-variable variableName="last" value="#[payload.id]"/><logger message="#['item $(vars.counter): $(payload.id)']"/></foreach>
