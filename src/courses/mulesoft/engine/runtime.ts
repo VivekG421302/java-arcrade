@@ -454,7 +454,7 @@ export class Runtime {
           try { this.exec(n.children, re, c, flow, depth + 2); this.end(c, rs, re); ev.payload = re.payload; ev.mediaType = re.mediaType; ev.attributes = re.attributes; ev.vars = re.vars; last = null; break }
           catch (e) { if (e instanceof MuleErr) { this.fail(c, rs, re, e); last = e; if (i < max) { c.ms += delay; this.log(c, ev, 'WARN', `Attempt ${i + 1} failed (${e.type}). Retrying in ${delay} ms`, n.path ?? '') } } else throw e }
         }
-        if (last) throw new MuleErr('MULE:RETRY_EXHAUSTED', `Retry exhausted after ${max + 1} attempts: ${last.description}`, [last])
+        if (last) throw new MuleErr('MULE:RETRY_EXHAUSTED', "'until-successful' retries exhausted", [last]) // docs: until-successful-scope; 1 try + maxRetries retries
         break
       }
       case 'http:request': this.httpRequest(n, ev, c); break
@@ -586,7 +586,8 @@ export class Runtime {
     const lst = f.source!
     const respNode = lst.children.find((x) => x.name === (err ? 'http:error-response' : 'http:response'))
     if (err) ev.error = err
-    let status = err ? 500 : 200, body: unknown = ev.payload, hdrs: Record<string, unknown> = {}
+    // docs (error-handling): with no custom response the listener's default error response returns error.description as the body
+    let status = err ? 500 : 200, body: unknown = err ? err.description : ev.payload, hdrs: Record<string, unknown> = {}
     try {
       if (respNode) {
         if (respNode.attrs.statusCode !== undefined) status = Number(this.expr(respNode.attrs.statusCode, ev, c, respNode))

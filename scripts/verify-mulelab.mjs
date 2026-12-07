@@ -167,6 +167,14 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   const b = boot(F); ok(b.d.ok, 'file app deploys: ' + JSON.stringify(b.d.problems))
   eq(get(b.rt, '/f').body, 'illegal path', 'file:read of a missing file raises FILE:ILLEGAL_PATH')
 }
+// ---- 7e. until-successful (docs: until-successful-scope)
+{
+  const U = wrap(`<flow name="u"><http:listener config-ref="L" path="/u"/><try><until-successful maxRetries="2" millisBetweenRetries="10"><raise-error type="APP:NOPE"/></until-successful>
+  <error-handler><on-error-continue type="MULE:RETRY_EXHAUSTED"><set-payload value="#[error.description]"/></on-error-continue></error-handler></try></flow>`, '')
+  const b = boot(U); ok(b.d.ok, 'until-successful app deploys: ' + JSON.stringify(b.d.problems))
+  const r = get(b.rt, '/u'); eq(r.body, "'until-successful' retries exhausted", 'MULE:RETRY_EXHAUSTED carries the documented message')
+  eq(r.steps.filter((s) => s.kind === 'attempt').length, 3, 'maxRetries=2 means 1 try plus 2 retries')
+}
 // ---- 8. foreach, flow-ref, async, until-successful, object store
 {
   const fe = boot(wrap(`<flow name="f"><http:listener config-ref="L" path="/f" allowedMethods="POST"/><foreach><set-variable variableName="last" value="#[payload.id]"/><logger message="#['item $(vars.counter): $(payload.id)']"/></foreach>
@@ -209,7 +217,7 @@ payload map { customerId: $.customerId, total: $.total as Number }]]></ee:set-pa
 // ---- 10. unhandled error body, default handler, stopped runtime
 {
   const { rt } = boot(wrap('<flow name="f"><http:listener config-ref="L" path="/f"/><set-payload value="partial"/><raise-error type="APP:BOOM" description="boom"/></flow>'))
-  const r = get(rt, '/f'); eq([r.status, r.body], [500, 'partial'], 'an unhandled error answers 500 with the payload at that moment')
+  const r = get(rt, '/f'); eq([r.status, r.body], [500, 'boom'], 'an unhandled error answers with the error description as the body (docs: default error response)')
   rt.stop(); ok(get(rt, '/f').status === 0, 'a stopped app refuses connections')
   const g = boot(wrap(`<configuration defaultErrorHandler-ref="G"/><error-handler name="G"><on-error-continue type="ANY"><set-payload value="global"/></on-error-continue></error-handler>
      <flow name="f"><http:listener config-ref="L" path="/f"/><raise-error type="APP:X" description="x"/></flow>`))
