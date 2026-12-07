@@ -8,7 +8,7 @@ Guidance for working in this repo (`VivekG421302/java-arcrade`): a React 18 + Vi
 - Zero server cost: everything must run client-side in the browser. Persistence is `localStorage` / IndexedDB (Supabase is optional and only used by the existing courses).
 - Match existing conventions: Tailwind slate/sky palette, `dark:` variants with `bg-[#0f1115]` family surfaces, lucide icons, 44px minimum touch targets, `data-tip` tooltips, visible focus, no all-caps eyebrow labels.
 - Never commit secrets. Do not paste or store access tokens in files or memory.
-- **Push verified work to `main`** after each increment (the owner asked for this habit). Before pushing: `git fetch` and rebase onto `origin/main` (the owner also pushes content commits), then `npm run build` and `npm run verify:devops` must pass. Never force-push. Pass any token inline for the one command; never write it into `.git/config` or a file.
+- **Push verified work to `main`** after each increment (the owner asked for this habit). Before pushing: `git fetch` and rebase onto `origin/main` (the owner also pushes content commits), then `npm run build`, `npm run verify:devops`, and for the MuleSoft course also `verify:dw`, `verify:mule` and `verify:diagrams` must pass. Never force-push. Pass any token inline for the one command; never write it into `.git/config` or a file.
 - **Any `lazy()` element rendered outside `<Layout>` needs its own `<Suspense>`** (Layout holds the app's only boundary). The DevOps module does this in `src/courses/devops/Entry.tsx`; without it the first client-side navigation shows a blank page until reload.
 - When scripting edits (python `str.replace`), **assert the old text is present**: a non-matching replace fails silently and the bug only shows up later.
 
@@ -20,6 +20,7 @@ npm run build           # content build + tsc --noEmit + vite build (must pass)
 npm run verify:devops   # headless end-to-end run of the DevOps module (see below)
 npm run verify:dw       # DataWeave interpreter cases + every MuleSoft exercise (solution passes, starter does not)
 npm run verify:mule     # Mule Lab runtime scenarios + every lab (solution passes all steps, starter does not)
+npm run verify:diagrams # every ```diagram / ```sequence block in every roadmap (JSON, ids, overlaps)
 ```
 
 ## Repo orientation
@@ -133,6 +134,131 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 6b (done):** `stage6world.ts` (`enterStage6`, `buildCity`, incidents `sgBlocked()`, `poolExhausted()`, `azFailure()`), in-instance shop tools (`shop-update`, `loadtest`, `journalctl`, Hikari metrics via `curl`), `s3 presign` / `head-object`, cloud badges and edges (`cloudBadges`, `cloudEdgeState`), Stage 6 derived facts. Verifier: 703 checks.
 - **Phase 6c (done, Stage 6 is live):** `data/stage6.ts` (labs 6.1 to 6.3, chaos 6.1 to 6.3, quiz, gate), `cloudVars` preloads ids into the terminal on incidents. Verifier: 806 checks.
 - **Next:** Phase 7 (Stage 7, CI/CD). See HANDOFF section 4.
+
+## MuleSoft course (`content/mulesoft/`, `src/courses/mulesoft/`)
+
+Course: "MuleSoft Anypoint Platform & Mule 4 Mastery" (11 modules, 104 sections). It is `CourseId` `mulesoft` (progress offset 501+, localStorage suffix `:mulemod`). The hands-on **Mule Lab** at `/lab` is a sibling route (like `/devops`), not a CourseId.
+
+### What exists (status)
+
+| Part | Where | State |
+| --- | --- | --- |
+| Lessons | `content/mulesoft/roadmap.md` (`# PART 1`, `## Module N`, `### N.M title`) | 90 Imagine stories, 74 flow diagrams + 16 sequences, "Common mistakes" tables, 4 "Which Mule version?" tables (2.2, 3.7, 6.2, 11.5) |
+| Module tests | `MULESOFT_TESTS` in `src/lib/tests.ts` | 5 per module (4 MCQ + 1 fill-in), 80% gate |
+| DataWeave IDE | `src/lib/dataweave.ts` (interpreter), `src/lib/dwRunner.ts`, Workspace `lang: 'dataweave'` | runs in the browser, no server; 16 graded exercises in `content/exercises/mulesoft/*.txt` |
+| Projects | `content/mulesoft/projects.md` | 8 build briefs (Hello Mule ... Order-to-Cash capstone) |
+| **Mule Lab** | `src/courses/mulesoft/` | simulated Mule runtime, 9 labs, terminal, FileZilla-style transfer pane, trace, flow canvas |
+| Empty parts | question bank, anti-patterns, scenarios | not written (the sidebar hides empty parts) |
+
+Verifiers (all must pass before every push): `npm run build`, `npm run verify:devops` (other module, never break it), `npm run verify:dw` (88 checks), `npm run verify:mule` (101 checks), `npm run verify:diagrams` (every diagram/sequence in every roadmap).
+
+### Layout of the Mule Lab
+
+```
+src/courses/mulesoft/
+  Entry.tsx            lazy wrapper with its own Suspense + error boundary (route `lab` in App.tsx)
+  labs.ts              the labs: starter files, solution files, steps with automated checks, guide text. Also makeProject/makeServer.
+  engine/              PURE TypeScript, no DOM, no dependencies; bundled by esbuild for the Node verifier
+    xml.ts             XML parser with line numbers (XNode)
+    vfs.ts             in-memory filesystem (laptop and server), mtimes
+    systems.ts         mock backends (customers :8082, orders :8083, inventory :8084, payments :8085): up / slow / failNext
+    runtime.ts         compileApp (parse, ${props}, validate -> Problem[]) and Runtime (deploy, request, poll, exec, error handling, trace)
+    shell.ts           terminal commands (ls, cat, nano, curl, mvn, deploy, logs, systems, poll ...)
+    index.ts           re-exports (the verifier imports this)
+  lab/                 UI: LabPage (layout), Editor, FlowCanvas, Trace, Panels (Guide, Request, Logs, Systems), Terminal, Transfer, session.ts, presets.ts
+src/lib/dataweave.ts   interpreter used by BOTH the IDE and the runtime (`runDataWeave(script, bindings)`)
+scripts/verify-mulelab.mjs  verify-dataweave.mjs  check-diagrams.mjs
+```
+
+### Decisions to remember
+
+- Ports: the Mule app listens on `8081`; mock systems are `8082`-`8085`. A system answers only the status codes in `STATUS` (runtime.ts) with a known `HTTP:*` type.
+- **Error handling follows MuleSoft's docs** (verified): handlers are tried in the order written and the first match runs (`ANY` goes last); `type="A, B"` lists; `when` can read `error`; a custom type needs its own namespace and has **no parent**; `raise-error` with a connector namespace (`HTTP`, `DB`, `FILE`, ...) is a compile problem. Parent chains modelled: `HTTP:UNAUTHORIZED|FORBIDDEN -> MULE:CLIENT_SECURITY -> MULE:SECURITY -> ANY`, `HTTP:CONNECTIVITY -> MULE:CONNECTIVITY -> ANY`; everything else sits directly under `ANY`.
+- After `http:request`, `attributes` are the **response** attributes (lab 4 depends on this). A CSV payload is parsed for DataWeave as an array of objects with string values. `file:listener` runs once per `path@mtime`; `moveToDirectory` happens only if the flow succeeds.
+- `until-successful maxRetries=N` means N retries after the first attempt (N+1 attempts); delays only add simulated milliseconds. All durations (`ms`) are simulated.
+- Labs run their checks on a **fresh Runtime and a fresh server** with a clone of the learner's project (`runChecks` in `lab/session.ts`), so the learner's session is untouched. Checks run in order on one runtime: each check that touches a system must set the **full** state it needs (up, slow, failNext).
+- Session state is in `localStorage`: `mulelab:v1:<labId>` (files, server, checks, open tabs) and `mulelab:last`. Changing the session shape must tolerate old saved data.
+- Honest limits are shown to the learner in the Guide ("How faithful is this simulator?"). Keep that text and `SUPPORTED` in `runtime.ts` in sync with reality.
+
+### Rules for this course (apply to every task below)
+
+**Process**
+
+1. Baseline first: `git pull --rebase origin main`, `npm ci`, then build and all verifiers must pass before you change anything.
+2. One problem per commit, push after each verified increment. Before pushing: `git fetch`, rebase on `origin/main` (the owner pushes DevOps commits too), re-run the gate, never force. Pass the token inline for the push command only; never write it to `.git/config`, files or memory. Ask the owner for a fresh token and remind them to revoke the old one.
+3. Surgical edits. When scripting edits with python, **assert the old text exists**. Do not touch other courses, `CourseId`, or Supabase.
+4. Shell pitfalls (cost real time before): `cut -c` and `head -c` split UTF-8 (use python to slice); background servers die when a bash call returns (start `vite preview` and run the browser test in the **same** call); never `pkill -f "vite preview"` (it matches your own shell); run esbuild scripts from the repo root; piping to `head` can break a pipe.
+
+**Accuracy (the most important rule)**
+
+5. **Docs first.** Before implementing or teaching any Mule behaviour, search MuleSoft's own documentation (docs.mulesoft.com) and follow it. Never state a Mule fact from memory. If the docs and this course disagree, the docs win: fix the course, add the correction to the README "Source corrections" list, and tell the owner with evidence. (Module 8 was found wrong this way: handler order, `HTTP:ANY`, custom error parents.)
+6. If something cannot be verified, either leave it out or label it in the UI as a simplification. Never invent connector attributes, error type names, plugin versions or numbers.
+7. The date matters: Mule 4.6 LTS is in extended support (standard support ended August 2026); 4.9 LTS is Java 17 only. New examples should target a current LTS, with the version stated.
+
+**Engine (`engine/`)**
+
+8. State machine first: every output (response, trace, log, error) must come from engine state. A failure happens because the state says so, with the documented error type and message.
+9. Pure TypeScript, no DOM, no dependencies, no real waiting (`ms` is simulated), deterministic except generated ids. Anything unsupported fails loudly with a message that names what is supported; it never silently does nothing.
+10. **Adding a component checklist:** docs lookup; add the name to `SUPPORTED` (and `KNOWN`/`CONTAINER_ONLY` for helper elements); required-attribute and config-ref validation in `compileApp` `walk()`; the `run()` case; `THREAD`; `label()` here and `describe()`/`SHOWN`/`CONTAINERS`/`COLOR` in `lab/FlowCanvas.tsx`; scenario checks in `scripts/verify-mulelab.mjs` (success, each failure type, edge cases); a lab or an extra step; the "How faithful" text; README.
+11. **Adding a mock system:** `systems.ts` `defaultSystems()`; only use statuses that exist in `STATUS`; add its id to the terminal `help`; give it a Systems-panel entry (automatic); reset it in checks.
+12. A new engine feature that reads DataWeave must go through `runDataWeave(script, bindings)`; extend `src/lib/dataweave.ts` (and `scripts/verify-dataweave.mjs`) instead of writing a second expression evaluator.
+
+**Labs (`labs.ts`)**
+
+13. A lab teaches **one** idea. Fields: `goal` (measurable), `learn` (what they will see), `hints` (escalating, last one nearly gives it away), `trace` tip, `steps` with `check`. The verifier requires: the solution deploys and passes **every** step; the starter fails at least one step.
+14. Checks assert **outcomes** (status, body, calls received by a system, files moved), never XML text. Failure messages say what was expected and what happened.
+15. Prefer labs that make a real Mule behaviour visible through the trace, and labs where the *obvious* solution is wrong (like handler order).
+16. A lab that needs a server directory declares `serverDirs`/`server`; sample files for the learner go in `makeProject` (`/home/dev/samples`).
+
+**UI (`lab/`, and any new screen)**
+
+17. Follow the repo UI rules in "Working style": Tailwind slate/sky, `dark:` variants, lucide icons, **44px minimum touch targets**, visible focus, **no all-caps eyebrow labels**, text sizes only from the scale that has rules in `index.css`. Use the `ide-code` class around highlighted code so light/dark token colours work.
+18. Accessibility: every control has a name (`aria-label` or visible text), results and logs are `role="log"`/`aria-live`, state is never colour-only, everything works with the keyboard. Respect the Display settings (text size to 200%, reading mode): check the lab at 150% text.
+19. Desktop must not break and mobile must be functional: the lab is a 3-column grid at `lg`, and one panel at a time with a scrolling tab bar below it. Test both widths in a real browser (see below).
+20. New panels are plain React reading the mutable `Session`/`Runtime`; call `bump()` after any mutation. Keep each panel in its own file under `lab/`.
+
+**Content (`content/mulesoft/`)**
+
+21. Lesson rules are in `content/authoring-rules.md` (Imagine per concept, a diagram or sequence per concept, tables, backticks on first use). Additional MuleSoft rules: keep section ids and counts stable (104 sections, `### N.M` titles); never edit or lose an original code block (compare code blocks before/after); put new text next to the concept it explains; verify every diagram with `npm run verify:diagrams` (JSON valid, ids unique, no two nodes in one grid cell, no `>` or `|` in labels, never two diagram blocks without prose between).
+22. Insert content with a fence-aware script (never "after the first blank line": a code block may contain one). The `before/after` snapshot comparison of fenced blocks caught a real bug once.
+23. Exercises (`content/exercises/mulesoft/*.txt`, format as the PostgreSQL ones: `id module after title level`, then `@@ task`, `@@ hint`, `@@ expect`, `@@ starter`, `@@ solution`): generate `@@ expect` by running the solution through `runDataWeave` so it cannot drift; `npm run verify:dw` checks solution passes and starter does not. Exercises sit after section number `after` of module `module` (1-based position).
+24. Tests/Q&A must agree with the lesson text after any correction (grep `src/lib/tests.ts` `MULESOFT_TESTS` and the module's self-check section).
+
+**Testing and "done"**
+
+25. Done means: `npm run build` + `verify:devops` + `verify:dw` + `verify:mule` + `verify:diagrams` pass **after rebasing**, you opened the feature in a real browser (Playwright, python) on desktop (1440x900) and phone (390x844), looked at screenshots, found no console errors and no sideways scroll, and updated README + this file. Do not claim the live Vercel site works unless you actually checked it.
+26. Browser test recipe: build, start `npx vite preview --port 4173 --strictPort` in the same bash call as the python test. To reach Module pages unlocked, put completed rows into `localStorage['rows:guest:mulemod']` (`{"1":{"phase_id":1,"status":"completed","test_score":100,"attempts":1,"completed_at":"..."}, ...}`) and `ui:course` = `"mulesoft"`. Lab selectors: `get_by_label('Code editor').fill(...)`, buttons by name (`Deploy`, `Check my work`, `Send to ...`), `get_by_role('log', name='Terminal output')`, tabs `get_by_role('tab', name=...)` on desktop. IDE selectors: `#ide-run`, `#ide-editor`.
+27. At the end report honestly: what works, what is simplified, every course error you corrected (with evidence), and what you could not verify.
+
+### Known defects in what exists (fix these first)
+
+- **UI conformance (Mule Lab):** 12 `uppercase tracking-wide` eyebrow labels (FlowCanvas 2, Panels 6, Trace 3, Transfer 1) break the "no all-caps eyebrow labels" rule; several controls are under 44px (header buttons `min-h-[40px]`/`h-10`, `min-h-[36px]` in Panels and Transfer, Trace step arrows `h-8 w-8`, the mobile tab pills); the `text-[11.5px]`/`text-[12.5px]` sizes the lab uses already have scale rules in `index.css` (checked); icon-only buttons (Back, Reset) should use the repo's `data-tip` tooltip; check the lab at 150% text size.
+- **Unverified simulator behaviour** (verify each against MuleSoft docs and fix or label as simplified): `first-successful` rethrowing the last error (taken from course 5.5); scatter-gather: variables set inside routes are discarded and `MULE:COMPOSITE_ROUTING` sits under `ANY`; the file connector error id `FILE:FILE_DOESNT_EXIST`; `error-mapping` nested in `http:request` with `sourceType`/`targetType`; whether `HTTP:TIMEOUT` and the other HTTP types have parents; unmapped status codes (we raise `MULE:UNKNOWN`); thread assignment (`ee:transform` -> cpuIntensive, `http:request`/file/os -> io); the body of an unhandled-error HTTP response (we return the payload at failure time with 500); `configuration defaultErrorHandler-ref`; `os:*` attribute and error names (`failIfPresent`, `os:value`, `os:default-value`, `target`, `OS:KEY_NOT_FOUND`, `OS:KEY_ALREADY_EXISTS`); the wording of `until-successful`/`MULE:RETRY_EXHAUSTED`.
+- **Course text still unaudited** (Module 8 is done): Modules 1-7 and 9-11 contain Mule claims that were never checked against the docs. Suspicious so far: 2.2.5 says 1 vCore = 0.5 GB heap but 11.5 says about 1 GB; 3.7 `mule-artifact.json` keys and `minMuleVersion 4.6.0`/`app.runtime 4.6.0` (4.6 is in extended support); 4.3 RAML indentation under `application/json`; 5.5 `first-successful` semantics; 9.x Autodiscovery attribute names and policy behaviour; 10.3 MUnit attributes (`expectedException` vs `expectedErrorType`); 10.7 Anypoint CLI commands; 11.x Runtime Manager/CloudHub 2.0 sizing claims. Audit one module at a time: list the claims, search the docs, fix the text, the diagrams/Imagines that repeat it, the tests, and add a README correction line.
+
+### NEXT TASK: Mule Lab Phase 2 (platform mocks) and the empty course parts
+
+Goal: make the remaining "how MuleSoft works" pieces hands-on, and finish the empty parts of the course. Work in this order; every sub-phase is its own commit(s) and ends with the full gate and a browser check on both widths.
+
+**2.0 Fix the known defects above** (UI conformance first, small commits; then re-verify the simulator assumptions you are about to build on).
+
+**2.1 Anypoint MQ.** Docs first (anypoint-mq connector reference: operation and attribute names, acknowledgement modes, DLQ and max-deliveries behaviour, error types). Engine: `anypoint-mq:publish`, a subscriber source, `ack`/`nack` (manual and auto), FIFO and standard queues, in-flight (visibility timeout), redelivery counter, dead-letter queue. UI: a **Queues** tab (ready / in flight / DLQ with message bodies, updating after every request). Labs (Modules 7.5, 11.4): (a) reliable intake with manual ack, no loss when the consumer fails, (b) a poison message ends in the DLQ after N deliveries, (c) idempotent consumer. Acceptance: the starter of each lab loses or duplicates a message; the solution never does; the trace shows ack/nack steps.
+
+**2.2 API Manager policies and Exchange client apps.** Docs first. A platform mock panel (**API Manager**): register an API instance, set `apiId`, apply Client ID Enforcement, Rate Limiting with SLA tiers, a token/JWT-style check and IP allow-list **in front of** the flow (no flow change), and register client apps that get an id and secret. `api-gateway:autodiscovery` binds the app to the instance; a wrong `apiId` must reproduce the quiet failure from Module 9 (app runs, no policy applies). Labs (Module 9): protect an API without touching the flow; find the wrong `apiId`; rate limit by tier. Request panel gets a client id/secret helper.
+
+**2.3 Database connector.** Docs first. A small SQL engine (SELECT with WHERE/ORDER BY/LIMIT, INSERT, UPDATE, DELETE, named parameters `:name` via `db:input-parameters`, a primary key, `db:bulk-insert`), a **Database** tab showing tables, `DB:*` error types as documented. Labs (Module 7.3): a SQL-injection lab (concatenation vs parameters, show the difference in the executed statement), an upsert/idempotent insert lab. Do not add a real SQL dependency.
+
+**2.4 Batch.** Docs first. `batch:job`, `batch:process-records`, `batch:step` with `acceptPolicy`, aggregator, `batch:on-complete` statistics; upgrade the CSV importer to a batch lab with a rejects file (invalid rows to `rejects.csv`, counts in the log).
+
+**2.5 Optional, if time allows:** APIKit-lite (a RAML subset: resources, methods, required query parameters, status codes) for Module 4; Runtime Manager and `anypoint-cli-v4` mock (command strings from section 10.7, after verifying them) for Modules 10-11.
+
+**2.6 The empty course parts** (append to `content/mulesoft/roadmap.md`; the build already reads them for MuleSoft, the sidebar shows them when non-empty):
+- `# PART 3: CODE REVIEW ANTI-PATTERNS`: `## Detailed Anti-Pattern Analysis (1-10)` with `### N. Title`, `**Problematic Code:**` (fenced `xml` or `dataweave`), `**Code Review Explanation**:`, `**Remediated Code:**` (fenced); then `## ... Matrix (11-50)` as rows `| **N** | Domain | Pattern | Severity | Root cause | Fix |`. 10 + 40 like the other courses. Make each problematic snippet **runnable in the Mule Lab** and add a "Try it in the lab" note where a lab shows the failure.
+- `# PART 4: PRODUCTION SCENARIOS`: `### Scenario N: Title`, `**Question**:`, `**Detailed Remediation & Triage**:` (numbered steps), 10 detailed + a matrix 11-30 `| **N** | Symptom / Alert | Root cause | Immediate remediation |`. Use real Mule symptoms (listener returns 500 with partial payload, `HTTP:TIMEOUT` storms, heap and GC on large payloads, duplicate orders after retry, DLQ filling, wrong `apiId`).
+- The LeetCode-style Part 2 does not fit MuleSoft. Instead extend the DataWeave problem set only if the owner asks (it needs a parser change: today `(LC #n)` is required).
+- Every claim in these parts follows rule 5 (docs first).
+
+**Definition of done for the whole task:** all sub-phases pushed, the gate green, README and this section updated (status table, decisions, verifier counts, the unverified list shortened to what is still unverified), and a final honest report to the owner.
 
 ## Display settings (accessibility)
 
