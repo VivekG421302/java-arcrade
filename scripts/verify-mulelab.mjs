@@ -15,9 +15,9 @@ const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}\n 
 const LISTEN = '<http:listener-config name="L"><http:listen-connection host="0.0.0.0" port="8081"/></http:listener-config>'
 const REQ = (n, port) => `<http:request-config name="${n}"><http:request-connection host="localhost" port="${port}"/></http:request-config>`
 const wrap = (body, extra = '') => `<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:file="http://www.mulesoft.org/schema/mule/file">\n${LISTEN}\n${extra}\n${body}\n</mule>`
-function boot(xml, { res = {}, server } = {}) {
+function boot(xml, { res = {}, server, queues } = {}) {
   const p = new Vfs({ '/p/pom.xml': '<project><artifactId>t-app</artifactId></project>', '/p/src/main/mule/app.xml': xml, ...res })
-  const rt = new Runtime()
+  const rt = new Runtime(queues)
   const d = rt.deploy(p, '/p', server ?? new Vfs())
   return { rt, d, p }
 }
@@ -174,6 +174,66 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   const b = boot(U); ok(b.d.ok, 'until-successful app deploys: ' + JSON.stringify(b.d.problems))
   const r = get(b.rt, '/u'); eq(r.body, "'until-successful' retries exhausted", 'MULE:RETRY_EXHAUSTED carries the documented message')
   eq(r.steps.filter((s) => s.kind === 'attempt').length, 3, 'maxRetries=2 means 1 try plus 2 retries')
+}
+// ---- 7f. Anypoint MQ: ack modes, in flight, redelivery, DLQ, FIFO (docs: anypoint-mq-connector reference, anypoint-mq-ack)
+{
+  const MQ = '<anypoint-mq:config name="MQ"><anypoint-mq:connection url="https://mq-us-east-1.anypoint.mulesoft.com/api/v1" clientId="id" clientSecret="secret"/></anypoint-mq:config>'
+  const PUB = '<flow name="in"><http:listener config-ref="L" path="/pub" allowedMethods="POST"/><anypoint-mq:publish config-ref="MQ" destination="orders"/><set-payload value="queued"/></flow>'
+  const Q = [{ name: 'orders', dlq: 'orders-dlq', maxDeliveries: 3 }, { name: 'orders-dlq' }]
+  const sub = (mode, body, extra = '') => wrap(`${PUB}<flow name="sub"><anypoint-mq:subscriber config-ref="MQ" destination="orders" acknowledgementMode="${mode}"${extra}/>${body}</flow>`, MQ)
+  const cnt = (rt, n) => rt.broker.count(n)
+
+  // AUTO: success acks, message gone
+  let b = boot(sub('AUTO', '<os:store key="#[attributes.messageId]"><os:value>#[payload]</os:value></os:store>'), { queues: Q }); ok(b.d.ok, 'MQ app deploys: ' + JSON.stringify(b.d.problems))
+  post(b.rt, '/pub', { id: 1 })
+  eq([cnt(b.rt, 'orders'), cnt(b.rt, 'orders-dlq'), b.rt.os.size], [{ ready: 0, inflight: 0 }, { ready: 0, inflight: 0 }, 1], 'AUTO: a successful flow acks and the message is gone')
+  eq(b.rt.mqLog.map((r) => r.outcome), ['acked'], 'AUTO: one delivery, acked')
+  ok(b.rt.mqLog[0].steps.some((x) => x.kind === 'anypoint-mq:ack'), 'AUTO: the trace shows the implicit ack')
+
+  // AUTO + poison message: nack, redelivered, DLQ after maxDeliveries
+  b = boot(sub('AUTO', '<raise-error type="APP:POISON"/>'), { queues: Q })
+  post(b.rt, '/pub', { id: 2 })
+  eq([cnt(b.rt, 'orders'), cnt(b.rt, 'orders-dlq')], [{ ready: 0, inflight: 0 }, { ready: 1, inflight: 0 }], 'a poison message ends in the DLQ')
+  eq(b.rt.mqLog.map((r) => r.delivery), [1, 2, 3], 'the poison message was delivered maxDeliveries (3) times')
+  ok(b.rt.mqLog[0].steps.some((x) => x.kind === 'anypoint-mq:nack'), 'the trace shows the implicit nack')
+  ok(b.rt.mqLog[2].outcome.includes('dead-letter'), 'the last delivery reports the move to the DLQ')
+
+  // IMMEDIATE: acked before processing, a failure loses the message
+  b = boot(sub('IMMEDIATE', '<raise-error type="APP:POISON"/>'), { queues: Q })
+  post(b.rt, '/pub', { id: 3 })
+  eq([cnt(b.rt, 'orders'), cnt(b.rt, 'orders-dlq')], [{ ready: 0, inflight: 0 }, { ready: 0, inflight: 0 }], 'IMMEDIATE: a failing flow loses the message (no DLQ either)')
+
+  // MANUAL: stays in flight until the timeout, then is redelivered; ack with the ackToken removes it
+  b = boot(sub('MANUAL', '<logger message="seen"/>'), { queues: Q })
+  post(b.rt, '/pub', { id: 4 })
+  eq(cnt(b.rt, 'orders'), { ready: 0, inflight: 1 }, 'MANUAL without ack: the message stays in flight')
+  b.rt.advance(119_999); eq([cnt(b.rt, 'orders'), b.rt.mqLog.length], [{ ready: 0, inflight: 1 }, 1], 'still in flight just before the default 2 minute timeout')
+  b.rt.advance(1); eq([cnt(b.rt, 'orders'), b.rt.mqLog.map((r) => r.delivery)], [{ ready: 0, inflight: 1 }, [1, 2]], 'after the timeout the message is redelivered (delivery 2)')
+  b = boot(sub('MANUAL', '<anypoint-mq:ack config-ref="MQ" ackToken="#[attributes.ackToken]"/>'), { queues: Q })
+  post(b.rt, '/pub', { id: 5 })
+  eq([cnt(b.rt, 'orders'), b.rt.mqLog[0].outcome], [{ ready: 0, inflight: 0 }, 'acked'], 'MANUAL: anypoint-mq:ack with the ackToken removes the message')
+  b = boot(sub('MANUAL', '<anypoint-mq:nack config-ref="MQ" ackToken="#[attributes.ackToken]"/>'), { queues: Q })
+  post(b.rt, '/pub', { id: 6 })
+  eq([cnt(b.rt, 'orders-dlq'), b.rt.mqLog.length], [{ ready: 1, inflight: 0 }, 3], 'MANUAL: a consumer that always nacks also ends in the DLQ after 3 deliveries')
+  b = boot(sub('AUTO', '<try><anypoint-mq:ack config-ref="MQ" ackToken="nope"/><error-handler><on-error-continue type="ANYPOINT-MQ:ACKING"><logger message="bad token"/></on-error-continue></error-handler></try>'), { queues: Q })
+  post(b.rt, '/pub', { id: 7 }); eq(b.rt.mqLog.map((r) => r.outcome), ['acked'], 'ack with an unknown token raises ANYPOINT-MQ:ACKING, which a handler can catch')
+  b = boot(sub('MANUAL', '<logger message="x"/>', ' acknowledgementTimeout="10" acknowledgementTimeoutUnit="SECONDS"'), { queues: Q })
+  post(b.rt, '/pub', { id: 8 }); b.rt.advance(10_000); eq(b.rt.mqLog.map((r) => r.delivery), [1, 2], 'acknowledgementTimeout on the subscriber overrides the queue default')
+
+  // errors and deployment
+  b = boot(wrap('<flow name="p"><http:listener config-ref="L" path="/p"/><try><anypoint-mq:publish config-ref="MQ" destination="missing"/><error-handler><on-error-continue type="ANYPOINT-MQ:DESTINATION_NOT_FOUND"><set-payload value="no queue"/></on-error-continue></error-handler></try></flow>', MQ), { queues: Q })
+  eq(get(b.rt, '/p').body, 'no queue', 'publishing to a missing queue raises ANYPOINT-MQ:DESTINATION_NOT_FOUND')
+  b = boot(wrap('<flow name="s"><anypoint-mq:subscriber config-ref="MQ" destination="missing"/><logger message="x"/></flow>', MQ), { queues: Q })
+  ok(!b.d.ok && b.d.problems.some((x) => x.message.includes('does not exist in Anypoint MQ')), 'a subscriber on a missing queue fails the deployment')
+  b = boot(wrap('<flow name="s"><anypoint-mq:subscriber destination="orders" acknowledgementMode="SOMETIMES"/><anypoint-mq:ack/></flow>', MQ), { queues: Q })
+  ok(!b.d.ok && b.d.problems.length >= 3, 'missing config-ref, bad acknowledgementMode and missing ackToken are reported')
+
+  // FIFO: order inside a message group, one in flight per group
+  const F = [{ name: 'orders', type: 'fifo' }]
+  const pub2 = '<flow name="in"><http:listener config-ref="L" path="/pub" allowedMethods="POST"/><anypoint-mq:publish config-ref="MQ" destination="orders" messageGroupId="#[attributes.queryParams.g]"/><set-payload value="queued"/></flow>'
+  b = boot(wrap(`${pub2}<flow name="sub"><anypoint-mq:subscriber config-ref="MQ" destination="orders" acknowledgementMode="MANUAL"/><logger message="#[payload.n]"/></flow>`, MQ), { queues: F })
+  for (const [g, n] of [['a', 1], ['a', 2], ['b', 3]]) b.rt.request({ method: 'POST', path: '/pub', query: { g }, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ n }) })
+  eq(b.rt.mqLog.map((r) => r.messageId), ['msg-0001', 'msg-0003'], 'FIFO: one message in flight per group, the next of group a waits')
 }
 // ---- 8. foreach, flow-ref, async, until-successful, object store
 {

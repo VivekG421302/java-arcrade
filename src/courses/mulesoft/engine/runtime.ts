@@ -5,6 +5,7 @@ import { DwError, parseCsv, runDataWeave, toPlain } from '../../../lib/dataweave
 import { parseXml, XmlError, type XNode } from './xml'
 import { Vfs, base, join, norm } from './vfs'
 import { defaultSystems, type HttpReq, type Service } from './systems'
+import { Broker, MqError, type MqMsg, type MqQueue, type QueueDef } from './mq'
 
 // ---------------------------------------------------------------- types
 export interface Problem { file: string; line: number; message: string }
@@ -19,13 +20,14 @@ export interface NetCall { system: string; method: string; url: string; status: 
 export interface RunResult { steps: Step[]; logs: LogLine[]; net: NetCall[]; ms: number; flow: string; ok: boolean; error?: ErrInfo }
 export interface HttpResult extends RunResult { status: number; headers: Record<string, string>; body: string }
 export interface FileRun extends RunResult { file: string }
+export interface MqRun extends RunResult { queue: string; messageId: string; delivery: number; outcome: string }
 
 interface Conn { host: string; port: number; basePath: string }
 export interface FlowDef { name: string; kind: 'flow' | 'sub-flow'; node: XNode; source?: XNode; procs: XNode[]; handler?: XNode; file: string }
 export interface App {
   name: string; root: string; flows: Map<string, FlowDef>
   listeners: Map<string, Conn>; requests: Map<string, Conn>; fileCfgs: Map<string, string>
-  props: Record<string, string>; globalHandlers: Map<string, XNode>; defaultHandler?: string
+  props: Record<string, string>; globalHandlers: Map<string, XNode>; defaultHandler?: string; mqConfigs: Set<string>
   problems: Problem[]; files: string[]
 }
 interface Ev { payload: unknown; mediaType: string; attributes: unknown; vars: Record<string, unknown>; correlationId: string; error?: MuleErr }
@@ -37,14 +39,14 @@ export class MuleErr extends Error {
 export const SUPPORTED = [
   'flow', 'sub-flow', 'flow-ref', 'set-payload', 'set-variable', 'remove-variable', 'logger', 'ee:transform', 'choice', 'foreach', 'scatter-gather', 'first-successful',
   'try', 'error-handler', 'on-error-continue', 'on-error-propagate', 'raise-error', 'async', 'until-successful', 'http:listener', 'http:request',
-  'os:store', 'os:retrieve', 'os:contains', 'os:remove', 'file:listener', 'file:read', 'file:write', 'file:move', 'file:delete',
+  'os:store', 'os:retrieve', 'os:contains', 'os:remove', 'anypoint-mq:subscriber', 'anypoint-mq:publish', 'anypoint-mq:ack', 'anypoint-mq:nack', 'file:listener', 'file:read', 'file:write', 'file:move', 'file:delete',
 ]
 const CONTAINER_ONLY = ['when', 'otherwise', 'route', 'ee:message', 'ee:set-payload', 'ee:set-attributes', 'ee:variables', 'ee:set-variable', 'http:response', 'http:error-response',
   'http:body', 'http:headers', 'http:query-params', 'http:uri-params', 'http:listener-config', 'http:listen-connection', 'http:request-config', 'http:request-connection',
-  'file:config', 'file:connection', 'file:content', 'os:value', 'os:default-value', 'os:config', 'configuration-properties', 'configuration', 'error-mapping', 'api-gateway:autodiscovery',
+  'file:config', 'file:connection', 'file:content', 'anypoint-mq:config', 'anypoint-mq:connection', 'anypoint-mq:body', 'anypoint-mq:user-properties', 'os:value', 'os:default-value', 'os:config', 'configuration-properties', 'configuration', 'error-mapping', 'api-gateway:autodiscovery',
   'http:basic-authentication']
 const KNOWN = new Set([...SUPPORTED, ...CONTAINER_ONLY, 'mule'])
-const RESERVED_NS = new Set(['HTTP', 'DB', 'FILE', 'OS', 'SFTP', 'JMS', 'VM', 'VALIDATION', 'APIKIT', 'EMAIL', 'FTP', 'SOCKETS', 'WSC', 'AMQP', 'OAUTH2', 'JSON', 'XML'])
+const RESERVED_NS = new Set(['HTTP', 'DB', 'FILE', 'OS', 'ANYPOINT-MQ', 'SFTP', 'JMS', 'VM', 'VALIDATION', 'APIKIT', 'EMAIL', 'FTP', 'SOCKETS', 'WSC', 'AMQP', 'OAUTH2', 'JSON', 'XML'])
 
 // ---------------------------------------------------------------- errors
 const PARENT: Record<string, string> = {
@@ -88,7 +90,7 @@ function loadProps(text: string, file: string): Record<string, string> {
 const isExpr = (s: string) => /^\s*#\[[\s\S]*\]\s*$/.test(s)
 
 export function compileApp(project: Vfs, root: string): App {
-  const app: App = { name: base(root), root, flows: new Map(), listeners: new Map(), requests: new Map(), fileCfgs: new Map(), props: {}, globalHandlers: new Map(), problems: [], files: [] }
+  const app: App = { name: base(root), root, flows: new Map(), listeners: new Map(), requests: new Map(), fileCfgs: new Map(), props: {}, globalHandlers: new Map(), mqConfigs: new Set(), problems: [], files: [] }
   const problem = (file: string, line: number, message: string) => app.problems.push({ file, line, message })
   const pom = project.read(join(root, 'pom.xml'))
   if (pom) { const m = /<artifactId>([^<]+)<\/artifactId>/.exec(pom.replace(/<parent>[\s\S]*?<\/parent>/, '')); if (m) app.name = m[1].trim() }
@@ -124,6 +126,13 @@ export function compileApp(project: Vfs, root: string): App {
       switch (c.name) {
         case 'http:listener-config': { const cn = c.children.find((x) => x.name === 'http:listen-connection'); app.listeners.set(c.attrs.name, { host: cn?.attrs.host ?? '0.0.0.0', port: Number(cn?.attrs.port ?? 8081), basePath: c.attrs.basePath ?? '' }); break }
         case 'http:request-config': { const cn = c.children.find((x) => x.name === 'http:request-connection'); app.requests.set(c.attrs.name, { host: cn?.attrs.host ?? 'localhost', port: Number(cn?.attrs.port ?? 80), basePath: c.attrs.basePath ?? '' }); break }
+        case 'anypoint-mq:config': {
+          const cn = c.children.find((x) => x.name === 'anypoint-mq:connection')
+          if (!c.attrs.name) problem(file, c.line, '<anypoint-mq:config> needs a name')
+          else if (!cn) problem(file, c.line, `<anypoint-mq:config name="${c.attrs.name}"> needs an <anypoint-mq:connection> with url, clientId and clientSecret`)
+          else if (!cn.attrs.clientId || !cn.attrs.clientSecret) problem(file, cn.line, '<anypoint-mq:connection> needs clientId and clientSecret (the Client App ID and secret from the Anypoint MQ console)')
+          app.mqConfigs.add(c.attrs.name ?? ''); break
+        }
         case 'file:config': { const cn = c.children.find((x) => x.name === 'file:connection'); app.fileCfgs.set(c.attrs.name, cn?.attrs.workingDir ?? '/'); break }
         case 'configuration': if (c.attrs.defaultErrorHandler) app.defaultHandler = c.attrs.defaultErrorHandler; if (c.attrs['defaultErrorHandler-ref']) app.defaultHandler = c.attrs['defaultErrorHandler-ref']; break
         case 'error-handler': if (c.attrs.name) app.globalHandlers.set(c.attrs.name, c); else problem(file, c.line, 'A global <error-handler> needs a name'); break
@@ -132,7 +141,7 @@ export function compileApp(project: Vfs, root: string): App {
           if (!name) { problem(file, c.line, `<${c.name}> needs a name`); break }
           if (app.flows.has(name)) { problem(file, c.line, `Two flows are named '${name}'. Flow names must be unique.`); break }
           const kids = c.children
-          const source = c.name === 'flow' && kids[0] && (kids[0].name === 'http:listener' || kids[0].name === 'file:listener') ? kids[0] : undefined
+          const source = c.name === 'flow' && kids[0] && (kids[0].name === 'http:listener' || kids[0].name === 'file:listener' || kids[0].name === 'anypoint-mq:subscriber') ? kids[0] : undefined
           const handler = kids.find((k) => k.name === 'error-handler')
           const procs = kids.filter((k) => k !== source && k !== handler)
           assign(c, name)
@@ -176,6 +185,17 @@ export function compileApp(project: Vfs, root: string): App {
         break
       }
       case 'file:listener': if (!n.attrs.directory) where('<file:listener> needs a directory'); break
+      case 'anypoint-mq:subscriber': case 'anypoint-mq:publish': case 'anypoint-mq:ack': case 'anypoint-mq:nack': {
+        const cr = n.attrs['config-ref']
+        if (!cr || !app.mqConfigs.has(cr)) where(`<${n.name}> needs a config-ref that matches an <anypoint-mq:config>${cr ? ` (no config named '${cr}')` : ''}`)
+        if ((n.name === 'anypoint-mq:subscriber' || n.name === 'anypoint-mq:publish') && !n.attrs.destination) where(`<${n.name}> needs a destination (the queue name)`)
+        if ((n.name === 'anypoint-mq:ack' || n.name === 'anypoint-mq:nack') && !n.attrs.ackToken) where(`<${n.name}> needs an ackToken, for example #[attributes.ackToken]`)
+        if (n.name === 'anypoint-mq:subscriber') {
+          const m = (n.attrs.acknowledgementMode ?? 'AUTO').toUpperCase()
+          if (!['IMMEDIATE', 'AUTO', 'MANUAL'].includes(m)) where(`acknowledgementMode must be IMMEDIATE, AUTO or MANUAL, not ${n.attrs.acknowledgementMode}`)
+        }
+        break
+      }
       case 'os:store': case 'os:retrieve': case 'os:contains': case 'os:remove': if (!n.attrs.key) where(`<${n.name}> needs a key`); break
       case 'foreach': case 'async': case 'try': case 'until-successful': case 'scatter-gather': case 'first-successful': break
     }
@@ -190,7 +210,7 @@ export function compileApp(project: Vfs, root: string): App {
 // ---------------------------------------------------------------- runtime
 const clone = <T,>(x: T): T => { if (x === undefined) return null as T; try { return JSON.parse(JSON.stringify(x)) as T } catch { return x } }
 const snap = (e: Ev): Snap => ({ payload: clone(e.payload), vars: clone(e.vars), attributes: clone(e.attributes) })
-const THREAD: Record<string, string> = { 'ee:transform': 'cpuIntensive', 'http:request': 'io', 'file:read': 'io', 'file:write': 'io', 'file:move': 'io', 'file:delete': 'io', 'os:store': 'io', 'os:retrieve': 'io', 'os:contains': 'io', 'os:remove': 'io' }
+const THREAD: Record<string, string> = { 'ee:transform': 'cpuIntensive', 'http:request': 'io', 'file:read': 'io', 'file:write': 'io', 'file:move': 'io', 'file:delete': 'io', 'os:store': 'io', 'os:retrieve': 'io', 'os:contains': 'io', 'os:remove': 'io', 'anypoint-mq:publish': 'io', 'anypoint-mq:ack': 'io', 'anypoint-mq:nack': 'io' }
 const short = (s: string, n = 48) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const mimeOf = (path: string) => (/\.csv$/i.test(path) ? 'application/csv' : /\.json$/i.test(path) ? 'application/json' : 'text/plain')
 const ser = (v: unknown) => (v === null || v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v))
@@ -212,6 +232,10 @@ export class Runtime {
   logs: LogLine[] = []
   os = new Map<string, unknown>()
   processed = new Set<string>()
+  broker: Broker
+  /** The most recent subscriber deliveries, newest last, for the Queues tab. */
+  mqLog: MqRun[] = []
+  constructor(queues: QueueDef[] = []) { this.broker = new Broker(queues) }
   private clock = 0
 
   // ---- lifecycle
@@ -219,6 +243,7 @@ export class Runtime {
     this.project = project; this.server = server
     this.os.clear(); this.processed.clear()
     const app = compileApp(project, root)
+    for (const f of app.flows.values()) { const sn = f.source; if (sn?.name === 'anypoint-mq:subscriber' && sn.attrs.destination && !this.broker.queues.has(sn.attrs.destination)) app.problems.push({ file: f.file, line: sn.line, message: `The queue '${sn.attrs.destination}' does not exist in Anypoint MQ (ANYPOINT-MQ:DESTINATION_NOT_FOUND). Create it in the MQ console, or fix the destination.` }) }
     this.logs = []
     this.sys('INFO', 'Mule Lab runtime is starting')
     this.sys('INFO', `Deploying application '${app.name}'`)
@@ -233,9 +258,11 @@ export class Runtime {
       const s = f.source
       if (s?.name === 'http:listener') { const c = app.listeners.get(s.attrs['config-ref'])!; this.sys('INFO', `Flow '${f.name}' is listening on http://localhost:${c.port}${c.basePath}${s.attrs.path}${s.attrs.allowedMethods ? ` [${s.attrs.allowedMethods}]` : ''}`) }
       else if (s?.name === 'file:listener') this.sys('INFO', `Flow '${f.name}' is watching the directory ${s.attrs.directory}`)
+      else if (s?.name === 'anypoint-mq:subscriber') this.sys('INFO', `Flow '${f.name}' is subscribed to the queue '${s.attrs.destination}' (acknowledgement mode ${(s.attrs.acknowledgementMode ?? 'AUTO').toUpperCase()})`)
       else this.sys('INFO', `Flow '${f.name}' started${f.kind === 'sub-flow' ? ' (sub-flow)' : ''}`)
     }
     this.sys('INFO', `* ${app.name} * default * DEPLOYED *`)
+    this.pump()
     return { ok: true, problems: [] }
   }
   stop() { if (this.state === 'STARTED') this.sys('INFO', `Application '${this.app?.name}' stopped`); this.state = 'STOPPED'; this.app = null }
@@ -289,6 +316,9 @@ export class Runtime {
       case 'foreach': return 'foreach'
       case 'on-error-continue': case 'on-error-propagate': return `${n.name}${a.type ? ` ${a.type}` : ' (ANY)'}`
       case 'os:store': case 'os:retrieve': case 'os:contains': case 'os:remove': return `${n.name} ${short(a.key)}`
+      case 'anypoint-mq:subscriber': return `anypoint-mq:subscriber ${a.destination} (${(a.acknowledgementMode ?? 'AUTO').toUpperCase()})`
+      case 'anypoint-mq:publish': return `anypoint-mq:publish → ${short(a.destination ?? '')}`
+      case 'anypoint-mq:ack': case 'anypoint-mq:nack': return `${n.name} ${short(a.ackToken ?? '')}`
       default: return a['doc:name'] ?? n.name + (a.path ? ` ${a.path}` : '')
     }
   }
@@ -467,6 +497,22 @@ export class Runtime {
         if (val === null || val === undefined) { if (a.failOnNullValue === 'false') break; throw new MuleErr('OS:NULL_VALUE', `Cannot store a null value under the key '${key}'`) }
         this.os.set(key, clone(val)); break
       }
+      case 'anypoint-mq:publish': {
+        const dest = ser(this.expr(a.destination, ev, c, n))
+        const bn = n.children.find((x) => x.name === 'anypoint-mq:body'), pn = n.children.find((x) => x.name === 'anypoint-mq:user-properties')
+        const body = bn ? this.exprText(bn, ev, c) : ev.payload
+        const props = (pn ? this.exprText(pn, ev, c) : {}) as Record<string, unknown>
+        const text = typeof body === 'string' ? body : body === null || body === undefined ? '' : JSON.stringify(body)
+        const ct = bn ? (typeof body === 'string' ? 'text/plain' : 'application/json') : ev.mediaType
+        const id = this.mq(() => this.broker.publish(dest, text, ct, props && typeof props === 'object' ? props : {}, a.messageGroupId ? ser(this.expr(a.messageGroupId, ev, c, n)) : undefined, a.messageId ? ser(this.expr(a.messageId, ev, c, n)) : undefined))
+        this.log(c, ev, 'INFO', `Published message ${id} to the queue '${dest}'`, n.path ?? '')
+        ev.attributes = { messageId: id }; break // an operation replaces the attributes; the payload stays
+      }
+      case 'anypoint-mq:ack': case 'anypoint-mq:nack': {
+        const tok = ser(this.expr(a.ackToken, ev, c, n))
+        this.mq(() => (n.name === 'anypoint-mq:ack' ? this.broker.ack(tok) : this.broker.nack(tok)))
+        this.log(c, ev, 'INFO', `${n.name === 'anypoint-mq:ack' ? 'Acknowledged' : 'Not acknowledged'} the message with ackToken ${tok}`, n.path ?? ''); break
+      }
       case 'os:retrieve': {
         const key = ser(this.expr(a.key, ev, c, n)); let v: unknown
         if (this.os.has(key)) v = clone(this.os.get(key))
@@ -600,7 +646,66 @@ export class Runtime {
     for (const [k, v] of Object.entries(hdrs)) resHeaders[k.toLowerCase()] = ser(v)
     const r = this.result(c, ev, err)
     this.log(c, ev, err ? 'WARN' : 'INFO', `${method} ${req.path} → ${status} in ${c.ms} ms`, f.name)
-    return { ...r, status, headers: resHeaders, body: text, logs: c.logs }
+    const out = { ...r, status, headers: resHeaders, body: text, logs: c.logs }
+    this.pump()
+    return out
+  }
+
+  private mq<T>(fn: () => T): T { try { return fn() } catch (e) { if (e instanceof MqError) throw new MuleErr(e.type, e.message); throw e } }
+
+  /** Moves the broker's clock (messages whose acknowledgement timeout passed go back to their queue) and lets the subscribers run. */
+  advance(ms: number): MqRun[] { this.broker.advance(ms); return this.pump() }
+
+  /** Delivers ready messages to the subscriber flows until nothing more can be delivered. */
+  pump(): MqRun[] {
+    const app = this.app, runs: MqRun[] = []
+    if (this.state !== 'STARTED' || !app) return runs
+    let guard = 0
+    for (let progressed = true; progressed && guard < 60;) {
+      progressed = false
+      for (const f of app.flows.values()) {
+        const s = f.source; if (s?.name !== 'anypoint-mq:subscriber') continue
+        const q = this.broker.queues.get(s.attrs.destination ?? ''); if (!q) continue
+        const m = this.broker.next(q, this.ackTimeout(s, q)); if (!m) continue
+        progressed = true; guard++; runs.push(this.deliver(f, s, q, m))
+      }
+    }
+    if (guard >= 60) this.sys('WARN', 'Anypoint MQ: stopped after 60 deliveries in one pass. Press Deliver now to continue.')
+    this.mqLog.push(...runs); if (this.mqLog.length > 40) this.mqLog.splice(0, this.mqLog.length - 40)
+    return runs
+  }
+  private ackTimeout(s: XNode, q: MqQueue): number {
+    const v = Number(s.attrs.acknowledgementTimeout); if (!s.attrs.acknowledgementTimeout || !isFinite(v)) return q.ackTimeoutMs
+    const unit: Record<string, number> = { MILLISECONDS: 1, SECONDS: 1000, MINUTES: 60_000, HOURS: 3_600_000, DAYS: 86_400_000 }
+    return v * (unit[(s.attrs.acknowledgementTimeoutUnit ?? 'MILLISECONDS').toUpperCase()] ?? 1)
+  }
+  private deliver(f: FlowDef, s: XNode, q: MqQueue, m: MqMsg): MqRun {
+    const mode = (s.attrs.acknowledgementMode ?? 'AUTO').toUpperCase(), token = m.token!
+    let payload: unknown = m.body
+    if (/json/.test(m.contentType)) { try { payload = JSON.parse(m.body) } catch { /* keep the text */ } }
+    const ev: Ev = {
+      payload, mediaType: m.contentType, vars: {}, correlationId: newId() + '-' + newId(),
+      attributes: { destination: q.name, headers: {}, properties: clone(m.props), messageId: m.id, deliveryCount: m.deliveries, contentType: m.contentType, ...(mode === 'MANUAL' ? { ackToken: token } : {}) },
+    }
+    const c = new Ctx(this, f.name)
+    const src = this.begin(c, s, ev, 0, f.file, 'anypoint-mq:subscriber', `message ${m.id}, delivery ${m.deliveries}`); this.end(c, src, ev)
+    const implicit = (kind: 'anypoint-mq:ack' | 'anypoint-mq:nack', label: string) => { const st = this.begin(c, s, ev, 0, f.file, kind, label); st.label = label; this.end(c, st, ev) }
+    if (mode === 'IMMEDIATE') { this.broker.ack(token); implicit('anypoint-mq:ack', 'IMMEDIATE ack, before the flow runs') }
+    let err: MuleErr | undefined
+    try { this.runFlowBody(f, ev, c, 0) } catch (x) { if (x instanceof MuleErr) err = x; else throw x }
+    if (mode === 'AUTO') {
+      if (!err) { this.broker.ack(token); implicit('anypoint-mq:ack', 'AUTO ack, the flow finished without an error') }
+      else { this.broker.nack(token); implicit('anypoint-mq:nack', `AUTO nack, the flow failed: ${err.type}`) }
+    }
+    const at = this.broker.where(m.id)
+    const outcome = mode === 'IMMEDIATE' ? (err ? 'acked before processing: the failure LOST the message' : 'acked before processing')
+      : !at ? 'acked'
+      : at.queue !== q.name ? `moved to the dead-letter queue '${at.queue}'`
+      : at.state === 'inflight' ? 'still in flight: waiting for an ack/nack or the timeout'
+      : 'not acknowledged: back in the queue'
+    const r = this.result(c, ev, err)
+    this.log(c, ev, err ? 'ERROR' : 'INFO', `Message ${m.id} (delivery ${m.deliveries}) ${err ? 'failed: ' + err.description : 'processed'}: ${outcome}`, f.name)
+    return { ...r, logs: c.logs, queue: q.name, messageId: m.id, delivery: m.deliveries, outcome }
   }
 
   /** Looks at the watched directories on the server and runs the file flows for new files. */
