@@ -7,6 +7,7 @@ import { STAGE3 } from './stage3cmds'
 import { DOCKER } from './dockercmds'
 import { COMPOSE } from './composecmds'
 import { AWS } from './awscmds'
+import { GIT } from './gitcmds'
 import { dockerListeners, settleDocker } from './docker'
 import { runCron } from './cron'
 import './systemd'
@@ -15,7 +16,7 @@ import { appendText } from './app'
 import { bashCmd, runFile, testCmd } from './script'
 import { can, glob, listDir, parent, realpath, resolvePath, tilde, writeFile } from './fs'
 import { jdate } from './systemd'
-import { closeSsh, HOME, HOSTNAME, isoMs, killProc, syncWorld, tick, type World } from './world'
+import { closeSsh, hooks, HOME, HOSTNAME, isoMs, killProc, syncWorld, tick, type World } from './world'
 import { stripAnsi, type CmdCtx, type CmdFn, type ExecResult, type Hold, type OutLine, type Shell } from './shellTypes'
 
 export { saveEdit } from './svccmds'
@@ -42,7 +43,7 @@ const exitCmd: CmdFn = (c) => {
   return 0
 }
 
-const COMMANDS: Record<string, CmdFn> = { ...CORE, ...NET, ...SVC, ...STAGE2, ...STAGE3, ...DOCKER, ...COMPOSE, ...AWS, bash: bashCmd, sh: bashCmd, '[[': testCmd, '[': testCmd, test: testCmd, exit: exitCmd, logout: exitCmd }
+const COMMANDS: Record<string, CmdFn> = { ...CORE, ...NET, ...SVC, ...STAGE2, ...STAGE3, ...DOCKER, ...COMPOSE, ...AWS, ...GIT, bash: bashCmd, sh: bashCmd, '[[': testCmd, '[': testCmd, test: testCmd, exit: exitCmd, logout: exitCmd }
 
 export const promptOf = (w: World, sh: Shell): string => {
   const r = sh.repl
@@ -197,6 +198,19 @@ async function cronCatchUp(w: World) {
   try {
     await runCron(w, async (owner, cmd) => { await exec(w, { ...newShell(-1), ssh: { id: 0, user: owner, cwd: HOME.remote } }, cmd, true) })
   } finally { inCron = false }
+}
+
+/** The pipeline's deploy step runs its script on the production server as a short-lived terminal: `export` lines keep their variables between lines. */
+hooks.serverExec = async (w, lines, env) => {
+  const sh = { ...newShell(-1), ssh: { id: 0, user: 'ubuntu', cwd: '/home/ubuntu/shop-app' }, vars: { ...env } }
+  const out: string[] = []
+  let ok = true
+  for (const l of lines) {
+    const r = await exec(w, sh, l, true)
+    out.push(`$ ${l}`, ...r.out.map((x) => x.s))
+    if (r.exit !== 0) { ok = false; break }
+  }
+  return { out, ok }
 }
 
 export async function exec(w: World, sh: Shell, line: string, quiet = false): Promise<ExecResult> {

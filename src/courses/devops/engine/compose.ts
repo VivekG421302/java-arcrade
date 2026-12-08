@@ -12,7 +12,7 @@ export interface CDep { name: string; condition: 'service_started' | 'service_he
 export interface CHealth { test: string[]; interval: number; timeout: number; retries: number; startPeriod: number }
 export interface CSvc {
   name: string; image?: string; build?: { context: string; dockerfile: string }; ports: CPort[]; env: Record<string, string>; vols: CVol[]
-  nets: string[]; deps: CDep[]; health?: CHealth; restart: string; mem: number
+  nets: string[]; deps: CDep[]; health?: CHealth; restart: string; mem: number; pull: string
 }
 export interface CProject { name: string; dir: string; file: string; services: Record<string, CSvc>; volumes: string[]; networks: string[]; warnings: string[] }
 
@@ -75,7 +75,7 @@ export function loadProject(c: CmdCtx, dir: string, o: { file?: string; name?: s
   const bad = (m: string) => ({ err: [`${m}: invalid compose project`] })
   for (const [sn, sv0] of Object.entries(svcs)) {
     const sv = obj(sv0)
-    const s: CSvc = { name: sn, ports: [], env: {}, vols: [], nets: [], deps: [], restart: typeof sv.restart === 'string' ? sv.restart : 'no', mem: 0 }
+    const s: CSvc = { name: sn, ports: [], env: {}, vols: [], nets: [], deps: [], restart: typeof sv.restart === 'string' ? sv.restart : 'no', mem: 0, pull: typeof sv.pull_policy === 'string' ? sv.pull_policy : '' }
     if (typeof sv.image === 'string') s.image = sv.image
     if (sv.build !== undefined && sv.build !== null) {
       const b = typeof sv.build === 'string' ? { context: sv.build } : obj(sv.build)
@@ -195,8 +195,9 @@ export function composeUp(c: CmdCtx, p: CProject, o: { build: boolean; force: bo
         if (!r.ok) { r.err.forEach((l) => c.err(l)); return fail('failed to solve: image build failed') }
         c.out(r.lines[0]); r.lines.slice(-2).forEach((l) => c.out(l))
       }
-    } else if (s.image && !findImage(w, s.image)) {
-      if (!pullImage(w, s.image)) return fail(`pull access denied for ${s.image}, repository does not exist or may require authorization: server message: insufficient_scope: authorization failed`)
+    } else if (s.image && (!findImage(w, s.image) || s.pull === 'always')) {
+      const registry = s.image.startsWith('registry.example.com/')
+      if (!pullImage(w, s.image, s.pull === 'always')) return fail(registry ? `Error response from daemon: manifest for ${s.image} not found: manifest unknown: manifest unknown` : `pull access denied for ${s.image}, repository does not exist or may require authorization: server message: insufficient_scope: authorization failed`)
       ev(e, 'Image', s.image, 'Pulled')
     }
   }
@@ -205,7 +206,9 @@ export function composeUp(c: CmdCtx, p: CProject, o: { build: boolean; force: bo
   for (const n of names) {
     const s = p.services[n]
     let ct = serviceContainer(w, p, n)
-    if (ct && o.force) { d.containers = d.containers.filter((x) => x !== ct); ev(e, 'Container', ct.name, 'Recreate'); ct = undefined }
+    const wanted = findImage(w, s.image ?? `${p.name}-${n}`)
+    // compose recreates a container whose image changed (a new pull under the same tag, or a new tag)
+    if (ct && (o.force || (wanted && ct.imageId && ct.imageId !== wanted.id))) { d.containers = d.containers.filter((x) => x !== ct); ev(e, 'Container', ct.name, 'Recreate'); ct = undefined }
     if (ct && ct.status === 'running') { ev(e, 'Container', ct.name, 'Running'); continue }
     // a dependency may need to be healthy first
     for (const dep of s.deps) {
@@ -232,7 +235,7 @@ export function composeUp(c: CmdCtx, p: CProject, o: { build: boolean; force: bo
         return { type: 'bind' as const, name: '', src: v.source, dest: v.target }
       })
       ct = {
-        id: nextId(w), name: cname(p, n), image: `${img.repo}:${img.tag}`, status: 'running', exitCode: 0, oom: false, created: w.clock, startedAt: w.clock, finishedAt: 0,
+        id: nextId(w), imageId: img.id, name: cname(p, n), image: `${img.repo}:${img.tag}`, status: 'running', exitCode: 0, oom: false, created: w.clock, startedAt: w.clock, finishedAt: 0,
         ports: s.ports.map((x) => ({ host: x.published, ctr: x.target })), env: { ...s.env }, nets: s.nets.map((x) => `${p.name}_${x}`), mounts, memBytes: s.mem,
         restart: s.restart, restartCount: 0, logs: [], tmp: {}, cmd: '', proxyPid: 3100 + d.containers.length,
         labels: { [PROJECT_LABEL]: p.name, [SERVICE_LABEL]: n, 'com.docker.compose.container-number': '1' }, aliases: [n], health: s.health,

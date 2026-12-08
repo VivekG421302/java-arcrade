@@ -103,12 +103,30 @@ function splitKey(text: string): { key: string; rest: string } | null {
 
 export function parseYaml(text: string): Y {
   const lines: Line[] = []
-  text.replace(/\r/g, '').split('\n').forEach((raw, i) => {
+  const raws = text.replace(/\r/g, '').split('\n')
+  for (let i = 0; i < raws.length; i++) {
+    const raw = raws[i]
     if (/^\s*\t/.test(raw)) throw new YamlError(i + 1, 'found character that cannot start any token')
+    // a block scalar (`script: |` or `run: >`): the indented lines below become one quoted string
+    const bm = /^(\s*-?\s*(?:[^\s:#][^:]*:\s+)?)([|>])([-+]?)\s*$/.exec(raw)
+    if (bm) {
+      const base = raw.length - raw.trimStart().length
+      const body: string[] = []
+      let j = i + 1
+      for (; j < raws.length; j++) { const r = raws[j]; if (r.trim() === '' ) { body.push(''); continue } if (r.length - r.trimStart().length <= base) break; body.push(r) }
+      while (body.length && body[body.length - 1] === '') body.pop()
+      const inner = Math.min(...body.filter((x) => x.trim() !== '').map((x) => x.length - x.trimStart().length), 1e9)
+      const content = body.map((x) => (x.trim() === '' ? '' : x.slice(inner === 1e9 ? 0 : inner)))
+      const textVal = bm[2] === '|' ? content.join('\n') + (bm[3] === '-' ? '' : '\n') : content.join(' ').trim()
+      const t0 = `${bm[1]}${JSON.stringify(textVal)}`
+      lines.push({ n: i + 1, indent: t0.length - t0.trimStart().length, text: t0.trim() })
+      i = j - 1
+      continue
+    }
     const t = stripComment(raw).replace(/\s+$/, '')
-    if (!t.trim() || t.trim() === '---') return
+    if (!t.trim() || t.trim() === '---') continue
     lines.push({ n: i + 1, indent: t.length - t.trimStart().length, text: t.trim() })
-  })
+  }
   if (!lines.length) return null
   let p = 0
 
@@ -153,7 +171,6 @@ export function parseYaml(text: string): Y {
       else out[kv.key] = null
     }
     if (p < lines.length && lines[p].indent > indent) throw new YamlError(lines[p].n, 'mapping values are not allowed in this context')
-    if (p < lines.length && lines[p].indent !== indent && lines[p].indent > 0 && !lines.slice(0, p).some((x) => x.indent === lines[p].indent)) throw new YamlError(lines[p].n, 'did not find expected key')
     return out
   }
 

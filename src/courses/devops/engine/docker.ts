@@ -12,6 +12,8 @@ export interface DImage {
   id: string; repo: string; tag: string; sizeMB: number; created: number; layers: DLayer[]
   entrypoint: string[]; cmd: string[]; user: string; expose: number[]; env: Record<string, string>
   kind: 'app' | 'db' | 'tool' | 'web' | 'cache'; xmxMB: number | null
+  /** From a registry image: the git commit it was built from, and what the code in it gets wrong (see ci.ts `bugsOf`). */
+  gitSha?: string; bugs?: string[]
 }
 export interface DMount { type: 'volume' | 'bind'; name: string; src: string; dest: string }
 export interface DContainer {
@@ -21,7 +23,7 @@ export interface DContainer {
   memBytes: number; restart: string; restartCount: number; logs: string[]; tmp: Record<string, string[][]>   // tmp: tables of a db container without a volume
   cmd: string; proxyPid: number
   /** Compose: labels, DNS aliases on the project networks, the health check, when the database will accept connections, and a stop done by hand (no restart policy brings it back). */
-  labels?: Record<string, string>; aliases?: string[]; health?: { test: string[]; interval: number; timeout: number; retries: number; startPeriod: number }; readyAt?: number; manualStop?: boolean; degraded?: boolean
+  imageId?: string; labels?: Record<string, string>; aliases?: string[]; health?: { test: string[]; interval: number; timeout: number; retries: number; startPeriod: number }; readyAt?: number; manualStop?: boolean; degraded?: boolean
 }
 export interface DVolume { name: string; created: number; initialized: boolean; tables: Record<string, string[][]> }
 export interface DNet { name: string; id: string; created: number; driver: 'bridge' }
@@ -70,8 +72,19 @@ export function findImage(w: World, ref: string): DImage | undefined {
 }
 
 /** `docker pull` for a catalog image; returns false when the image does not exist anywhere. */
-export function pullImage(w: World, ref: string): DImage | null {
+export function pullImage(w: World, ref: string, force = false): DImage | null {
   const { repo, tag } = splitRef(ref)
+  // an image pushed by the pipeline lives in the registry; `force` (docker pull, pull_policy: always) replaces what is cached locally
+  if (repo === 'registry.example.com/shop') {
+    const reg = w.x.ci?.registry[tag]
+    const have = findImage(w, ref)
+    if (have && !force) return have
+    if (!reg) return have ?? null
+    const fresh: DImage = { id: nextId(w), repo, tag, sizeMB: 190, created: reg.at, layers: [{ cmd: 'FROM eclipse-temurin:17-jre-alpine', sizeMB: 148 }, { cmd: 'COPY app.jar', sizeMB: 42 }], entrypoint: ['java', '-jar', 'app.jar'], cmd: [], user: 'app', expose: [8080], env: {}, kind: 'app', xmxMB: null, gitSha: reg.sha, bugs: reg.bugs }
+    dk(w).images = dk(w).images.filter((x) => !(x.repo === repo && x.tag === tag))
+    dk(w).images.push(fresh)
+    return fresh
+  }
   const hit = findImage(w, ref)
   if (hit) return hit
   const e = CATALOG[`${repo}:${tag}`]
@@ -321,6 +334,7 @@ export function startContainer(w: World, c: DContainer) {
     logApp(w, c, 'HikariPool-1 - Start completed.', 'main', 'com.zaxxer.hikari.HikariDataSource')
     logApp(w, c, 'Tomcat started on port 8080 (http) with context path \'/\'', 'main', 'o.s.b.w.embedded.tomcat.TomcatWebServer')
     logApp(w, c, 'Started ShopApplication in 4.812 seconds (process running for 5.274)')
+    if (img.bugs?.includes('npe')) c.logs.push(`${isoMs(w.clock, 900)} ERROR 1 --- [nio-8080-exec-1] c.s.web.PromoController                  : java.lang.NullPointerException: Cannot invoke "String.length()" because "code" is null`, '\tat com.shop.web.PromoController.apply(PromoController.java:27)')
     return
   }
   if (img.kind === 'cache') { c.logs.push('1:C 24 Nov 2026 09:00:11.000 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo', '1:M 24 Nov 2026 09:00:11.100 * Ready to accept connections tcp'); return }
@@ -408,6 +422,10 @@ export function containerHttp(w: World, c: DContainer, path: string, depth = 0):
   const img = findImage(w, c.image)
   const j = (status: number, body: unknown) => ({ status, body: JSON.stringify(body) })
   if (img?.kind === 'app') {
+    const bugs = img.bugs ?? []
+    if (path === '/actuator/info') return j(200, { git: { sha: (img.gitSha ?? 'unknown').slice(0, 7) }, build: { version: '1.0.0' } })
+    if (bugs.includes('health503') && (path === '/api/health' || path === '/actuator/health')) return j(503, { status: 'DOWN' })
+    if (bugs.includes('npe') && (path === '/api/health' || path === '/actuator/health' || path === '/api/promos')) return j(500, { status: 500, error: 'Internal Server Error', path })
     if (c.degraded) return path === '/' ? j(200, { service: 'shop-app', version: '1.0.0' }) : j(503, { status: 'DOWN' })
     if (path === '/') return j(200, { service: 'shop-app', version: '1.0.0' })
     if (path === '/api/health' || path === '/actuator/health') return j(200, { status: 'UP' })

@@ -11,6 +11,8 @@ import { PLAYGROUND_STAGE5, STAGE_5 } from '../data/stage5'
 import { emptyDocker } from './docker'
 import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
 import { enterStage6 } from './stage6world'
+import { ci as ciOf, head, makeCommit, shortSha, workTree } from './ci'
+import { DEPLOY_YML, DEPLOY_YML_LATEST, DOCKERFILE_CI, HEALTH_BROKEN, HEALTH_OK, PROMO_OK, TEST_FAIL, TEST_OK } from './stage7world'
 import { PLAYGROUND_STAGE6, STAGE_6 } from '../data/stage6'
 import { cloudEdgeState } from './badges'
 import { COMPOSE_BOOT_RACE, COMPOSE_LITERAL_PW, COMPOSE_SHOP, COMPOSE_WRONG_NET, ENV_FILE_5, NGINX_CONF, enterStage5 } from './stage5world'
@@ -1278,6 +1280,98 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   ok(!tr6.submitQuiz([0, 0, 0, 0, 0]).passed, 'stage 6 wrong answers fail')
   ok(tr6.submitQuiz(STAGE_6.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 6 right answers pass')
   ok(tr6.isComplete() && tr6.p.stageComplete, 'stage 6 complete', () => JSON.stringify(tr6.gateItems().filter((i) => !i.done)))
+}
+
+// =====================================================================================================================
+// STAGE 7 ENGINE (Phase 7a): git + the pipeline runner + gh + the registry. No Stage 7 content yet.
+// =====================================================================================================================
+{
+  const s7 = new Simulator(PLAYGROUND_STAGE5, { stage: 7, key: 'devops:v1:sim:stage-7-engine', init: enterStage5 })
+  const w7 = s7.world
+  w7.state.stage = 7
+  const LP = '/home/learner/shop-app', SP = '/home/ubuntu/shop-app'
+  const putL = (rel: string, content: string) => { w7.fs.local[`${LP}/${rel}`] = { type: 'file', mode: '644', owner: 'learner', size: content.length, content, mtime: w7.clock } }
+  const putS = (path: string, content: string) => { w7.fs.remote[path] = { type: 'file', mode: '644', owner: 'ubuntu', size: content.length, content, mtime: w7.clock } }
+  const dirL = (rel: string) => { w7.fs.local[`${LP}/${rel}`] = { type: 'dir', mode: '755', owner: 'learner', size: 4096, mtime: w7.clock } }
+  for (const d of ['src/main/java/com/shop/web', 'src/test/java/com/shop', '.github', '.github/workflows']) dirL(d)
+  putL('src/main/java/com/shop/web/HealthController.java', HEALTH_OK); putL('src/main/java/com/shop/web/PromoController.java', PROMO_OK)
+  putL('src/test/java/com/shop/OrderServiceTest.java', TEST_OK); putL('Dockerfile', DOCKERFILE_CI)
+  // the server: the Stage 5 compose stack, with the app now coming from the registry
+  const prodCompose = COMPOSE_SHOP.replace('    build: .\n', '    image: registry.example.com/shop:${IMAGE_TAG:-1.0.0-baseline}\n')
+  putS(`${SP}/docker-compose.yml`, prodCompose); putS(`${SP}/.env`, 'DB_PASSWORD=ShopPass123!\n'); putS(`${SP}/nginx/conf.d/default.conf`, NGINX_CONF)
+  w7.fs.remote[`${SP}/nginx`] = { type: 'dir', mode: '755', owner: 'ubuntu', size: 4096, mtime: w7.clock }; w7.fs.remote[`${SP}/nginx/conf.d`] = { type: 'dir', mode: '755', owner: 'ubuntu', size: 4096, mtime: w7.clock }
+  putS(`${SP}/nginx/conf.d/default.conf`, NGINX_CONF)
+  const st = ciOf(w7)
+  st.registry['1.0.0-baseline'] = { tag: '1.0.0-baseline', sha: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', bugs: [], at: w7.clock - 86400 }
+  const c0 = makeCommit(w7, 'Initial commit', workTree(w7)); st.commits.push(c0); st.pushed = 0
+  const LAP = s7.current.shell.id
+  const SRV = s7.openRescue()!
+  const o7 = async (line: string) => { await s7.run(LAP, line); const ls = s7.tab(LAP)!.lines; const i = [...ls].reverse().findIndex((l) => l.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((l) => l.s).join('\n')) }
+  const srv = async (line: string) => { await s7.run(SRV, line); const ls = s7.tab(SRV)!.lines; const i = [...ls].reverse().findIndex((l) => l.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((l) => l.s).join('\n')) }
+  await srv('sudo systemctl stop nginx'); await srv('sudo systemctl disable nginx'); await srv(`cd ${SP}`); await srv('docker compose up -d')
+  const info = async () => { const o = await o7('curl -s http://shop.example.com/actuator/info'); return /"sha":"([0-9a-f]{7})"/.exec(o)?.[1] ?? o }
+  ok(await info() === 'a1b2c3d', 'prod starts on the baseline image (sha a1b2c3d)')
+
+  let o = await o7('git status'); ok(/nothing to commit, working tree clean/.test(o), 'git status: clean', () => o)
+  putL('.github/workflows/deploy.yml', DEPLOY_YML)
+  o = await o7('git status'); ok(/Untracked files/.test(o) && /\.github\/workflows\/deploy\.yml/.test(o), 'git status: the workflow file is untracked', () => o)
+  o = await o7('git add . && git commit -m "ci: add pipeline"'); ok(/\[main [0-9a-f]{7}\] ci: add pipeline/.test(o), 'git commit prints the short sha', () => o)
+  o = await o7('git push'); ok(/main -> main/.test(o) && /workflow "deploy" run #1 failed/.test(o), 'git push: the pipeline runs and fails (no secrets yet)', () => o)
+  o = await o7('gh run list'); ok(/X\s+ci: add pipeline/.test(o), 'gh run list shows the failed run', () => o)
+  o = await o7('gh run view 1'); ok(/✓ test/.test(o) && /✓ scan/.test(o) && /X build/.test(o) && /- deploy \(skipped/.test(o) && /ANNOTATIONS/.test(o), 'gh run view: test and scan pass, build fails, deploy is skipped', () => o)
+  o = await o7('gh run view 1 --log-failed'); ok(/Username and password required/.test(o), 'gh run view --log-failed: the registry login needs credentials', () => o)
+  await o7('gh secret set REGISTRY_USER --body ci-bot'); await o7('gh secret set REGISTRY_TOKEN --body tok-s3cr3t-value'); await o7('gh secret set PROD_HOST --body 203.0.113.10')
+  o = await o7('gh run rerun 1'); ok(/Requested rerun of run 1: new run #2 failed/.test(o), 'rerun with the registry secrets: now the deploy fails', () => o)
+  o = await o7('gh run view 2 --log-failed'); ok(/can't connect without a private key/.test(o), 'the deploy needs the ssh key', () => o)
+  await o7('gh secret set PROD_SSH_KEY --body "-----BEGIN KEY-----"'); o = await o7('gh secret list'); ok(/REGISTRY_USER/.test(o) && /PROD_SSH_KEY/.test(o), 'gh secret list shows the names', () => o)
+  o = await o7('gh run rerun 2'); ok(/new run #3 completed/.test(o), 'rerun with all secrets: green', () => o)
+  o = await o7('gh run view 3'); ok(/✓ test/.test(o) && /✓ deploy/.test(o) && !/X /.test(o.split('JOBS')[1] ?? ''), 'every job is green', () => o)
+  o = await o7('gh run view 3 --log'); ok(!/tok-s3cr3t-value/.test(o) && !/BEGIN KEY/.test(o), 'secret values never appear in the logs', () => o)
+  const shaNow = shortSha(head(st)!.sha)
+  ok(await info() === shaNow, 'prod runs the commit that was pushed (actuator/info shows the sha)', () => `${shaNow}`)
+  o = await srv('docker ps --format "{{.Image}}" 2>&1 | head -1'); void o
+  o = await srv('docker inspect shop-app-1 --format "{{.Config.Image}}"'); ok(new RegExp(`registry\\.example\\.com/shop:1\\.0\\.0-${shaNow}`).test(o), 'the container uses the pinned sha tag', () => o)
+
+  // a failing test blocks everything after it
+  putL('src/test/java/com/shop/OrderServiceTest.java', TEST_FAIL)
+  await o7('git add . && git commit -m "Add failing test"'); o = await o7('git push'); ok(/run #4 failed/.test(o), 'a failing test fails the run', () => o)
+  o = await o7('gh run view 4'); ok(/X test/.test(o) && /- scan \(skipped/.test(o) && /- build \(skipped/.test(o) && /- deploy \(skipped/.test(o), 'scan, build and deploy are skipped', () => o)
+  o = await o7('gh run view 4 --log-failed'); ok(/Tests run: 14, Failures: 1/.test(o) && /BUILD FAILURE/.test(o), 'the log shows the failing test', () => o)
+  ok(await info() === shaNow, 'production is untouched by the red build')
+  putL('src/test/java/com/shop/OrderServiceTest.java', TEST_OK)
+  await o7('git add . && git commit -m "Fix the test"'); o = await o7('git push'); ok(/run #5 completed/.test(o), 'the fixed push is green', () => o)
+  { const now = await info(); ok(now === shortSha(head(st)!.sha) && now !== shaNow, 'production moved to the new commit', () => `now=${now} head=${shortSha(head(st)!.sha)} before=${shaNow}`) }
+  const goodSha = shortSha(head(st)!.sha)
+
+  // a broken health endpoint: the smoke test rolls back
+  putL('src/main/java/com/shop/web/HealthController.java', HEALTH_BROKEN)
+  await o7('git add . && git commit -m "Refactor health endpoint"'); o = await o7('git push'); ok(/run #6 failed/.test(o), 'a broken health endpoint fails the run', () => o)
+  o = await o7('gh run view 6 --log-failed'); ok(/SMOKE TEST FAILED — rolling back/.test(o) && /returned error: 503/.test(o), 'the log shows the 503 and the rollback', () => o)
+  ok(await info() === goodSha, 'production was rolled back to the previous good sha', () => goodSha)
+  o = await o7('curl -s http://shop.example.com/api/health'); ok(/UP/.test(o), 'and the shop is healthy', () => o)
+  putL('src/main/java/com/shop/web/HealthController.java', HEALTH_OK)
+  await o7('git add . && git commit -m "Restore health endpoint"'); o = await o7('git push'); ok(/run #7 completed/.test(o), 'fixing the endpoint deploys again', () => o)
+
+  // git details
+  o = await o7('git log --oneline'); ok(/Restore health endpoint/.test(o) && /Initial commit/.test(o), 'git log --oneline', () => o)
+  o = await o7('git push'); ok(/Everything up-to-date/.test(o), 'push with nothing new', () => o)
+  o = await o7('git commit -m "nothing"'); ok(/nothing to commit/.test(o), 'commit with nothing staged', () => o)
+  o = await o7('gh secret delete NOPE'); ok(/could not find secret/.test(o), 'deleting an unknown secret', () => o)
+
+  // Chaos 7.2 mechanics: a moving tag that nobody re-pulls
+  putL('.github/workflows/deploy.yml', DEPLOY_YML_LATEST)
+  await o7('git add . && git commit -m "Tag latest"'); o = await o7('git push'); ok(/run #8 completed/.test(o), 'the latest-tag pipeline is green', () => o)
+  const firstLatest = await info()
+  putL('src/main/java/com/shop/web/PromoController.java', PROMO_OK.replace('WELCOME10', 'WELCOME20'))
+  await o7('git add . && git commit -m "New promo code"'); o = await o7('git push'); ok(/run #9 completed/.test(o), 'a second push with the moving tag is green too', () => o)
+  ok(await info() === firstLatest && firstLatest !== shortSha(head(st)!.sha), 'chaos 7.2: green pipeline, but production still runs the OLD code (the server never re-pulls latest)', () => `${firstLatest} vs ${shortSha(head(st)!.sha)}`)
+  { await srv('export IMAGE_TAG=latest'); const r = await srv('docker compose up -d app'); const now = await info(); ok(now === firstLatest, 'chaos 7.2: docker compose up -d alone does not help', () => `now=${now} first=${firstLatest}\n${r}`) }
+  await srv('docker pull registry.example.com/shop:latest'); await srv('docker compose up -d app')
+  ok(await info() === shortSha(head(st)!.sha), 'chaos 7.2: pulling the tag then up -d recreates the container on the new code')
+
+  // an unknown tag in the registry
+  o = await srv('export IMAGE_TAG=9.9.9-nope && docker compose up -d app'); void o
+  o = await srv('docker pull registry.example.com/shop:9.9.9-nope'); ok(/pull access denied|manifest unknown|not found/.test(o), 'pulling a tag that was never pushed fails', () => o)
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

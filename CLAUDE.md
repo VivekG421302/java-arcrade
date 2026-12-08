@@ -53,6 +53,10 @@ engine/             Framework-free simulator (no React)
   stage4world.ts    enterStage4 and the Docker incident builders
   cloud.ts          Stage 6 cloud model: VPC, subnets, SGs, instances, ALB, RDS, S3; reachability
   awscmds.ts        the aws command (and the tools inside an instance)
+  ci.ts             Stage 7: git history, pipeline runs, secrets, registry
+  workflow.ts       the GitHub-Actions-style pipeline runner
+  gitcmds.ts        git and gh
+  stage7world.ts    Stage 7 file texts (world builder in 7b)
   stage6world.ts    enterStage6, the finished city builder, the cloud incident builders
   yaml.ts           YAML subset parser/dumper
   compose.ts        docker-compose loader, validator, config renderer, up/down
@@ -133,7 +137,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 6a (done, engine only):** `cloud.ts` (VPC / subnet / route / SG / instance / ALB / RDS / S3 model, CIDR math, reachability = timeout vs refused, target health), `awscmds.ts` (`aws ec2|elbv2|rds|s3|s3api|ssm|sts` with real output shapes, `--query`, `--output text`); shell variables and `$(...)` at the prompt (`Shell.vars`). Verifier: 657 checks.
 - **Phase 6b (done):** `stage6world.ts` (`enterStage6`, `buildCity`, incidents `sgBlocked()`, `poolExhausted()`, `azFailure()`), in-instance shop tools (`shop-update`, `loadtest`, `journalctl`, Hikari metrics via `curl`), `s3 presign` / `head-object`, cloud badges and edges (`cloudBadges`, `cloudEdgeState`), Stage 6 derived facts. Verifier: 703 checks.
 - **Phase 6c (done, Stage 6 is live):** `data/stage6.ts` (labs 6.1 to 6.3, chaos 6.1 to 6.3, quiz, gate), `cloudVars` preloads ids into the terminal on incidents. Verifier: 806 checks.
-- **Next:** Phase 7 (Stage 7, CI/CD). See HANDOFF section 4.
+- **Phase 7a (done, engine only):** `ci.ts` (git history, runs, secrets, registry, `bugsOf`), `workflow.ts` (the pipeline runner with needs / skip / secrets masking / smoke test + rollback), `gitcmds.ts` (`git` and `gh`), registry images and `pull_policy` in `docker.ts` / `compose.ts`, block scalars in `yaml.ts`. Verifier: 843 checks.
+- **Next:** Phase 7b (`enterStage7` + incidents + derived facts + badges), then 7c (content). See HANDOFF section 4.
 
 ## MuleSoft course (`content/mulesoft/`, `src/courses/mulesoft/`)
 

@@ -4,6 +4,7 @@
 import type { SimulatedServerState, VirtualFileSystemNode } from '../types'
 import type { DockerState } from './docker'
 import type { CloudState } from './cloud'
+import type { CiState } from './ci'
 import { buildFs, exists, mkdirp, writeFile, type Fs } from './fs'
 
 export const PUBLIC_IP = '203.0.113.10'
@@ -45,6 +46,8 @@ export interface Extras {
   docker?: DockerState
   /** Stage 6: the cloud account (VPC, subnets, security groups, instances, load balancer, RDS, S3); see cloud.ts. */
   cloud?: CloudState
+  /** Stage 7: the git history, the pipeline runs, the secrets and the image registry (see ci.ts). */
+  ci?: CiState
   /** Stage 3: bytes on the disk that are not under /opt/myapp, /tmp or /var/log; when set, `df` is derived from file sizes. */
   diskBase?: number
   apt: { updated: boolean; pkgs: string[] }
@@ -180,7 +183,7 @@ const hash = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h
 const TRACKED: [keyof World['fs'], string][] = [['remote', `${APP_DIR}/app.jar`], ['remote', `${APP_DIR}/app.log`], ['remote', PG_CONF], ['local', PEM], ['local', `${LOCAL_PROJECT}/target/${JAR_NAME}`], ['remote', '/etc/springboot.env'], ['remote', '/etc/systemd/system/springboot.service'], ['remote', '/etc/nginx/sites-available/shop']]
 
 /** Stage 2 plugs its systemd scheduler in here (kept as a hook so world.ts does not import it back). */
-export const hooks: { advance: ((w: World) => void) | null; derive: ((w: World) => void) | null; listeners: ((w: World) => void) | null; http: ((w: World, port: number, path: string) => { status: number; body: string } | null) | null } = { advance: null, derive: null, listeners: null, http: null }
+export const hooks: { advance: ((w: World) => void) | null; derive: ((w: World) => void) | null; listeners: ((w: World) => void) | null; serverExec: ((w: World, lines: string[], env: Record<string, string>) => Promise<{ out: string[]; ok: boolean }>) | null; http: ((w: World, port: number, path: string) => { status: number; body: string } | null) | null } = { advance: null, derive: null, listeners: null, serverExec: null, http: null }
 
 /** Recompute the spec's SimulatedServerState from ground truth. Call after every command. */
 export function syncWorld(w: World) {

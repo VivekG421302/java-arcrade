@@ -203,7 +203,7 @@ const docker: CmdFn = (c) => {
     if (!ref) { c.err('docker: "pull" requires 1 argument.'); return 1 }
     const { repo, tag } = splitRef(ref)
     const had = !!findImage(w, ref)
-    const img = pullImage(w, ref)
+    const img = pullImage(w, ref, true)
     if (!img) { c.err(`Error response from daemon: pull access denied for ${repo}, repository does not exist or may require authorization: server message: insufficient_scope: authorization failed`); return 1 }
     c.out(`${tag}: Pulling from library/${repo}`)
     if (!had) c.out('Pull complete')
