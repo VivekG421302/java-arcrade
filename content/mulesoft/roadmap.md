@@ -1992,20 +1992,18 @@ The sections below zoom into each one, starting with the acknowledgement rules t
             occurredAt: now(),
             correlationId: vars.correlationId
         }]</anypoint-mq:body>
-        <anypoint-mq:properties>#[{'x-correlation-id': vars.correlationId}]</anypoint-mq:properties>
+        <anypoint-mq:user-properties>#[{'x-correlation-id': vars.correlationId}]</anypoint-mq:user-properties>
     </anypoint-mq:publish>
 </flow>
 
 <flow name="consume-order-events">
-    <anypoint-mq:subscriber config-ref="AMQ_Config" destination="orders.events" ackMode="AUTO">
-        <anypoint-mq:content-type>application/json</anypoint-mq:content-type>
-    </anypoint-mq:subscriber>
+    <anypoint-mq:subscriber config-ref="AMQ_Config" destination="orders.events" acknowledgementMode="AUTO" outputMimeType="application/json"/>
     <flow-ref name="handle-order-event-subflow"/>
     <!-- on success, AUTO ack removes the message from the queue -->
 </flow>
 ```
 
-Failure handling with `ackMode="MANUAL"`: take `<anypoint-mq:ack>` only after downstream success; on error the message returns to the queue (after visibility timeout) or moves to the bound **dead-letter queue** after max delivery attempts — configure DLQ on the queue in the MQ admin UI.
+Failure handling with `acknowledgementMode="MANUAL"`: take `<anypoint-mq:ack>` (with `attributes.ackToken`) only after downstream success; if you never ack or nack, the message returns to the queue when the `acknowledgementTimeout` ends (two minutes unless you set it), and it moves to the queue's **dead-letter queue** after the maximum number of delivery attempts — configure DLQ on the queue in the MQ admin UI.
 
 > **Imagine:** A courier who only gets the receipt signed once the parcel is really inside the house. If the door never opens they take it back, and after enough tries it goes to the depot's problem shelf.
 
