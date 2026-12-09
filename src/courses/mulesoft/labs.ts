@@ -1,6 +1,7 @@
 // The guided labs of the Mule Lab. Each lab is a real Mule project (starter), a solution, and automated checks that drive the simulated runtime.
 import { Vfs } from './engine/vfs'
 import type { Runtime } from './engine/runtime'
+import type { QueueDef } from './engine/mq'
 
 export interface CheckCtx { rt: Runtime; server: Vfs; project: Vfs; deployed: boolean }
 export interface LabStep { title: string; check: (c: CheckCtx) => { ok: boolean; msg: string } }
@@ -10,6 +11,8 @@ export interface Lab {
   root: string; openFile: string
   files: Record<string, string>; solution: Record<string, string>
   server?: Record<string, string>; serverDirs?: string[]
+  /** Anypoint MQ queues that exist in the lab's broker (a real broker has them created in the MQ console). */
+  queues?: QueueDef[]
   steps: LabStep[]
 }
 
@@ -250,6 +253,83 @@ ${solved ? `    <until-successful maxRetries="3" millisBetweenRetries="1000">
 const L9 = project('flaky-payments', mule(PAY(false), req('Payments', 8085)))
 const L9s = project('flaky-payments', mule(PAY(true), req('Payments', 8085)))
 
+// ================================================================= 10-12. Anypoint MQ
+const MQ_NS = 'xmlns:anypoint-mq="http://www.mulesoft.org/schema/mule/anypoint-mq"'
+const MQ_CFG = '  <anypoint-mq:config name="MQ_Config">\n    <anypoint-mq:connection url="https://mq-us-east-1.anypoint.mulesoft.com/api/v1" clientId="lab-client-id" clientSecret="lab-client-secret"/>\n  </anypoint-mq:config>\n'
+const muleMq = (body: string, configs = '') => mule(body, MQ_CFG + configs).replace('xmlns:file=', `${MQ_NS} xmlns:file=`)
+const PUBLISH_FLOW = (queue: string) => `
+  <flow name="intake-flow">
+    <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="POST"/>
+    <anypoint-mq:publish config-ref="MQ_Config" destination="${queue}" messageId="#[attributes.headers.'x-message-id']"/>
+    <set-payload value="#[{ status: 'queued', messageId: attributes.messageId }]"/>
+  </flow>`
+const created = (c: CheckCtx) => (((sys(c, 'orders-api').state.orders as unknown[] | undefined)?.length ?? 3) - 3)
+const mq = (c: CheckCtx, name: string) => c.rt.broker.count(name)
+const hasStep = (c: CheckCtx, kind: string, startsWith?: string) => c.rt.mqLog.some((r) => r.steps.some((s) => s.kind === kind && (!startsWith || s.label.startsWith(startsWith))))
+
+// ---- 10. reliable intake with manual ack
+const RELIABLE = (solved: boolean) => `${PUBLISH_FLOW('orders')}
+  <flow name="orders-worker">
+${solved ? `    <anypoint-mq:subscriber config-ref="MQ_Config" destination="orders" acknowledgementMode="MANUAL"/>
+    <!-- attributes change after every operation, so keep the ackToken in a variable -->
+    <set-variable variableName="ackToken" value="#[attributes.ackToken]"/>
+    <http:request config-ref="Orders" method="POST" path="/orders"/>
+    <anypoint-mq:ack config-ref="MQ_Config" ackToken="#[vars.ackToken]"/>
+    <error-handler>
+      <on-error-continue type="ANY">
+        <anypoint-mq:nack config-ref="MQ_Config" ackToken="#[vars.ackToken]"/>
+      </on-error-continue>
+    </error-handler>` : `    <!-- TODO: IMMEDIATE acknowledges the message before your flow runs, so a failure loses the order.
+         Use MANUAL: ack only after the Orders system accepted the order, and nack when something fails. -->
+    <anypoint-mq:subscriber config-ref="MQ_Config" destination="orders" acknowledgementMode="IMMEDIATE"/>
+    <http:request config-ref="Orders" method="POST" path="/orders"/>`}
+  </flow>`
+const L10 = project('reliable-intake', muleMq(RELIABLE(false), req('Orders', 8083)))
+const L10s = project('reliable-intake', muleMq(RELIABLE(true), req('Orders', 8083)))
+
+// ---- 11. poison message
+const POISON = (solved: boolean) => `${PUBLISH_FLOW('incoming-orders')}
+  <flow name="orders-worker">
+    <anypoint-mq:subscriber config-ref="MQ_Config" destination="incoming-orders" acknowledgementMode="AUTO"/>
+${solved ? `    <http:request config-ref="Orders" method="POST" path="/orders"/>
+    <error-handler>
+      <on-error-propagate type="ANY">
+        <logger level="ERROR" message="#['Order failed: ' ++ error.description]"/>
+      </on-error-propagate>
+    </error-handler>` : `    <!-- TODO: an order without customerId can never succeed. Today the error is swallowed, so AUTO acknowledges the
+         message and it vanishes. Let the failure reach the subscriber so the broker retries and finally moves it to the dead-letter queue. -->
+    <try>
+      <http:request config-ref="Orders" method="POST" path="/orders"/>
+      <error-handler>
+        <on-error-continue type="ANY">
+          <logger level="WARN" message="#['Ignoring failure: ' ++ error.description]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>`}
+  </flow>`
+const L11 = project('poison-message', muleMq(POISON(false), req('Orders', 8083)))
+const L11s = project('poison-message', muleMq(POISON(true), req('Orders', 8083)))
+
+// ---- 12. idempotent consumer
+const IDEM = (solved: boolean) => `${PUBLISH_FLOW('orders')}
+  <flow name="orders-worker">
+    <anypoint-mq:subscriber config-ref="MQ_Config" destination="orders" acknowledgementMode="AUTO"/>
+${solved ? `    <set-variable variableName="msgId" value="#[attributes.messageId]"/>
+    <os:contains key="#[vars.msgId]" target="alreadyDone"/>
+    <choice>
+      <when expression="#[!vars.alreadyDone]">
+        <http:request config-ref="Orders" method="POST" path="/orders"/>
+        <os:store key="#[vars.msgId]"/>
+      </when>
+    </choice>` : `    <!-- TODO: a standard queue delivers at least once. If the Payments call below fails, the message comes back and the
+         order would be created again. Remember each messageId in the Object Store and skip the work you already did. -->
+    <http:request config-ref="Orders" method="POST" path="/orders"/>`}
+    <set-payload value="#[{ amount: payload.total }]"/>
+    <http:request config-ref="Payments" method="POST" path="/payments"/>
+  </flow>`
+const L12 = project('idempotent-consumer', muleMq(IDEM(false), req('Orders', 8083) + req('Payments', 8085)))
+const L12s = project('idempotent-consumer', muleMq(IDEM(true), req('Orders', 8083) + req('Payments', 8085)))
+
 // ================================================================= the labs
 export const LABS: Lab[] = [
   {
@@ -374,6 +454,52 @@ export const LABS: Lab[] = [
     steps: [
       { title: 'Two failures then success: the payment is approved', check: (c) => deployedOr(c, () => { sys(c, 'payments-api').failNext = 2; const r = post(c, '/pay', { amount: 10 }); const b = json(r.body); return { ok: r.status === 200 && b?.status === 'APPROVED', msg: `Got ${r.status} ${show(r.body)}. The first two calls fail, the third succeeds: retry.` } }) },
       { title: 'If Payments never recovers, answer 503 with a clear error', check: (c) => deployedOr(c, () => { sys(c, 'payments-api').failNext = 50; const r = post(c, '/pay', { amount: 10 }); const b = json(r.body); return { ok: r.status === 503 && typeof b?.error === 'string' && b.error.includes('Payments unavailable'), msg: `Got ${r.status} ${show(r.body)}. Handle MULE:RETRY_EXHAUSTED.` } }) },
+    ],
+  },
+  {
+    id: 'reliable-intake', title: 'Reliable intake with manual acknowledgement', level: 'Intermediate', modules: [7, 11], ...L10, openFile: at(L10.root, 'reliable-intake'),
+    summary: 'Orders arrive through Anypoint MQ. If the Orders system hiccups, no order may be lost.',
+    goal: 'Switch the subscriber to `MANUAL`: `ack` only after the order was created, and `nack` when anything fails.',
+    learn: ['A delivered message is **in flight**: nobody else sees it until you **ack** it (it is deleted) or **nack** it (it returns to the queue).', '`IMMEDIATE` acknowledges before your flow runs, so a failure loses the message. `AUTO` acks only if the flow succeeds. `MANUAL` lets you decide with `anypoint-mq:ack` and `anypoint-mq:nack` and the `ackToken`.', 'Only `MANUAL` exposes `attributes.ackToken`. Attributes are replaced by the next operation, so copy the token into a variable first.', 'A queue can have a **dead-letter queue**: after the maximum number of deliveries a message moves there instead of being retried forever.'],
+    hints: ['Change `acknowledgementMode` to `MANUAL` and save `attributes.ackToken` in a variable at the top of the flow.', 'After `http:request`, add `<anypoint-mq:ack config-ref="MQ_Config" ackToken="#[vars.ackToken]"/>`.', 'Add an `error-handler` with `on-error-continue type="ANY"` that runs `anypoint-mq:nack` with the same token.', 'Open the Queues tab, publish a message while Orders is down (Systems tab), and watch where it goes.'],
+    trace: 'Each delivery is a run in the Queues tab. Open one: your `anypoint-mq:ack` or `anypoint-mq:nack` is a step in the trace.',
+    solution: { [at(L10.root, 'reliable-intake')]: muleMq(RELIABLE(true), req('Orders', 8083)) },
+    queues: [{ name: 'orders', dlq: 'orders-dlq', maxDeliveries: 5 }, { name: 'orders-dlq' }],
+    steps: [
+      { title: 'An order is created once and the message is acknowledged by your flow', check: (c) => deployedOr(c, () => { const n = created(c); post(c, '/orders', { customerId: 'C-1001', total: 10 }); const ok = created(c) - n === 1 && mq(c, 'orders').ready + mq(c, 'orders').inflight === 0 && hasStep(c, 'anypoint-mq:ack', 'anypoint-mq:ack'); return { ok, msg: `Orders created: ${created(c) - n} (expected 1). Messages left in the queue: ${mq(c, 'orders').ready + mq(c, 'orders').inflight}. Your own anypoint-mq:ack in the trace: ${hasStep(c, 'anypoint-mq:ack', 'anypoint-mq:ack') ? 'yes' : 'no (an IMMEDIATE or AUTO ack does not count)'}.` } }) },
+      { title: 'If Orders fails once, the order is still created exactly once', check: (c) => deployedOr(c, () => { const n = created(c); sys(c, 'orders-api').failNext = 1; post(c, '/orders', { customerId: 'C-1002', total: 20 }); return { ok: created(c) - n === 1, msg: `Orders created: ${created(c) - n}. The first attempt failed, so the message must come back and succeed on the next delivery. Expected exactly 1.` } }) },
+      { title: 'If Orders stays down, the message ends in the dead-letter queue, not in the bin', check: (c) => deployedOr(c, () => { const n = created(c), d = mq(c, 'orders-dlq').ready; sys(c, 'orders-api').up = false; post(c, '/orders', { customerId: 'C-1003', total: 30 }); sys(c, 'orders-api').up = true; return { ok: created(c) === n && mq(c, 'orders-dlq').ready - d === 1, msg: `Dead-letter queue gained ${mq(c, 'orders-dlq').ready - d} message(s); expected 1 after 5 failed deliveries. A lost message is the worst outcome.` } }) },
+    ],
+  },
+  {
+    id: 'poison-message', title: 'A poison message must end in the dead-letter queue', level: 'Intermediate', modules: [7, 11], ...L11, openFile: at(L11.root, 'poison-message'),
+    summary: 'One bad order keeps failing. Today it disappears silently, and nobody can inspect or replay it.',
+    goal: 'Let the failure reach the subscriber so the bad order is retried 3 times and then lands in the dead-letter queue, while good orders still flow.',
+    learn: ['In `AUTO` mode the broker decides from the outcome of your flow: success = ack, error = nack.', 'An error handler that **swallows** the error (`on-error-continue`) makes the flow succeed, so the message is acknowledged and lost.', '`on-error-propagate` can log and still rethrow, so the nack happens.', 'The queue counts deliveries (`attributes.deliveryCount`). After the maximum, the broker moves the message to its dead-letter queue for a human to inspect.'],
+    hints: ['Replace the `try` with a plain `http:request` followed by an `error-handler`.', 'Use `on-error-propagate type="ANY"` and keep the logger: it logs the failure and rethrows.', 'Publish `{"total": 5}` (no customerId) from the Queues tab and open each delivery in the history.'],
+    trace: 'A failed delivery ends with a step `AUTO nack`. The third one reports the move to the dead-letter queue.',
+    solution: { [at(L11.root, 'poison-message')]: muleMq(POISON(true), req('Orders', 8083)) },
+    queues: [{ name: 'incoming-orders', dlq: 'incoming-orders-dlq', maxDeliveries: 3 }, { name: 'incoming-orders-dlq' }],
+    steps: [
+      { title: 'A good order is created once', check: (c) => deployedOr(c, () => { const n = created(c); post(c, '/orders', { customerId: 'C-1001', total: 10 }); return { ok: created(c) - n === 1 && mq(c, 'incoming-orders').ready + mq(c, 'incoming-orders').inflight === 0, msg: `Orders created: ${created(c) - n}, expected 1, and the queue must be empty afterwards.` } }) },
+      { title: 'An order without customerId is delivered 3 times and ends in the dead-letter queue', check: (c) => deployedOr(c, () => { const d = mq(c, 'incoming-orders-dlq').ready, runs = c.rt.mqLog.length; post(c, '/orders', { total: 5 }); const tries = c.rt.mqLog.length - runs; return { ok: mq(c, 'incoming-orders-dlq').ready - d === 1 && tries === 3, msg: `The bad order was delivered ${tries} time(s) and the dead-letter queue gained ${mq(c, 'incoming-orders-dlq').ready - d}. Expected 3 deliveries and 1 message in the dead-letter queue.` } }) },
+      { title: 'The trace shows the nack of a failed delivery', check: (c) => deployedOr(c, () => ({ ok: hasStep(c, 'anypoint-mq:nack'), msg: 'No failed delivery was negatively acknowledged. If your handler swallows the error, the flow succeeds and AUTO sends an ack.' })) },
+      { title: 'A bad order does not block the good ones behind it', check: (c) => deployedOr(c, () => { const n = created(c), d = mq(c, 'incoming-orders-dlq').ready; post(c, '/orders', { total: 6 }); post(c, '/orders', { customerId: 'C-1002', total: 7 }); return { ok: created(c) - n === 1 && mq(c, 'incoming-orders-dlq').ready - d === 1, msg: `Orders created: ${created(c) - n} (expected 1); dead-letter queue gained ${mq(c, 'incoming-orders-dlq').ready - d} (expected 1).` } }) },
+    ],
+  },
+  {
+    id: 'idempotent-consumer', title: 'An idempotent consumer: at least once is not exactly once', level: 'Advanced', modules: [7, 11], ...L12, openFile: at(L12.root, 'idempotent-consumer'),
+    summary: 'The queue delivers a message again after a failure, and a publisher may send the same message twice. The order must still be created once.',
+    goal: 'Remember each `messageId` in the Object Store and skip the Orders call when you have already done it.',
+    learn: ['Standard queues guarantee **at least once**, never exactly once. Your consumer must cope with duplicates.', 'The fix is an **idempotent consumer**: a key that identifies the message (`attributes.messageId`) and a record of what is already done.', 'Do the idempotency check **before** the side effect, and store the key right after it. Anything after the side effect can fail and cause a redelivery.', 'Retries and duplicates are normal operation, so test them on purpose: make Payments fail once and publish the same message id twice.'],
+    hints: ['Copy `attributes.messageId` into a variable first: attributes change after the next operation.', '`os:contains key="#[vars.msgId]" target="alreadyDone"` tells you whether this message was handled.', 'Inside a `choice`, call Orders only when `!vars.alreadyDone`, then `os:store key="#[vars.msgId]"` (it stores the created order).', 'To make Payments fail once, use the Systems tab (Fail next 2 calls) before you publish.'],
+    trace: 'The second delivery of the same message skips `http:request` to Orders: the `choice` does not run its `when`.',
+    solution: { [at(L12.root, 'idempotent-consumer')]: muleMq(IDEM(true), req('Orders', 8083) + req('Payments', 8085)) },
+    queues: [{ name: 'orders', dlq: 'orders-dlq', maxDeliveries: 5 }, { name: 'orders-dlq' }],
+    steps: [
+      { title: 'A normal message creates one order and one payment', check: (c) => deployedOr(c, () => { const n = created(c), p = (sys(c, 'payments-api').state.n as number) ?? 0; post(c, '/orders', { customerId: 'C-1001', total: 10 }, { 'x-message-id': 'm-1' }); const np = ((sys(c, 'payments-api').state.n as number) ?? 0) - p; return { ok: created(c) - n === 1 && np === 1, msg: `Orders created: ${created(c) - n}, payments: ${np}. Expected 1 and 1.` } }) },
+      { title: 'If Payments fails once, the redelivery does not create a second order', check: (c) => deployedOr(c, () => { const n = created(c), p = (sys(c, 'payments-api').state.n as number) ?? 0; sys(c, 'payments-api').failNext = 1; post(c, '/orders', { customerId: 'C-1002', total: 20 }, { 'x-message-id': 'm-2' }); const np = ((sys(c, 'payments-api').state.n as number) ?? 0) - p; return { ok: created(c) - n === 1 && np === 1, msg: `Orders created: ${created(c) - n}, payments: ${np}. The redelivery must skip the Orders call, so expected 1 and 1.` } }) },
+      { title: 'The same message id published twice creates one order', check: (c) => deployedOr(c, () => { const n = created(c); post(c, '/orders', { customerId: 'C-1003', total: 30 }, { 'x-message-id': 'm-3' }); post(c, '/orders', { customerId: 'C-1003', total: 30 }, { 'x-message-id': 'm-3' }); return { ok: created(c) - n === 1, msg: `Orders created: ${created(c) - n}. The duplicate has the same messageId, so only 1 is correct.` } }) },
     ],
   },
 ]

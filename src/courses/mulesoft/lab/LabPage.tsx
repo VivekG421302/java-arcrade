@@ -5,14 +5,15 @@ import { LABS } from '../labs'
 import Editor from './Editor'
 import FlowCanvas from './FlowCanvas'
 import { Guide, Logs, RequestPanel, Systems } from './Panels'
+import { Queues } from './Queues'
 import Terminal from './Terminal'
 import Trace from './Trace'
 import Transfer from './Transfer'
 import { createSession, deploy, langOf, projectFiles, refresh, resetLab, save, type Session } from './session'
 
-type Tab = 'guide' | 'code' | 'terminal' | 'flow' | 'request' | 'trace' | 'logs' | 'systems' | 'transfer'
-const RIGHT: Tab[] = ['flow', 'request', 'trace', 'logs', 'systems', 'transfer']
-const LABEL: Record<Tab, string> = { guide: 'Guide', code: 'Code', terminal: 'Terminal', flow: 'Flow', request: 'Request', trace: 'Trace', logs: 'Logs', systems: 'Systems', transfer: 'Transfer' }
+type Tab = 'guide' | 'code' | 'terminal' | 'flow' | 'request' | 'trace' | 'logs' | 'queues' | 'systems' | 'transfer'
+const RIGHT: Tab[] = ['flow', 'request', 'trace', 'logs', 'queues', 'systems', 'transfer']
+const LABEL: Record<Tab, string> = { guide: 'Guide', code: 'Code', terminal: 'Terminal', flow: 'Flow', request: 'Request', trace: 'Trace', logs: 'Logs', queues: 'Queues', systems: 'Systems', transfer: 'Transfer' }
 
 function useDesktop() {
   const [d, setD] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches)
@@ -53,7 +54,8 @@ export default function LabPage() {
   const errLines = new Set(s.problems.filter((p) => p.file === s.active).map((p) => p.line))
   const btn = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-sm font-semibold'
   const pane = 'min-h-0 overflow-auto'
-  const tabs: Tab[] = desktop ? RIGHT : ['guide', 'code', 'terminal', ...RIGHT]
+  const right = RIGHT.filter((t) => t !== 'queues' || s.lab.queues)
+  const tabs: Tab[] = desktop ? right : ['guide', 'code', 'terminal', ...right]
   const activeTab = (t: Tab) => (desktop ? t === rTab : t === mTab)
   const traceLabel = s.last ? (steps?.length ?? 0) : 0
 
@@ -109,7 +111,7 @@ export default function LabPage() {
           <section aria-label="Run and inspect" className="flex min-h-0 flex-col border-slate-200 lg:border-l dark:border-white/10">
             {desktop && (
               <div role="tablist" aria-label="Panels" className="flex shrink-0 gap-1 overflow-x-auto border-b border-slate-200 px-2 py-1.5 dark:border-white/10">
-                {RIGHT.map((t) => <button key={t} type="button" role="tab" aria-selected={rTab === t} onClick={() => goTab(t)} className={`shrink-0 min-h-[44px] rounded-md px-3 text-sm font-medium ${rTab === t ? 'bg-sky-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-white/10'}`}>{LABEL[t]}{t === 'trace' && traceLabel ? ` (${traceLabel})` : ''}</button>)}
+                {right.map((t) => <button key={t} type="button" role="tab" aria-selected={rTab === t} onClick={() => goTab(t)} className={`shrink-0 min-h-[44px] rounded-md px-3 text-sm font-medium ${rTab === t ? 'bg-sky-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-white/10'}`}>{LABEL[t]}{t === 'trace' && traceLabel ? ` (${traceLabel})` : ''}</button>)}
               </div>
             )}
             <div className="min-h-0 flex-1 overflow-auto">
@@ -117,6 +119,7 @@ export default function LabPage() {
               {show('request') && <RequestPanel s={s} bump={bump} open={() => goTab('trace')} />}
               {show('trace') && <Trace steps={steps} sel={sel} onSel={setSel} ms={s.last?.res.ms} />}
               {show('logs') && <Logs s={s} />}
+              {show('queues') && <Queues s={s} bump={bump} open={() => goTab('trace')} />}
               {show('systems') && <Systems s={s} bump={bump} />}
               {show('transfer') && <Transfer s={s} bump={bump} />}
             </div>

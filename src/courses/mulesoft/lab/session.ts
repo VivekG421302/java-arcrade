@@ -1,8 +1,8 @@
-import { compileApp, Runtime, Shell, Vfs, type App, type FileRun, type HttpResult, type Problem, makeProject, makeServer } from '../engine'
+import { compileApp, Runtime, Shell, Vfs, type App, type FileRun, type HttpResult, type MqRun, type Problem, makeProject, makeServer } from '../engine'
 import { HOME, type Lab } from '../labs'
 
 export interface CheckResult { ok: boolean; msg: string }
-export interface Last { kind: 'http' | 'file'; label: string; res: HttpResult | FileRun }
+export interface Last { kind: 'http' | 'file' | 'mq'; label: string; res: HttpResult | FileRun | MqRun }
 export interface Session {
   lab: Lab; local: Vfs; server: Vfs; rt: Runtime; shell: Shell
   term: { t: 'in' | 'out'; s: string }[]
@@ -25,7 +25,7 @@ export function createSession(lab: Lab, notify: () => void): Session {
     if (raw) { const j = JSON.parse(raw); local = Vfs.fromJSON(j.local); server = Vfs.fromJSON(j.server); checks = j.checks ?? checks; saved = j }
   } catch { /* start fresh */ }
   local ??= makeProject(lab); server ??= makeServer(lab)
-  const rt = new Runtime()
+  const rt = new Runtime(lab.queues)
   const s = {
     lab, local, server, rt, term: [{ t: 'out', s: `Lab terminal for "${lab.title}". Type help to see the commands.` }], transfer: [], last: null, checks,
     app: null, problems: [], open: saved.open?.filter((f) => local.exists(f)) ?? [lab.openFile], active: saved.active && local.exists(saved.active) ? saved.active : lab.openFile, goto: null, hintsShown: 0, tx: { l: `${HOME}/samples`, r: '/srv/mule', ls: null, rs: null },
@@ -52,7 +52,7 @@ export function resetLab(labId: string) { try { localStorage.removeItem(KEY(labI
 
 /** Runs every step of the lab on a fresh runtime with the learner's current project, so the learner's own session is not disturbed. */
 export function runChecks(s: Session): CheckResult[] {
-  const rt = new Runtime(), project = s.local.clone(), server = makeServer(s.lab)
+  const rt = new Runtime(s.lab.queues), project = s.local.clone(), server = makeServer(s.lab)
   const d = rt.deploy(project, s.lab.root, server)
   return s.lab.steps.map((st) => { try { return st.check({ rt, server, project, deployed: d.ok }) } catch (e) { return { ok: false, msg: `The check could not run: ${(e as Error).message}` } } })
 }
