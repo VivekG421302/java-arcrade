@@ -1,5 +1,6 @@
 export * from './runtime'
 export * from './mq'
+export * from './apim'
 export * from './xml'
 export * from './vfs'
 export * from './systems'

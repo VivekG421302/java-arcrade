@@ -5,6 +5,7 @@ import { DwError, parseCsv, runDataWeave, toPlain } from '../../../lib/dataweave
 import { parseXml, XmlError, type XNode } from './xml'
 import { Vfs, base, join, norm } from './vfs'
 import { defaultSystems, type HttpReq, type Service } from './systems'
+import { Apim } from './apim'
 import { Broker, MqError, type MqMsg, type MqQueue, type QueueDef } from './mq'
 
 // ---------------------------------------------------------------- types
@@ -28,6 +29,7 @@ export interface App {
   name: string; root: string; flows: Map<string, FlowDef>
   listeners: Map<string, Conn>; requests: Map<string, Conn>; fileCfgs: Map<string, string>
   props: Record<string, string>; globalHandlers: Map<string, XNode>; defaultHandler?: string; mqConfigs: Set<string>
+  autodiscovery?: { apiId: string; flowRef: string; file: string; line: number }
   problems: Problem[]; files: string[]
 }
 interface Ev { payload: unknown; mediaType: string; attributes: unknown; vars: Record<string, unknown>; correlationId: string; error?: MuleErr }
@@ -126,6 +128,7 @@ export function compileApp(project: Vfs, root: string): App {
       switch (c.name) {
         case 'http:listener-config': { const cn = c.children.find((x) => x.name === 'http:listen-connection'); app.listeners.set(c.attrs.name, { host: cn?.attrs.host ?? '0.0.0.0', port: Number(cn?.attrs.port ?? 8081), basePath: c.attrs.basePath ?? '' }); break }
         case 'http:request-config': { const cn = c.children.find((x) => x.name === 'http:request-connection'); app.requests.set(c.attrs.name, { host: cn?.attrs.host ?? 'localhost', port: Number(cn?.attrs.port ?? 80), basePath: c.attrs.basePath ?? '' }); break }
+        case 'api-gateway:autodiscovery': app.autodiscovery = { apiId: c.attrs.apiId ?? '', flowRef: c.attrs.flowRef ?? '', file, line: c.line }; break
         case 'anypoint-mq:config': {
           const cn = c.children.find((x) => x.name === 'anypoint-mq:connection')
           if (!c.attrs.name) problem(file, c.line, '<anypoint-mq:config> needs a name')
@@ -235,7 +238,10 @@ export class Runtime {
   broker: Broker
   /** The most recent subscriber deliveries, newest last, for the Queues tab. */
   mqLog: MqRun[] = []
-  constructor(queues: QueueDef[] = []) { this.broker = new Broker(queues) }
+  apim: Apim
+  /** The API Manager instance this app is paired with through autodiscovery, or null. */
+  pairedApi: string | null = null
+  constructor(queues: QueueDef[] = [], apim: Apim = new Apim()) { this.broker = new Broker(queues); this.apim = apim }
   private clock = 0
 
   // ---- lifecycle
@@ -244,6 +250,11 @@ export class Runtime {
     this.os.clear(); this.processed.clear()
     const app = compileApp(project, root)
     for (const f of app.flows.values()) { const sn = f.source; if (sn?.name === 'anypoint-mq:subscriber' && sn.attrs.destination && !this.broker.queues.has(sn.attrs.destination)) app.problems.push({ file: f.file, line: sn.line, message: `The queue '${sn.attrs.destination}' does not exist in Anypoint MQ (ANYPOINT-MQ:DESTINATION_NOT_FOUND). Create it in the MQ console, or fix the destination.` }) }
+    if (app.autodiscovery) { const ad = app.autodiscovery, fl = app.flows.get(ad.flowRef)
+      if (!ad.apiId) app.problems.push({ file: ad.file, line: ad.line, message: '<api-gateway:autodiscovery> needs an apiId, the API ID that API Manager assigned to your API instance' })
+      if (!ad.flowRef) app.problems.push({ file: ad.file, line: ad.line, message: '<api-gateway:autodiscovery> needs a flowRef, the flow that contains the HTTP listener of the API' })
+      else if (!fl) app.problems.push({ file: ad.file, line: ad.line, message: `<api-gateway:autodiscovery> flowRef '${ad.flowRef}' does not match any flow` })
+      else if (fl.source?.name !== 'http:listener') app.problems.push({ file: ad.file, line: ad.line, message: `The flow '${ad.flowRef}' must start with an HTTP listener: only HTTP listener flows can be paired with an API` }) }
     this.logs = []
     this.sys('INFO', 'Mule Lab runtime is starting')
     this.sys('INFO', `Deploying application '${app.name}'`)
@@ -260,6 +271,12 @@ export class Runtime {
       else if (s?.name === 'file:listener') this.sys('INFO', `Flow '${f.name}' is watching the directory ${s.attrs.directory}`)
       else if (s?.name === 'anypoint-mq:subscriber') this.sys('INFO', `Flow '${f.name}' is subscribed to the queue '${s.attrs.destination}' (acknowledgement mode ${(s.attrs.acknowledgementMode ?? 'AUTO').toUpperCase()})`)
       else this.sys('INFO', `Flow '${f.name}' started${f.kind === 'sub-flow' ? ' (sub-flow)' : ''}`)
+    }
+    this.pairedApi = null
+    if (app.autodiscovery) {
+      const ad = app.autodiscovery, api = this.apim.apis.get(ad.apiId)
+      if (api) { this.pairedApi = api.id; this.sys('INFO', `API Autodiscovery: the flow '${ad.flowRef}' is paired with the API instance '${api.name}' (${api.id}). Policies from API Manager apply to it.`) }
+      else this.sys('ERROR', `API Autodiscovery: no API with the id '${ad.apiId}' was found in API Manager. The application keeps running, but no policy applies to it.`)
     }
     this.sys('INFO', `* ${app.name} * default * DEPLOYED *`)
     this.pump()
@@ -627,6 +644,19 @@ export class Runtime {
     }
     const c = new Ctx(this, f.name)
     const src = this.begin(c, f.source!, ev, 0, f.file, 'http:listener', 'request received'); src.label = `http:listener ${method} ${req.path}`; this.end(c, src, ev)
+    // API Manager policies run in front of the flow, exactly because the flow knows nothing about them
+    let policyHeaders: Record<string, string> = {}
+    if (this.pairedApi && app.autodiscovery?.flowRef === f.name) {
+      const enf = this.apim.enforce(this.pairedApi, headers), api = this.apim.apis.get(this.pairedApi)
+      const st = this.begin(c, f.source!, ev, 0, f.file, 'api-manager:policies', `${api?.policies.length ?? 0} policies applied`)
+      st.label = enf.allowed ? 'API Manager policies: request allowed' : `API Manager policy ${enf.policy}: rejected with ${enf.status}`; this.end(c, st, ev)
+      policyHeaders = enf.headers
+      if (!enf.allowed) {
+        this.log(c, ev, 'WARN', `API Manager policy '${enf.policy}' rejected the request: ${enf.reason}`, f.name)
+        const r = this.result(c, ev)
+        return { ...r, status: enf.status, headers: { 'content-type': 'text/plain', ...enf.headers }, body: enf.body, logs: c.logs, ok: false }
+      }
+    }
     let err: MuleErr | undefined
     try { this.runFlowBody(f, ev, c, 0) } catch (e) { if (e instanceof MuleErr) err = e; else throw e }
     const lst = f.source!
@@ -644,6 +674,7 @@ export class Runtime {
     const text = typeof body === 'string' ? body : body === null || body === undefined ? '' : JSON.stringify(body)
     const resHeaders: Record<string, string> = { 'content-type': typeof body === 'string' ? (ev.mediaType.startsWith('application/') || ev.mediaType.startsWith('text/') ? ev.mediaType : 'text/plain') : 'application/json', 'content-length': String(text.length), 'x-correlation-id': ev.correlationId }
     for (const [k, v] of Object.entries(hdrs)) resHeaders[k.toLowerCase()] = ser(v)
+    Object.assign(resHeaders, policyHeaders)
     const r = this.result(c, ev, err)
     this.log(c, ev, err ? 'WARN' : 'INFO', `${method} ${req.path} → ${status} in ${c.ms} ms`, f.name)
     const out = { ...r, status, headers: resHeaders, body: text, logs: c.logs }
@@ -654,7 +685,7 @@ export class Runtime {
   private mq<T>(fn: () => T): T { try { return fn() } catch (e) { if (e instanceof MqError) throw new MuleErr(e.type, e.message); throw e } }
 
   /** Moves the broker's clock (messages whose acknowledgement timeout passed go back to their queue) and lets the subscribers run. */
-  advance(ms: number): MqRun[] { this.broker.advance(ms); return this.pump() }
+  advance(ms: number): MqRun[] { this.broker.advance(ms); this.apim.advance(ms); return this.pump() }
 
   /** Delivers ready messages to the subscriber flows until nothing more can be delivered. */
   pump(): MqRun[] {

@@ -15,9 +15,9 @@ const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}\n 
 const LISTEN = '<http:listener-config name="L"><http:listen-connection host="0.0.0.0" port="8081"/></http:listener-config>'
 const REQ = (n, port) => `<http:request-config name="${n}"><http:request-connection host="localhost" port="${port}"/></http:request-config>`
 const wrap = (body, extra = '') => `<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:file="http://www.mulesoft.org/schema/mule/file">\n${LISTEN}\n${extra}\n${body}\n</mule>`
-function boot(xml, { res = {}, server, queues } = {}) {
+function boot(xml, { res = {}, server, queues, apim } = {}) {
   const p = new Vfs({ '/p/pom.xml': '<project><artifactId>t-app</artifactId></project>', '/p/src/main/mule/app.xml': xml, ...res })
-  const rt = new Runtime(queues)
+  const rt = new Runtime(queues, apim)
   const d = rt.deploy(p, '/p', server ?? new Vfs())
   return { rt, d, p }
 }
@@ -234,6 +234,50 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   b = boot(wrap(`${pub2}<flow name="sub"><anypoint-mq:subscriber config-ref="MQ" destination="orders" acknowledgementMode="MANUAL"/><logger message="#[payload.n]"/></flow>`, MQ), { queues: F })
   for (const [g, n] of [['a', 1], ['a', 2], ['b', 3]]) b.rt.request({ method: 'POST', path: '/pub', query: { g }, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ n }) })
   eq(b.rt.mqLog.map((r) => r.messageId), ['msg-0001', 'msg-0003'], 'FIFO: one message in flight per group, the next of group a waits')
+}
+// ---- 7g. API Manager policies, autodiscovery (docs: client-id-based-policies, rate-limiting-and-throttling-sla-based-policies, policies-included-ip-allowlist, policies-included-jwt-validation)
+{
+  const { Apim, makeJwt } = E
+  const def = () => new Apim({
+    apis: [{ id: '5001', name: 'orders-api', tiers: [{ name: 'Free', limit: 2, windowMs: 10000 }, { name: 'Gold', limit: 5, windowMs: 10000 }] }],
+    apps: [{ name: 'Mobile', clientId: 'abc', clientSecret: 's3' }, { name: 'Web', clientId: 'def', clientSecret: 's4' }, { name: 'Lonely', clientId: 'xyz', clientSecret: 's5' }],
+    contracts: [{ clientId: 'abc', apiId: '5001', tier: 'Free' }, { clientId: 'def', apiId: '5001', tier: 'Gold' }],
+  })
+  const APP = (id = '5001', flowRef = 'orders') => wrap('<flow name="orders"><http:listener config-ref="L" path="/orders"/><set-payload value="ok"/></flow>', `<api-gateway:autodiscovery apiId="${id}" flowRef="${flowRef}"/>`)
+  const cred = (id, secret) => ({ client_id: id, client_secret: secret })
+  let apim = def(), b = boot(APP(), { apim }); ok(b.d.ok, 'autodiscovery app deploys: ' + JSON.stringify(b.d.problems))
+  ok(b.rt.logs.some((l) => /paired with the API instance 'orders-api'/.test(l.msg)), 'autodiscovery logs the pairing')
+  eq(get(b.rt, '/orders').status, 200, 'without policies the API is open')
+
+  apim.addPolicy('5001', 'client-id-enforcement')
+  eq([get(b.rt, '/orders').status, get(b.rt, '/orders', undefined, cred('abc', 'wrong')).status, get(b.rt, '/orders', undefined, cred('nobody', 's3')).status, get(b.rt, '/orders', undefined, cred('xyz', 's5')).status, get(b.rt, '/orders', undefined, cred('abc', 's3')).status], [401, 401, 401, 401, 200], 'Client ID Enforcement: missing, wrong, unknown and contract-less credentials get 401, a contract holder gets 200 (the flow is unchanged)')
+  const rej = get(b.rt, '/orders'); ok(rej.steps.some((x) => x.kind === 'api-manager:policies' && /rejected with 401/.test(x.label)), 'the trace shows the policy decision before the flow runs'); eq(rej.steps.some((x) => x.kind === 'set-payload'), false, 'a rejected request never reaches the flow')
+
+  apim.addPolicy('5001', 'rate-limiting-sla', { exposeHeaders: true })
+  const m = () => get(b.rt, '/orders', undefined, cred('abc', 's3'))
+  const r1 = m(), r2 = m(), r3 = m()
+  eq([r1.status, r1.headers['x-ratelimit-remaining'], r1.headers['x-ratelimit-limit'], r2.status, r2.headers['x-ratelimit-remaining'], r3.status, r3.headers['x-ratelimit-remaining']], [200, '1', '2', 200, '0', 429, '0'], 'Rate Limiting SLA: Free tier allows 2 per window, then 429, with the X-Ratelimit headers when exposed')
+  eq([1, 2, 3, 4, 5, 6].map(() => get(b.rt, '/orders', undefined, cred('def', 's4')).status), [200, 200, 200, 200, 200, 429], 'each contract has its own limiter and tier (Gold allows 5)')
+  b.rt.advance(10000); eq(m().status, 200, 'a new window starts after the window length')
+  apim.addPolicy('5001', 'rate-limiting-sla', {}); ok(m().headers['x-ratelimit-remaining'] === undefined, 'the X-Ratelimit headers are off unless Expose Headers is set')
+
+  apim = def(); apim.addPolicy('5001', 'ip-allowlist', { ips: ['10.0.0.0/30', '192.168', '172.16.5.9'] }); b = boot(APP(), { apim })
+  const ip = (x) => get(b.rt, '/orders', undefined, x ? { 'x-forwarded-for': x } : {})
+  eq([ip('10.0.0.2').status, ip('10.0.0.9').status, ip('192.168.7.7').status, ip('192.169.0.1').status, ip('172.16.5.9').status, ip('172.16.5.10').status, ip().status], [200, 403, 200, 403, 200, 403, 403], 'IP Allowlist: subnet, prefix and exact entries; everything else (or no address) gets 403')
+  eq(ip('8.8.8.8').body, 'IP is rejected', 'IP Allowlist answers "IP is rejected"')
+  eq(ip('10.0.0.1, 8.8.8.8').status, 200, 'the first address of x-forwarded-for is the client')
+
+  apim = def(); apim.addPolicy('5001', 'jwt-validation', { key: 'lab-key', audience: 'orders' }); b = boot(APP(), { apim })
+  const tok = (claims, key = 'lab-key') => makeJwt(claims, key), exp = apim.nowSec() + 3600
+  const jwt = (t) => get(b.rt, '/orders', undefined, t ? { authorization: 'Bearer ' + t } : {})
+  eq([jwt(tok({ exp, aud: 'orders' })).status, jwt().status, jwt('not-a-token').status, jwt(tok({ exp, aud: 'orders' }, 'other-key')).status, jwt(tok({ exp: apim.nowSec() - 5, aud: 'orders' })).status, jwt(tok({ exp, aud: 'billing' })).status, jwt(tok({ exp, nbf: exp, aud: 'orders' })).status], [200, 400, 401, 401, 401, 401, 401], 'JWT Validation: valid 200, no token 400, garbage / bad signature / expired / wrong audience / not yet valid 401')
+
+  // the quiet failure: a wrong apiId deploys fine and no policy applies
+  apim = def(); apim.addPolicy('5001', 'client-id-enforcement'); b = boot(APP('9999'), { apim }); ok(b.d.ok, 'a wrong apiId does not stop the deployment')
+  ok(b.rt.logs.some((l) => l.level === 'ERROR' && /no API with the id '9999'/.test(l.msg)), 'the wrong apiId is only visible as an error in the logs')
+  eq(get(b.rt, '/orders').status, 200, 'with a wrong apiId the policies silently do not apply')
+  b = boot(APP('5001', 'nope'), { apim: def() }); ok(!b.d.ok && b.d.problems.some((x) => /does not match any flow/.test(x.message)), 'autodiscovery flowRef must name a flow')
+  b = boot(wrap('<flow name="orders"><scheduler><fixed-frequency frequency="1000"/></scheduler><logger message="x"/></flow>', '<api-gateway:autodiscovery apiId="5001" flowRef="orders"/>'), { apim: def() }); ok(!b.d.ok, 'autodiscovery flowRef must be a flow with an HTTP listener')
 }
 // ---- 8. foreach, flow-ref, async, until-successful, object store
 {
