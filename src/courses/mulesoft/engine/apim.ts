@@ -53,10 +53,12 @@ export class Apim {
   }
   clone(): Apim { const a = new Apim(); a.apis = new Map([...this.apis].map(([k, v]) => [k, { ...v, tiers: v.tiers.map((t) => ({ ...t })), policies: v.policies.map((p) => ({ ...p, config: { ...p.config } })) }])); a.apps = this.apps.map((x) => ({ ...x })); a.contracts = this.contracts.map((x) => ({ ...x })); a.now = this.now; a.windows = new Map([...this.windows].map(([k, v]) => [k, { ...v }])); a.seq = this.seq; return a }
   advance(ms: number) { this.now += ms }
+  /** What a learner configured, in the shape the constructor accepts, so it can be saved. */
+  snapshot(): ApimDef { return { apis: [...this.apis.values()].map((a) => ({ id: a.id, name: a.name, tiers: a.tiers.map((t) => ({ ...t })), policies: a.policies.map((p) => ({ type: p.type, config: { ...p.config } })) })), apps: this.apps.map((a) => ({ ...a })), contracts: this.contracts.map((c) => ({ ...c })) } }
   nowSec() { return LAB_EPOCH_SEC + Math.floor(this.now / 1000) }
 
   registerApp(name: string): ClientApp {
-    const n = this.seq++, a = { name, clientId: sign(`id${n}`, 'lab').repeat(4), clientSecret: sign(`secret${n}`, 'lab').repeat(4) }
+    const n = this.seq++, a = { name, clientId: [0, 1, 2, 3].map((i) => sign(`id${n}-${i}`, 'lab')).join(''), clientSecret: [0, 1, 2, 3].map((i) => sign(`secret${n}-${i}`, 'lab')).join('') }
     this.apps.push(a); return a
   }
   requestAccess(clientId: string, apiId: string, tier?: string): Contract {

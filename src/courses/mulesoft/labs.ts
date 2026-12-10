@@ -2,6 +2,7 @@
 import { Vfs } from './engine/vfs'
 import type { Runtime } from './engine/runtime'
 import type { QueueDef } from './engine/mq'
+import type { Apim, ApimDef } from './engine/apim'
 
 export interface CheckCtx { rt: Runtime; server: Vfs; project: Vfs; deployed: boolean }
 export interface LabStep { title: string; check: (c: CheckCtx) => { ok: boolean; msg: string } }
@@ -13,6 +14,10 @@ export interface Lab {
   server?: Record<string, string>; serverDirs?: string[]
   /** Anypoint MQ queues that exist in the lab's broker (a real broker has them created in the MQ console). */
   queues?: QueueDef[]
+  /** What exists in API Manager at the start: API instances, SLA tiers, client apps and contracts. */
+  apim?: ApimDef
+  /** What the learner does in the API Manager tab to solve the lab, applied by Show solution and by the verifier. */
+  solveApim?: (apim: Apim) => void
   steps: LabStep[]
 }
 
@@ -330,6 +335,23 @@ ${solved ? `    <set-variable variableName="msgId" value="#[attributes.messageId
 const L12 = project('idempotent-consumer', muleMq(IDEM(false), req('Orders', 8083) + req('Payments', 8085)))
 const L12s = project('idempotent-consumer', muleMq(IDEM(true), req('Orders', 8083) + req('Payments', 8085)))
 
+// ================================================================= 13-15. API Manager policies (Module 9)
+const AG_NS = 'xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"'
+const ORDERS_FLOW = `
+  <flow name="orders-flow">
+    <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="GET"/>
+    <set-payload value="#[{ orders: [{ id: 'O-1', total: 10 }, { id: 'O-2', total: 25 }] }]"/>
+  </flow>`
+const muleApi = (apiId: string) => mule(ORDERS_FLOW, `  <api-gateway:autodiscovery apiId="${apiId}" flowRef="orders-flow"/>\n`).replace('xmlns:file=', `${AG_NS} xmlns:file=`)
+const gh = (c: CheckCtx, path: string, headers: Record<string, string> = {}) => c.rt.request({ method: 'GET', path, headers })
+const credsOf = (a: { clientId: string; clientSecret: string }) => ({ client_id: a.clientId, client_secret: a.clientSecret })
+const L13 = project('protect-api', muleApi('5001'))
+const L14 = project('wrong-api-id', muleApi('5002'))
+const L14s = project('wrong-api-id', muleApi('5001'))
+const L15 = project('rate-limit-tiers', muleApi('5001'))
+const MOBILE = { name: 'Mobile app', clientId: 'mobile-app-id', clientSecret: 'mobile-secret' }
+const PARTNER = { name: 'Partner portal', clientId: 'partner-app-id', clientSecret: 'partner-secret' }
+
 // ================================================================= the labs
 export const LABS: Lab[] = [
   {
@@ -500,6 +522,55 @@ export const LABS: Lab[] = [
       { title: 'A normal message creates one order and one payment', check: (c) => deployedOr(c, () => { const n = created(c), p = (sys(c, 'payments-api').state.n as number) ?? 0; post(c, '/orders', { customerId: 'C-1001', total: 10 }, { 'x-message-id': 'm-1' }); const np = ((sys(c, 'payments-api').state.n as number) ?? 0) - p; return { ok: created(c) - n === 1 && np === 1, msg: `Orders created: ${created(c) - n}, payments: ${np}. Expected 1 and 1.` } }) },
       { title: 'If Payments fails once, the redelivery does not create a second order', check: (c) => deployedOr(c, () => { const n = created(c), p = (sys(c, 'payments-api').state.n as number) ?? 0; sys(c, 'payments-api').failNext = 1; post(c, '/orders', { customerId: 'C-1002', total: 20 }, { 'x-message-id': 'm-2' }); const np = ((sys(c, 'payments-api').state.n as number) ?? 0) - p; return { ok: created(c) - n === 1 && np === 1, msg: `Orders created: ${created(c) - n}, payments: ${np}. The redelivery must skip the Orders call, so expected 1 and 1.` } }) },
       { title: 'The same message id published twice creates one order', check: (c) => deployedOr(c, () => { const n = created(c); post(c, '/orders', { customerId: 'C-1003', total: 30 }, { 'x-message-id': 'm-3' }); post(c, '/orders', { customerId: 'C-1003', total: 30 }, { 'x-message-id': 'm-3' }); return { ok: created(c) - n === 1, msg: `Orders created: ${created(c) - n}. The duplicate has the same messageId, so only 1 is correct.` } }) },
+    ],
+  },
+  {
+    id: 'protect-api', title: 'Protect an API without touching the flow', level: 'Beginner', modules: [9], ...L13, openFile: at(L13.root, 'protect-api'),
+    summary: 'The orders API is open to the world. You will lock it down from API Manager and leave the flow exactly as it is.',
+    goal: 'Apply **Client ID Enforcement** to `orders-api`, register a client application and give it access. `GET /orders` must answer 401 without credentials and 200 with them.',
+    learn: ['**API Autodiscovery** (`api-gateway:autodiscovery` with the `apiId` and a `flowRef`) pairs your running application with an API instance in API Manager. The flow must start with an HTTP listener.', 'Policies live in API Manager and run **in front of** your flow. The flow has no idea they exist, so you protect an API without a code change or a redeploy.', '**Client ID Enforcement** reads the `client_id` and `client_secret` headers. A client application needs an approved **contract** with the API, otherwise the answer is 401.', 'In the Request tab, "Add to the headers" fills in the credentials of a registered application for you.'],
+    hints: ['Open the API Manager tab. The API ID there must match the `apiId` in the XML. It is the same here (5001).', 'Apply a policy: Client ID Enforcement. Then, under Client applications, register one and press Request access.', 'Send `GET /orders` from the Request tab twice: once without headers, once with the credentials added through the helper.'],
+    trace: 'A rejected request stops at a step called `API Manager policy ... rejected`: your flow never runs.',
+    solution: { [at(L13.root, 'protect-api')]: muleApi('5001') },
+    apim: { apis: [{ id: '5001', name: 'orders-api' }] },
+    solveApim: (a) => { a.addPolicy('5001', 'client-id-enforcement'); const app = a.registerApp('Mobile app'); a.requestAccess(app.clientId, '5001') },
+    steps: [
+      { title: 'The application is paired with the API instance', check: (c) => deployedOr(c, () => ({ ok: c.rt.pairedApi === '5001', msg: 'The application is not paired with an API instance. Check the apiId of api-gateway:autodiscovery.' })) },
+      { title: 'A request without credentials is rejected with 401', check: (c) => deployedOr(c, () => { const r = gh(c, '/orders'); return { ok: r.status === 401, msg: `GET /orders without credentials answered ${r.status}. Apply the Client ID Enforcement policy to orders-api in the API Manager tab.` } }) },
+      { title: 'A registered application with a contract gets 200', check: (c) => deployedOr(c, () => { const a = c.rt.apim, app = a.apps.find((x) => a.contracts.some((k) => k.clientId === x.clientId && k.apiId === '5001')); if (!app) return { ok: false, msg: 'No client application has a contract with orders-api yet. Register one and press Request access.' }; const r = gh(c, '/orders', credsOf(app)); return { ok: r.status === 200, msg: `With the credentials of ${app.name} the answer was ${r.status}, expected 200.` } }) },
+      { title: 'The flow itself was not changed', check: (c) => ({ ok: c.project.read(at(L13.root, 'protect-api')) === muleApi('5001'), msg: 'The point of this lab: policies run in API Manager, so the XML must stay as it was.' }) },
+    ],
+  },
+  {
+    id: 'wrong-api-id', title: 'Why is nothing enforced? Find the wrong apiId', level: 'Intermediate', modules: [9], ...L14, openFile: at(L14.root, 'wrong-api-id'),
+    summary: 'Client ID Enforcement is applied in API Manager, yet anybody can call the API. The application starts without a single error.',
+    goal: 'Find out why the policy does not apply, fix it in the XML and redeploy. Without credentials `GET /orders` must answer 401.',
+    learn: ['Autodiscovery matches the `apiId` in your XML with an API instance in API Manager. If no instance has that id, the application **still starts**, and no policy applies. This is the quiet failure.', 'The only trace is one line in the logs. API Manager also shows the API as **Unregistered** instead of Active.', 'After every deploy, and especially when you copy an app to another environment, check that the `apiId` belongs to that environment.'],
+    hints: ['Open the Logs tab after deploying and read the API Autodiscovery line.', 'In the API Manager tab compare the API ID of orders-api with the `apiId` in the XML.', 'Fix the `apiId` and deploy again.'],
+    trace: 'Before the fix the trace has no policy step at all: the request goes straight to the flow.',
+    solution: { [at(L14.root, 'wrong-api-id')]: muleApi('5001') },
+    apim: { apis: [{ id: '5001', name: 'orders-api', policies: [{ type: 'client-id-enforcement' }] }], apps: [PARTNER], contracts: [{ clientId: PARTNER.clientId, apiId: '5001' }] },
+    steps: [
+      { title: 'The application is paired with the API instance', check: (c) => deployedOr(c, () => ({ ok: c.rt.pairedApi === '5001', msg: 'API Manager shows the API as Unregistered: no instance has the apiId from your XML. Compare the two.' })) },
+      { title: 'A request without credentials is rejected with 401', check: (c) => deployedOr(c, () => { const r = gh(c, '/orders'); return { ok: r.status === 401, msg: `GET /orders without credentials answered ${r.status}. While the apiId is wrong, API Manager does not know your application, so the API stays open.` } }) },
+      { title: 'The partner application with its credentials still gets 200', check: (c) => deployedOr(c, () => { const r = gh(c, '/orders', credsOf(PARTNER)); return { ok: r.status === 200, msg: `The partner credentials answered ${r.status}, expected 200.` } }) },
+    ],
+  },
+  {
+    id: 'rate-limit-tiers', title: 'Rate limit by SLA tier', level: 'Intermediate', modules: [9], ...L15, openFile: at(L15.root, 'rate-limit-tiers'),
+    summary: 'A free mobile app and a paying partner call the same API. The free app must not be able to flood it, the partner gets more.',
+    goal: 'Apply **Rate Limiting SLA** (expose the headers), keep the Free tier at 2 requests per 10 s and add a **Gold** tier of 5 per 10 s for the Partner portal.',
+    learn: ['An **SLA tier** is a quota: a number of requests per time window. A client application gets a tier when it requests access, and that creates its **contract**.', 'The **Rate Limiting SLA** policy keeps one counter per contract and answers **429** when the quota of the current window is used up. When the window ends, the quota starts again.', 'With **Expose Headers** on, every response carries `X-Ratelimit-Remaining`, `X-Ratelimit-Limit` and `X-Ratelimit-Reset` (milliseconds until the next window). They are off by default.'],
+    hints: ['Apply Rate Limiting SLA in the API Manager tab and tick Expose the X-Ratelimit headers.', 'Under SLA tiers add Gold with 5 requests per 10 seconds.', 'Under Request access choose Partner portal, orders-api and the Gold tier. Use Wait 10 s to start a new window while you experiment.'],
+    trace: 'A 429 is rejected in front of the flow: the trace stops at the policy step, and the response headers show Remaining 0.',
+    solution: { [at(L15.root, 'rate-limit-tiers')]: muleApi('5001') },
+    apim: { apis: [{ id: '5001', name: 'orders-api', tiers: [{ name: 'Free', limit: 2, windowMs: 10_000 }], policies: [{ type: 'client-id-enforcement' }] }], apps: [MOBILE, PARTNER], contracts: [{ clientId: MOBILE.clientId, apiId: '5001', tier: 'Free' }, { clientId: PARTNER.clientId, apiId: '5001', tier: 'Free' }] },
+    solveApim: (a) => { a.addTier('5001', { name: 'Gold', limit: 5, windowMs: 10_000 }); a.requestAccess(PARTNER.clientId, '5001', 'Gold'); a.addPolicy('5001', 'rate-limiting-sla', { exposeHeaders: true }) },
+    steps: [
+      { title: 'Rate Limiting SLA is applied and exposes its headers', check: (c) => deployedOr(c, () => ({ ok: !!c.rt.apim.apis.get('5001')?.policies.some((p) => p.type === 'rate-limiting-sla' && p.config.exposeHeaders === true), msg: 'Apply the Rate Limiting SLA policy to orders-api with Expose the X-Ratelimit headers ticked.' })) },
+      { title: 'The Free tier allows 2 requests, the third gets 429', check: (c) => deployedOr(c, () => { const r = [1, 2, 3].map(() => gh(c, '/orders', credsOf(MOBILE))); return { ok: r.map((x) => x.status).join() === '200,200,429' && r[0].headers['x-ratelimit-remaining'] === '1', msg: `The mobile app got ${r.map((x) => x.status).join(', ')} (expected 200, 200, 429) and Remaining ${r[0].headers['x-ratelimit-remaining'] ?? 'missing'} after the first call (expected 1).` } }) },
+      { title: 'The partner on the Gold tier gets 5 requests, the sixth gets 429', check: (c) => deployedOr(c, () => { const r = [1, 2, 3, 4, 5, 6].map(() => gh(c, '/orders', credsOf(PARTNER))); return { ok: r.map((x) => x.status).join() === '200,200,200,200,200,429', msg: `The partner got ${r.map((x) => x.status).join(', ')} (expected five 200 and then 429). Does the partner's contract use a Gold tier with 5 per 10 s?` } }) },
+      { title: 'A new window gives the quota back', check: (c) => deployedOr(c, () => { c.rt.advance(10_000); const r = gh(c, '/orders', credsOf(MOBILE)); return { ok: r.status === 200, msg: `After the window ended the mobile app got ${r.status}, expected 200.` } }) },
     ],
   },
 ]

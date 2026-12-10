@@ -333,12 +333,13 @@ let labCount = 0
 if (E.LABS) {
   for (const lab of E.LABS) {
     labCount++
-    const run = async (files, server) => {
-      const rt = new Runtime(lab.queues); const p = new Vfs(files); const s = server ? server.clone() : E.makeServer(lab)
+    const run = async (files, server, solved) => {
+      const apim = new E.Apim(lab.apim); if (solved) lab.solveApim?.(apim)
+      const rt = new Runtime(lab.queues, apim); const p = new Vfs(files); const s = server ? server.clone() : E.makeServer(lab)
       const d = rt.deploy(p, lab.root, s)
       return { rt, d, p, s }
     }
-    const sol = await run({ ...lab.files, ...lab.solution })
+    const sol = await run({ ...lab.files, ...lab.solution }, undefined, true)
     ok(sol.d.ok, `lab ${lab.id}: the solution deploys: ${JSON.stringify(sol.d.problems)}`)
     let allPass = true
     for (const st of lab.steps) { const r = await st.check({ rt: sol.rt, server: sol.s, project: sol.p, deployed: sol.d.ok }); if (!r.ok) { allPass = false; ok(false, `lab ${lab.id}: solution fails step "${st.title}": ${r.msg}`) } }

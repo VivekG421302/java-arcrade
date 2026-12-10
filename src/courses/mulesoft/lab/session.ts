@@ -1,10 +1,12 @@
-import { compileApp, Runtime, Shell, Vfs, type App, type FileRun, type HttpResult, type MqRun, type Problem, makeProject, makeServer } from '../engine'
+import { Apim, compileApp, Runtime, Shell, Vfs, type App, type FileRun, type HttpResult, type MqRun, type Problem, makeProject, makeServer } from '../engine'
 import { HOME, type Lab } from '../labs'
 
 export interface CheckResult { ok: boolean; msg: string }
 export interface Last { kind: 'http' | 'file' | 'mq'; label: string; res: HttpResult | FileRun | MqRun }
 export interface Session {
   lab: Lab; local: Vfs; server: Vfs; rt: Runtime; shell: Shell
+  /** API Manager: policies, client apps and contracts. The learner edits it in the API Manager tab; the lab checks use a copy. */
+  apim: Apim
   term: { t: 'in' | 'out'; s: string }[]
   transfer: string[]
   last: Last | null
@@ -19,15 +21,16 @@ export interface Session {
 const KEY = (id: string) => `mulelab:v1:${id}`
 
 export function createSession(lab: Lab, notify: () => void): Session {
-  let local: Vfs, server: Vfs, checks: (CheckResult | null)[] = lab.steps.map(() => null), saved: { active?: string; open?: string[] } = {}
+  let local: Vfs, server: Vfs, checks: (CheckResult | null)[] = lab.steps.map(() => null), saved: { active?: string; open?: string[]; apim?: ConstructorParameters<typeof Apim>[0] } = {}
   try {
     const raw = localStorage.getItem(KEY(lab.id))
     if (raw) { const j = JSON.parse(raw); local = Vfs.fromJSON(j.local); server = Vfs.fromJSON(j.server); checks = j.checks ?? checks; saved = j }
   } catch { /* start fresh */ }
   local ??= makeProject(lab); server ??= makeServer(lab)
-  const rt = new Runtime(lab.queues)
+  const apim = new Apim(saved.apim ?? lab.apim)
+  const rt = new Runtime(lab.queues, apim)
   const s = {
-    lab, local, server, rt, term: [{ t: 'out', s: `Lab terminal for "${lab.title}". Type help to see the commands.` }], transfer: [], last: null, checks,
+    lab, local, server, rt, apim, term: [{ t: 'out', s: `Lab terminal for "${lab.title}". Type help to see the commands.` }], transfer: [], last: null, checks,
     app: null, problems: [], open: saved.open?.filter((f) => local.exists(f)) ?? [lab.openFile], active: saved.active && local.exists(saved.active) ? saved.active : lab.openFile, goto: null, hintsShown: 0, tx: { l: `${HOME}/samples`, r: '/srv/mule', ls: null, rs: null },
   } as unknown as Session
   if (!s.open.includes(s.active)) s.open.push(s.active)
@@ -46,18 +49,19 @@ export function createSession(lab: Lab, notify: () => void): Session {
 export function refresh(s: Session) { s.app = compileApp(s.local, s.lab.root); s.problems = s.app.problems }
 export function deploy(s: Session) { const r = s.rt.deploy(s.local, s.lab.root, s.server); refresh(s); return r }
 export function save(s: Session) {
-  try { localStorage.setItem(KEY(s.lab.id), JSON.stringify({ local: s.local.toJSON(), server: s.server.toJSON(), checks: s.checks, open: s.open, active: s.active })) } catch { /* storage full or blocked */ }
+  try { localStorage.setItem(KEY(s.lab.id), JSON.stringify({ local: s.local.toJSON(), server: s.server.toJSON(), checks: s.checks, open: s.open, active: s.active, apim: s.apim.snapshot() })) } catch { /* storage full or blocked */ }
 }
 export function resetLab(labId: string) { try { localStorage.removeItem(KEY(labId)) } catch { /* ignore */ } }
 
 /** Runs every step of the lab on a fresh runtime with the learner's current project, so the learner's own session is not disturbed. */
 export function runChecks(s: Session): CheckResult[] {
-  const rt = new Runtime(s.lab.queues), project = s.local.clone(), server = makeServer(s.lab)
+  const rt = new Runtime(s.lab.queues, s.apim.clone()), project = s.local.clone(), server = makeServer(s.lab)
   const d = rt.deploy(project, s.lab.root, server)
   return s.lab.steps.map((st) => { try { return st.check({ rt, server, project, deployed: d.ok }) } catch (e) { return { ok: false, msg: `The check could not run: ${(e as Error).message}` } } })
 }
 export function applySolution(s: Session) {
   for (const [p, c] of Object.entries(s.lab.solution)) s.local.write(p, c)
+  s.lab.solveApim?.(s.apim)
   refresh(s); save(s)
 }
 export const projectFiles = (s: Session) => s.local.allFiles(s.lab.root).filter((f) => !f.includes('/target/'))

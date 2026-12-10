@@ -1,7 +1,7 @@
 import { CheckCircle2, ChevronDown, Lightbulb, Play, XCircle } from 'lucide-react'
 import { useState } from 'react'
 import ReactMarkdown from 'react-markdown'
-import { SUPPORTED } from '../engine'
+import { SUPPORTED, makeJwt } from '../engine'
 import { LABS } from '../labs'
 import { PRESETS } from './presets'
 import { applySolution, runChecks, save, type Session } from './session'
@@ -48,7 +48,7 @@ export function Guide({ s, bump, pick }: { s: Session; bump: () => void; pick: (
         <div className="space-y-2 px-3 pb-3 text-slate-600 dark:text-slate-300">
           <p>It runs your real Mule XML, but it is a <b>teaching simulator, not Mule</b>. Timings are simulated, thread pools are simplified, and the systems are mocks.</p>
           <p><b>Supported:</b> {SUPPORTED.join(', ')}. Expressions and transforms run on a DataWeave interpreter that covers the core language.</p>
-          <p><b>Simplified:</b> scatter-gather routes run one after the other (in Mule they run in parallel) and its result is an array of messages, where the docs describe an object keyed 0, 1, ...; when every <code>first-successful</code> route fails we rethrow the last route's error, because the docs only say that it throws an error; <b>Anypoint MQ</b> is a small model of the broker: the queues exist from the start (in the real service you create them in the MQ console), a message is delivered right after it is published, the acknowledgement timeout runs on a clock you move with the Wait buttons, standard queues deliver in order, a FIFO queue holds back a message group while one of its messages is in flight (the real limit is 10 in flight per group), and the move to the dead-letter queue after a number of deliveries is called max deliveries here. The subscriber type (polling or prefetch), <code>redelivery-policy</code>, delivery delay, exchanges and the circuit breaker are not modelled; the error types <code>ANYPOINT-MQ:*</code> sit directly under <code>ANY</code>; the error-type hierarchy is only modelled where it is documented (security, connectivity and routing chains, everything else sits under <code>ANY</code>); http:request raises errors only for the common status codes.</p>
+          <p><b>Simplified:</b> scatter-gather routes run one after the other (in Mule they run in parallel) and its result is an array of messages, where the docs describe an object keyed 0, 1, ...; when every <code>first-successful</code> route fails we rethrow the last route's error, because the docs only say that it throws an error; <b>Anypoint MQ</b> is a small model of the broker: the queues exist from the start (in the real service you create them in the MQ console), a message is delivered right after it is published, the acknowledgement timeout runs on a clock you move with the Wait buttons, standard queues deliver in order, a FIFO queue holds back a message group while one of its messages is in flight (the real limit is 10 in flight per group), and the move to the dead-letter queue after a number of deliveries is called max deliveries here. The subscriber type (polling or prefetch), <code>redelivery-policy</code>, delivery delay, exchanges and the circuit breaker are not modelled; the error types <code>ANYPOINT-MQ:*</code> sit directly under <code>ANY</code>; <b>API Manager</b> is a small model too: four policies (Client ID Enforcement, Rate Limiting SLA, IP Allowlist, JWT Validation) run in the order you applied them, only in front of the flow that autodiscovery names, and the status codes come from the docs but the wording of the rejection messages is ours; client ids are made up, contracts need no approval, JWT signatures use a simple checksum instead of HMAC or RSA and there is no JWKS, rate limit windows follow the lab clock that moves with Wait, an SLA tier has a single limit (real ones can have several), and the other policies (Spike Control, OAuth, Basic authentication, CORS and so on) are not modelled; the error-type hierarchy is only modelled where it is documented (security, connectivity and routing chains, everything else sits under <code>ANY</code>); http:request raises errors only for the common status codes.</p>
           <p><b>Not here yet:</b> APIKit, Database, Batch, Anypoint MQ, policies and CloudHub deployment. Use Anypoint Studio for those.</p>
         </div></details>
       <div className="text-xs">
@@ -64,6 +64,15 @@ export function RequestPanel({ s, bump, open }: { s: Session; bump: () => void; 
   const presets = PRESETS[s.lab.id] ?? []
   const first = presets[0] ?? { method: 'GET', path: '/hello' }
   const [method, setMethod] = useState(first.method), [path, setPath] = useState(first.path), [query, setQuery] = useState(first.query ?? ''), [headers, setHeaders] = useState(first.headers ?? ''), [body, setBody] = useState(first.body ?? '')
+  const helpers: { label: string; lines: string }[] = []
+  for (const a of s.apim.apps) helpers.push({ label: `Client app ${a.name}: client_id and client_secret`, lines: `client_id: ${a.clientId}\nclient_secret: ${a.clientSecret}` })
+  for (const api of s.apim.apis.values()) for (const p of api.policies) {
+    if (p.type === 'jwt-validation') {
+      const claims = (exp: number) => ({ sub: 'learner', exp, ...(p.config.audience ? { aud: p.config.audience } : {}) }), now = s.apim.nowSec()
+      helpers.push({ label: 'JWT: a valid token', lines: `Authorization: Bearer ${makeJwt(claims(now + 3600), String(p.config.key ?? ''))}` }, { label: 'JWT: an expired token', lines: `Authorization: Bearer ${makeJwt(claims(now - 60), String(p.config.key ?? ''))}` }, { label: 'JWT: a token with a wrong signature', lines: `Authorization: Bearer ${makeJwt(claims(now + 3600), 'some-other-key')}` })
+    }
+    if (p.type === 'ip-allowlist') helpers.push({ label: 'Client address 10.0.0.1 (x-forwarded-for)', lines: 'x-forwarded-for: 10.0.0.1' }, { label: 'Client address 8.8.8.8 (x-forwarded-for)', lines: 'x-forwarded-for: 8.8.8.8' })
+  }
   const apply = (i: number) => { const p = presets[i]; if (!p) return; setMethod(p.method); setPath(p.path); setQuery(p.query ?? ''); setHeaders(p.headers ?? ''); setBody(p.body ?? '') }
   const send = () => {
     const q: Record<string, string> = {}; for (const kv of query.split('&').filter(Boolean)) { const [k, v = ''] = kv.split('='); q[decodeURIComponent(k)] = decodeURIComponent(v) }
@@ -81,6 +90,9 @@ export function RequestPanel({ s, bump, open }: { s: Session; bump: () => void; 
       {s.rt.state !== 'STARTED' && <p role="status" className="rounded-md bg-amber-500/15 p-2 text-xs text-amber-800 dark:text-amber-200">The application is not running. Press <b>Deploy</b> first.</p>}
       {presets.length > 0 && <label className="block text-xs"><span className="font-bold text-slate-500">Example requests</span>
         <select onChange={(e) => apply(Number(e.target.value))} className={`${field} mt-1`}>{presets.map((p, i) => <option key={i} value={i}>{p.name}</option>)}</select></label>}
+      {helpers.length > 0 && <label className="block text-xs"><span className="font-bold text-slate-500">Add to the headers</span>
+        <select value="" onChange={(e) => { const h = helpers[Number(e.target.value)]; if (h) setHeaders((cur) => (cur.trim() ? cur.replace(/\n+$/, '') + '\n' : '') + h.lines) }} className={`${field} mt-1`}>
+          <option value="">Choose credentials or a token...</option>{helpers.map((h, i) => <option key={i} value={i}>{h.label}</option>)}</select></label>}
       <div className="flex gap-2"><select aria-label="HTTP method" value={method} onChange={(e) => setMethod(e.target.value)} className={`${fieldNW} w-24 shrink-0`}>{['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].map((m) => <option key={m}>{m}</option>)}</select>
         <input aria-label="Path" value={path} onChange={(e) => setPath(e.target.value)} className={`${fieldNW} min-w-0 flex-1`} placeholder="/hello" /></div>
       <input aria-label="Query string" value={query} onChange={(e) => setQuery(e.target.value)} className={field} placeholder="query string, for example lang=hi" />
