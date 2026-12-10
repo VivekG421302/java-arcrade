@@ -2449,14 +2449,14 @@ A call without valid credentials never reaches your flow.
 
 #### 9.3.2 Rate Limiting & SLA-Based
 
-Fixed window vs. sliding window; SLA-based ties limits to the client application's contract tier (e.g., Gold = 1000 rpm, Silver = 100 rpm). Returns `429 Too Many Requests` with `Retry-After` when exceeded. Throttle per-client when combined with client ID enforcement; per-IP otherwise.
+Fixed window vs. sliding window; SLA-based ties limits to the client application's contract tier (e.g., Gold = 1000 rpm, Silver = 100 rpm). Returns `429` when the quota of the current window is used up. With **Expose Headers** switched on, every response also carries `X-Ratelimit-Remaining`, `X-Ratelimit-Limit` and `X-Ratelimit-Reset` (milliseconds until the next window); they are off by default. Throttle per-client when combined with client ID enforcement; per-IP otherwise.
 
 > **Imagine:** A turnstile at a stadium. Gold-ticket holders may enter more often per minute than silver-ticket holders, and when someone goes too fast the gate shows "come back in a minute".
 
 #### The picture: rate limiting with SLA tiers
 
 ```diagram
-{"n":"C:Client call:0:0|P:Rate limit policy: limit from the client SLA tier:1:0|OK:!Call reaches the API:2:0|X:429 Too Many Requests with Retry-After:1:1","e":"C>P:|P>OK:within the limit|P>X:limit exceeded"}
+{"n":"C:Client call:0:0|P:Rate limit policy: limit from the client SLA tier:1:0|OK:!Call reaches the API:2:0|X:429 Too Many Requests:1:1","e":"C>P:|P>OK:within the limit|P>X:limit exceeded"}
 ```
 
 The limit is applied per client when it is combined with client ID enforcement.
@@ -2485,7 +2485,7 @@ Claims land in the token; enforcement of fine-grained scopes belongs in the Data
 #### The picture: validating a JWT
 
 ```diagram
-{"n":"T:JWT in the Authorization header:0:0|S:Check signature with JWKS URL or secret:1:0|C:Check issuer, audience, expiry, custom claims:2:0|OK:!Claims available to the flow:3:0|X:Reject the request:2:1","e":"T>S:|S>C:valid|C>OK:valid|S>X:invalid|C>X:claim fails"}
+{"n":"T:JWT in the Authorization header:0:0|S:Check signature with JWKS URL or secret:1:0|C:Check expiry, not-before, audience, custom claims:2:0|OK:!Claims available to the flow:3:0|X:Reject the request:2:1","e":"T>S:|S>C:valid|C>OK:valid|S>X:invalid|C>X:claim fails"}
 ```
 
 Fine-grained scope rules belong in DataWeave expressions, not in application code.
