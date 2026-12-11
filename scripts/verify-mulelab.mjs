@@ -350,5 +350,22 @@ if (E.LABS) {
     ok(anyFail, `lab ${lab.id}: the starter does not already pass every step`)
   }
 }
+// ---- database engine
+{
+  const db = new E.Database({ users: { columns: ['id', 'name'], pk: 'id', rows: [{ id: 1, name: 'Asha' }, { id: 2, name: 'Ben' }] } })
+  const evil = "x' OR '1'='1"
+  eq(db.run(`SELECT * FROM users WHERE name = '${evil}'`).length, 2, 'db: concatenated input changes the query')
+  eq(db.run('SELECT * FROM users WHERE name = :n', { n: evil }), [], 'db: a bound parameter stays a value')
+  eq(db.run('SELECT name FROM users ORDER BY id DESC LIMIT 1'), [{ name: 'Ben' }], 'db: order and limit')
+  const fails = (sql, type) => { try { db.run(sql); ok(false, 'db should fail: ' + sql) } catch (e) { eq(e.type, type, sql) } }
+  fails("INSERT INTO users (id, name) VALUES (1, 'Dup')", 'DB:QUERY_EXECUTION')
+  fails('UPDATE users SET id = 1', 'DB:QUERY_EXECUTION')
+  fails('SELEC * FROM users', 'DB:BAD_SQL_SYNTAX')
+  fails('DELETE FROM users WHERE nope = 1', 'DB:BAD_SQL_SYNTAX')
+  eq(db.run("UPDATE users SET name = 'Bo' WHERE id = 2"), 1, 'db: update count')
+  eq(db.run('DELETE FROM users WHERE id = :id', { id: 1 }), 1, 'db: delete count')
+  db.up = false; fails('SELECT * FROM users', 'DB:CONNECTIVITY')
+}
+
 console.log(`${bad ? 'FAILED' : 'All'} ${checks} checks ${bad ? `(${bad} failed)` : 'passed ✓'}${labCount ? ` (${labCount} labs)` : ''}`)
 process.exit(bad ? 1 : 0)
