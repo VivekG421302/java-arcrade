@@ -3,6 +3,9 @@
 export type DbValue = string | number | boolean | null
 export type DbRow = Record<string, DbValue>
 export interface DbTable { columns: string[]; pk: string; rows: DbRow[] }
+export type DbDef = Record<string, DbTable>
+/** One statement the database received: the SQL text exactly as written, and the values that were bound to its `:name` parameters. */
+export interface DbStatement { sql: string; params: DbRow }
 export class DbError extends Error {
   constructor(public type: 'DB:BAD_SQL_SYNTAX' | 'DB:QUERY_EXECUTION' | 'DB:CONNECTIVITY', message: string) { super(message) }
 }
@@ -12,14 +15,23 @@ type Get = (row: DbRow) => DbValue
 
 export class Database {
   up = true
-  /** every statement received, exactly as written */
-  log: string[] = []
-  constructor(public tables: Record<string, DbTable>) {}
+  /** every statement received, exactly as written, with the bound values next to it */
+  log: DbStatement[] = []
+  constructor(public tables: DbDef = {}) {}
+  /** Deep copy, so a lab check never touches the learner's data. */
+  clone(): Database { const d = new Database(this.snapshot()); d.up = this.up; return d }
+  /** The tables in the shape the constructor accepts, so they can be saved. */
+  snapshot(): DbDef { return Object.fromEntries(Object.entries(this.tables).map(([k, t]) => [k, { columns: [...t.columns], pk: t.pk, rows: t.rows.map((r) => ({ ...r })) }])) }
+  /** All-or-nothing: if `fn` throws, every change it made is undone and the error is passed on. */
+  transaction<T>(fn: () => T): T {
+    const before = this.snapshot()
+    try { return fn() } catch (e) { this.tables = before; throw e }
+  }
 
   /** SELECT returns rows; the others return the affected row count */
   run(sql: string, params: DbRow = {}): DbRow[] | number {
     if (!this.up) throw new DbError('DB:CONNECTIVITY', 'Cannot connect to the database')
-    this.log.push(sql)
+    this.log.push({ sql, params: { ...params } })
     const re = /\s+|--[^\n]*|('(?:[^']|'')*'|\d+(?:\.\d+)?|:\w+|\w+|<>|!=|<=|>=|[=<>(),*;])|(.)/g
     const t: string[] = []
     for (const m of sql.matchAll(re)) { if (m[2]) syntax(`Unexpected character ${m[2]}`); if (m[1]) t.push(m[1]) }

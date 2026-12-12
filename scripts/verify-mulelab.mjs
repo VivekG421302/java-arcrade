@@ -15,9 +15,9 @@ const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}\n 
 const LISTEN = '<http:listener-config name="L"><http:listen-connection host="0.0.0.0" port="8081"/></http:listener-config>'
 const REQ = (n, port) => `<http:request-config name="${n}"><http:request-connection host="localhost" port="${port}"/></http:request-config>`
 const wrap = (body, extra = '') => `<?xml version="1.0" encoding="UTF-8"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:file="http://www.mulesoft.org/schema/mule/file">\n${LISTEN}\n${extra}\n${body}\n</mule>`
-function boot(xml, { res = {}, server, queues, apim } = {}) {
+function boot(xml, { res = {}, server, queues, apim, db } = {}) {
   const p = new Vfs({ '/p/pom.xml': '<project><artifactId>t-app</artifactId></project>', '/p/src/main/mule/app.xml': xml, ...res })
-  const rt = new Runtime(queues, apim)
+  const rt = new Runtime(queues, apim, db)
   const d = rt.deploy(p, '/p', server ?? new Vfs())
   return { rt, d, p }
 }
@@ -278,6 +278,77 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   eq(get(b.rt, '/orders').status, 200, 'with a wrong apiId the policies silently do not apply')
   b = boot(APP('5001', 'nope'), { apim: def() }); ok(!b.d.ok && b.d.problems.some((x) => /does not match any flow/.test(x.message)), 'autodiscovery flowRef must name a flow')
   b = boot(wrap('<flow name="orders"><scheduler><fixed-frequency frequency="1000"/></scheduler><logger message="x"/></flow>', '<api-gateway:autodiscovery apiId="5001" flowRef="orders"/>'), { apim: def() }); ok(!b.d.ok, 'autodiscovery flowRef must be a flow with an HTTP listener')
+}
+// ---- 7h. Database connector (docs: db-connector reference 1.14/1.16, database-insert-update-delete, db-connector-query, database-connector-troubleshooting)
+{
+  const USERS = () => new E.Database({ users: { columns: ['id', 'name', 'city'], pk: 'id', rows: [{ id: 1, name: 'Asha', city: 'Pune' }, { id: 2, name: 'Ben', city: 'Delhi' }, { id: 3, name: 'Chen', city: 'Pune' }] } })
+  const CFG = '<db:config name="DB"><db:my-sql-connection host="localhost" port="3306" user="root" password="root" database="dev"/></db:config>'
+  const flow = (name, path, body, extra = '') => `<flow name="${name}"><http:listener config-ref="L" path="${path}"/>${body}${extra}</flow>`
+  const app = (flows) => wrap(flows, CFG)
+  const db = USERS()
+  const { rt, d } = boot(app([
+    flow('byCity', '/city', '<db:select config-ref="DB"><db:sql>SELECT id, name FROM users WHERE city = :city ORDER BY id</db:sql><db:input-parameters>#[{ city: attributes.queryParams.city }]</db:input-parameters></db:select>'),
+    flow('byName', '/by-name', '<db:select config-ref="DB"><db:sql>#["SELECT * FROM users WHERE name = \'$(attributes.queryParams.name)\'"]</db:sql></db:select>'),
+    flow('safe', '/safe', '<db:select config-ref="DB"><db:sql>SELECT * FROM users WHERE name = :name</db:sql><db:input-parameters>#[{ name: attributes.queryParams.name }]</db:input-parameters></db:select>'),
+    flow('add', '/add', '<db:insert config-ref="DB"><db:sql>INSERT INTO users (id, name, city) VALUES (:id, :name, :city)</db:sql><db:input-parameters>#[payload]</db:input-parameters></db:insert>', '<error-handler><on-error-continue type="DB:QUERY_EXECUTION"><set-payload value="#[{ duplicate: true, why: error.description }]"/></on-error-continue></error-handler>'),
+    flow('move', '/move', '<db:update config-ref="DB"><db:sql>UPDATE users SET city = :city WHERE id = :id</db:sql><db:input-parameters>#[payload]</db:input-parameters></db:update>'),
+    flow('drop', '/drop', '<db:delete config-ref="DB"><db:sql>DELETE FROM users WHERE id = :id</db:sql><db:input-parameters>#[{ id: attributes.queryParams.id }]</db:input-parameters></db:delete>'),
+    flow('bulk', '/bulk', '<db:bulk-insert config-ref="DB" target="counts"><db:sql>INSERT INTO users (id, name, city) VALUES (:id, :name, :city)</db:sql><db:input-parameters>#[payload]</db:input-parameters></db:bulk-insert><set-payload value="#[{ counts: vars.counts }]"/>'),
+    flow('bulkUp', '/bulk-up', '<db:bulk-update config-ref="DB"><db:sql>UPDATE users SET city = :city WHERE id = :id</db:sql><db:input-parameters>#[payload]</db:input-parameters></db:bulk-update>'),
+    flow('badSql', '/bad', '<db:select config-ref="DB"><db:sql>SELEC * FROM users</db:sql></db:select>'),
+    flow('mismatch', '/mismatch', '<db:select config-ref="DB"><db:sql>DELETE FROM users</db:sql></db:select>'),
+    flow('missingParam', '/missing', '<db:select config-ref="DB"><db:sql>SELECT * FROM users WHERE id = :id</db:sql></db:select>'),
+    flow('safeConn', '/conn', '<db:select config-ref="DB"><db:sql>SELECT * FROM users</db:sql></db:select>', '<error-handler><on-error-continue type="DB:CONNECTIVITY"><set-payload value="#[\'down: \' ++ error.errorType.identifier]"/></on-error-continue></error-handler>'),
+  ].join('\n')), { db })
+  ok(d.ok, 'db app deploys: ' + JSON.stringify(d.problems))
+  const names = (r) => JSON.parse(r.body)
+  // select: Array of Object; named parameters bound from input-parameters
+  eq(names(get(rt, '/city', { city: 'Pune' })), [{ id: 1, name: 'Asha' }, { id: 3, name: 'Chen' }], 'db:select returns an array of objects, filtered by a bound parameter')
+  const sel = get(rt, '/city', { city: 'Pune' }).steps.find((x) => x.kind === 'db:select')
+  eq([sel.note, sel.thread], ['2 rows', 'io'], 'trace: select step note and io thread')
+  // injection: concatenation vs parameters (docs: do not write SELECT ... = #[payload]; input parameters protect against SQL injection)
+  const evil = "x' OR '1'='1"
+  eq(names(get(rt, '/by-name', { name: evil })).length, 3, 'concatenated input changes the query and returns every row')
+  eq(names(get(rt, '/safe', { name: evil })), [], 'a bound parameter stays a value and matches nothing')
+  const last = db.log[db.log.length - 1], inj = db.log[db.log.length - 2]
+  ok(inj.sql.includes("OR '1'='1") && Object.keys(inj.params).length === 0, 'the log shows the attack inside the executed SQL')
+  eq([last.sql, last.params], ['SELECT * FROM users WHERE name = :name', { name: evil }], 'the log shows the SQL unchanged and the value beside it')
+  // insert: Statement Result with affectedRows and an empty generatedKeys map
+  eq(names(post(rt, '/add', { id: 4, name: 'Dev', city: 'Goa' })), { affectedRows: 1, generatedKeys: {} }, 'db:insert outputs a Statement Result')
+  eq(db.tables.users.rows.length, 4, 'the inserted row is in the table')
+  const dup = names(post(rt, '/add', { id: 4, name: 'Dev again', city: 'Goa' }))
+  eq(dup.duplicate, true, 'a duplicate primary key raises DB:QUERY_EXECUTION, caught by type'); eq(db.tables.users.rows.length, 4, 'the duplicate was not inserted')
+  eq(names(post(rt, '/move', { id: 4, city: 'Pune' })), { affectedRows: 1, generatedKeys: {} }, 'db:update outputs a Statement Result')
+  eq(db.tables.users.rows.find((x) => x.id === 4).city, 'Pune', 'the update changed the row')
+  eq(names(get(rt, '/drop', { id: 4 })).affectedRows, 1, 'db:delete reports the affected rows'); eq(names(get(rt, '/drop', { id: 99 })).affectedRows, 0, 'deleting nothing is not an error')
+  // bulk: list of maps in, Array of Number out, one error for the whole batch
+  eq(names(post(rt, '/bulk', [{ id: 10, name: 'A', city: 'X' }, { id: 11, name: 'B', city: 'X' }])), { counts: [1, 1] }, 'db:bulk-insert returns an array of numbers (kept in the target variable)')
+  eq(db.tables.users.rows.length, 5, 'both bulk rows are in the table')
+  const bad = post(rt, '/bulk', [{ id: 20, name: 'C', city: 'X' }, { id: 10, name: 'dup', city: 'X' }, { id: 21, name: 'D', city: 'X' }])
+  eq([bad.status, bad.steps.find((x) => x.status === 'error').error.type], [500, 'DB:QUERY_EXECUTION'], 'one failing row throws a single DB:QUERY_EXECUTION')
+  eq(db.tables.users.rows.length, 5, 'the whole batch was undone (simplification, labelled in the Guide)')
+  eq(names(post(rt, '/bulk-up', [{ id: 1, city: 'Mumbai' }, { id: 2, city: 'Mumbai' }])), [1, 1], 'db:bulk-update returns an array of numbers')
+  const notList = post(rt, '/bulk', { id: 30, name: 'E', city: 'X' })
+  eq(notList.steps.find((x) => x.status === 'error').error.type, 'MULE:EXPRESSION', 'a bulk operation given an object instead of a list fails loudly')
+  // errors
+  eq(get(rt, '/bad').steps.find((x) => x.status === 'error').error.type, 'DB:BAD_SQL_SYNTAX', 'bad SQL raises DB:BAD_SQL_SYNTAX')
+  eq(get(rt, '/mismatch').steps.find((x) => x.status === 'error').error.type, 'DB:QUERY_EXECUTION', 'db:select with a DELETE statement is named as a mistake')
+  eq(get(rt, '/missing').steps.find((x) => x.status === 'error').error.type, 'DB:QUERY_EXECUTION', 'a :parameter without a value raises DB:QUERY_EXECUTION')
+  ok(db.tables.users.rows.length === 5 && get(rt, '/mismatch').status === 500, 'the mismatched DELETE did not run')
+  db.up = false
+  eq(get(rt, '/conn').body, 'down: CONNECTIVITY', 'database down raises DB:CONNECTIVITY, caught by type and readable as error.errorType')
+  eq(get(rt, '/city', { city: 'Pune' }).steps.find((x) => x.status === 'error').error.type, 'DB:CONNECTIVITY', 'select with the database down')
+  db.up = true
+  // the database belongs to the session: a redeploy keeps the data
+  const before = db.tables.users.rows.length; rt.deploy(rt.project, '/p', rt.server)
+  eq(db.tables.users.rows.length, before, 'redeploying the app does not reset the database')
+  // clone is independent
+  const copy = db.clone(); copy.run('DELETE FROM users'); eq(db.tables.users.rows.length, before, 'a cloned database does not touch the original')
+  // validation, like Studio
+  const probs = (xml) => boot(app(xml), { db: USERS() }).d.problems.map((x) => x.message)
+  ok(probs(flow('f', '/x', '<db:select config-ref="NOPE"><db:sql>SELECT * FROM users</db:sql></db:select>')).some((m) => m.includes("no config named 'NOPE'")), 'unknown db config-ref is a problem')
+  ok(probs(flow('f', '/x', '<db:select config-ref="DB"/>')).some((m) => m.includes('exactly one <db:sql>')), 'a missing <db:sql> is a problem')
+  ok(boot(wrap(flow('f', '/x', '<logger message="x"/>'), '<db:config name="DB"/>')).d.problems.some((m) => m.message.includes('needs a connection element')), 'a <db:config> without a connection is a problem')
 }
 // ---- 8. foreach, flow-ref, async, until-successful, object store
 {

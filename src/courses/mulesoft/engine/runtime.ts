@@ -6,6 +6,7 @@ import { parseXml, XmlError, type XNode } from './xml'
 import { Vfs, base, join, norm } from './vfs'
 import { defaultSystems, type HttpReq, type Service } from './systems'
 import { Apim } from './apim'
+import { Database, DbError, type DbRow } from './db'
 import { Broker, MqError, type MqMsg, type MqQueue, type QueueDef } from './mq'
 
 // ---------------------------------------------------------------- types
@@ -28,7 +29,7 @@ export interface FlowDef { name: string; kind: 'flow' | 'sub-flow'; node: XNode;
 export interface App {
   name: string; root: string; flows: Map<string, FlowDef>
   listeners: Map<string, Conn>; requests: Map<string, Conn>; fileCfgs: Map<string, string>
-  props: Record<string, string>; globalHandlers: Map<string, XNode>; defaultHandler?: string; mqConfigs: Set<string>
+  props: Record<string, string>; globalHandlers: Map<string, XNode>; defaultHandler?: string; mqConfigs: Set<string>; dbConfigs: Set<string>
   autodiscovery?: { apiId: string; flowRef: string; file: string; line: number }
   problems: Problem[]; files: string[]
 }
@@ -42,10 +43,11 @@ export const SUPPORTED = [
   'flow', 'sub-flow', 'flow-ref', 'set-payload', 'set-variable', 'remove-variable', 'logger', 'ee:transform', 'choice', 'foreach', 'scatter-gather', 'first-successful',
   'try', 'error-handler', 'on-error-continue', 'on-error-propagate', 'raise-error', 'async', 'until-successful', 'http:listener', 'http:request',
   'os:store', 'os:retrieve', 'os:contains', 'os:remove', 'anypoint-mq:subscriber', 'anypoint-mq:publish', 'anypoint-mq:ack', 'anypoint-mq:nack', 'file:listener', 'file:read', 'file:write', 'file:move', 'file:delete',
+  'db:select', 'db:insert', 'db:update', 'db:delete', 'db:bulk-insert', 'db:bulk-update', 'db:bulk-delete',
 ]
 const CONTAINER_ONLY = ['when', 'otherwise', 'route', 'ee:message', 'ee:set-payload', 'ee:set-attributes', 'ee:variables', 'ee:set-variable', 'http:response', 'http:error-response',
   'http:body', 'http:headers', 'http:query-params', 'http:uri-params', 'http:listener-config', 'http:listen-connection', 'http:request-config', 'http:request-connection',
-  'file:config', 'file:connection', 'file:content', 'anypoint-mq:config', 'anypoint-mq:connection', 'anypoint-mq:body', 'anypoint-mq:user-properties', 'os:value', 'os:default-value', 'os:config', 'configuration-properties', 'configuration', 'error-mapping', 'api-gateway:autodiscovery',
+  'file:config', 'file:connection', 'file:content', 'anypoint-mq:config', 'anypoint-mq:connection', 'anypoint-mq:body', 'anypoint-mq:user-properties', 'os:value', 'os:default-value', 'os:config', 'configuration-properties', 'configuration', 'error-mapping', 'api-gateway:autodiscovery', 'db:config', 'db:sql', 'db:input-parameters',
   'http:basic-authentication']
 const KNOWN = new Set([...SUPPORTED, ...CONTAINER_ONLY, 'mule'])
 const RESERVED_NS = new Set(['HTTP', 'DB', 'FILE', 'OS', 'ANYPOINT-MQ', 'SFTP', 'JMS', 'VM', 'VALIDATION', 'APIKIT', 'EMAIL', 'FTP', 'SOCKETS', 'WSC', 'AMQP', 'OAUTH2', 'JSON', 'XML'])
@@ -92,7 +94,7 @@ function loadProps(text: string, file: string): Record<string, string> {
 const isExpr = (s: string) => /^\s*#\[[\s\S]*\]\s*$/.test(s)
 
 export function compileApp(project: Vfs, root: string): App {
-  const app: App = { name: base(root), root, flows: new Map(), listeners: new Map(), requests: new Map(), fileCfgs: new Map(), props: {}, globalHandlers: new Map(), mqConfigs: new Set(), problems: [], files: [] }
+  const app: App = { name: base(root), root, flows: new Map(), listeners: new Map(), requests: new Map(), fileCfgs: new Map(), props: {}, globalHandlers: new Map(), mqConfigs: new Set(), dbConfigs: new Set(), problems: [], files: [] }
   const problem = (file: string, line: number, message: string) => app.problems.push({ file, line, message })
   const pom = project.read(join(root, 'pom.xml'))
   if (pom) { const m = /<artifactId>([^<]+)<\/artifactId>/.exec(pom.replace(/<parent>[\s\S]*?<\/parent>/, '')); if (m) app.name = m[1].trim() }
@@ -135,6 +137,14 @@ export function compileApp(project: Vfs, root: string): App {
           else if (!cn) problem(file, c.line, `<anypoint-mq:config name="${c.attrs.name}"> needs an <anypoint-mq:connection> with url, clientId and clientSecret`)
           else if (!cn.attrs.clientId || !cn.attrs.clientSecret) problem(file, cn.line, '<anypoint-mq:connection> needs clientId and clientSecret (the Client App ID and secret from the Anypoint MQ console)')
           app.mqConfigs.add(c.attrs.name ?? ''); break
+        }
+        case 'db:config': {
+          // docs (database-insert-update-delete): <db:config name><db:my-sql-connection host port user password database/></db:config>. The simulator has one in-memory database, so any db:*-connection is accepted and its settings are not used.
+          const cn = c.children.find((x) => /^db:[a-z-]*connection$/.test(x.name))
+          if (!c.attrs.name) problem(file, c.line, '<db:config> needs a name')
+          else if (!cn) problem(file, c.line, `<db:config name="${c.attrs.name}"> needs a connection element, for example <db:my-sql-connection host="localhost" port="3306" user="root" password="root" database="dev"/>`)
+          else app.dbConfigs.add(c.attrs.name)
+          break
         }
         case 'file:config': { const cn = c.children.find((x) => x.name === 'file:connection'); app.fileCfgs.set(c.attrs.name, cn?.attrs.workingDir ?? '/'); break }
         case 'configuration': if (c.attrs.defaultErrorHandler) app.defaultHandler = c.attrs.defaultErrorHandler; if (c.attrs['defaultErrorHandler-ref']) app.defaultHandler = c.attrs['defaultErrorHandler-ref']; break
@@ -199,6 +209,13 @@ export function compileApp(project: Vfs, root: string): App {
         }
         break
       }
+      case 'db:select': case 'db:insert': case 'db:update': case 'db:delete': case 'db:bulk-insert': case 'db:bulk-update': case 'db:bulk-delete': {
+        const cr = n.attrs['config-ref']
+        if (!cr || !app.dbConfigs.has(cr)) where(`<${n.name}> needs a config-ref that matches a <db:config>${cr ? ` (no config named '${cr}')` : ''}`)
+        const sq = n.children.filter((x) => x.name === 'db:sql')
+        if (sq.length !== 1 || !sq[0].text.trim()) where(`<${n.name}> needs exactly one <db:sql> with the SQL text`)
+        break
+      }
       case 'os:store': case 'os:retrieve': case 'os:contains': case 'os:remove': if (!n.attrs.key) where(`<${n.name}> needs a key`); break
       case 'foreach': case 'async': case 'try': case 'until-successful': case 'scatter-gather': case 'first-successful': break
     }
@@ -213,7 +230,7 @@ export function compileApp(project: Vfs, root: string): App {
 // ---------------------------------------------------------------- runtime
 const clone = <T,>(x: T): T => { if (x === undefined) return null as T; try { return JSON.parse(JSON.stringify(x)) as T } catch { return x } }
 const snap = (e: Ev): Snap => ({ payload: clone(e.payload), vars: clone(e.vars), attributes: clone(e.attributes) })
-const THREAD: Record<string, string> = { 'ee:transform': 'cpuIntensive', 'http:request': 'io', 'file:read': 'io', 'file:write': 'io', 'file:move': 'io', 'file:delete': 'io', 'os:store': 'io', 'os:retrieve': 'io', 'os:contains': 'io', 'os:remove': 'io', 'anypoint-mq:publish': 'io', 'anypoint-mq:ack': 'io', 'anypoint-mq:nack': 'io' }
+const THREAD: Record<string, string> = { 'ee:transform': 'cpuIntensive', 'http:request': 'io', 'file:read': 'io', 'file:write': 'io', 'file:move': 'io', 'file:delete': 'io', 'os:store': 'io', 'os:retrieve': 'io', 'os:contains': 'io', 'os:remove': 'io', 'anypoint-mq:publish': 'io', 'anypoint-mq:ack': 'io', 'anypoint-mq:nack': 'io', 'db:select': 'io', 'db:insert': 'io', 'db:update': 'io', 'db:delete': 'io', 'db:bulk-insert': 'io', 'db:bulk-update': 'io', 'db:bulk-delete': 'io' }
 const short = (s: string, n = 48) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const mimeOf = (path: string) => (/\.csv$/i.test(path) ? 'application/csv' : /\.json$/i.test(path) ? 'application/json' : 'text/plain')
 const ser = (v: unknown) => (v === null || v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v))
@@ -239,9 +256,11 @@ export class Runtime {
   /** The most recent subscriber deliveries, newest last, for the Queues tab. */
   mqLog: MqRun[] = []
   apim: Apim
+  /** The in-memory database behind every <db:config>. It belongs to the session, so it survives a redeploy like a real database does. */
+  db: Database
   /** The API Manager instance this app is paired with through autodiscovery, or null. */
   pairedApi: string | null = null
-  constructor(queues: QueueDef[] = [], apim: Apim = new Apim()) { this.broker = new Broker(queues); this.apim = apim }
+  constructor(queues: QueueDef[] = [], apim: Apim = new Apim(), db: Database = new Database()) { this.broker = new Broker(queues); this.apim = apim; this.db = db }
   private clock = 0
 
   // ---- lifecycle
@@ -336,6 +355,7 @@ export class Runtime {
       case 'anypoint-mq:subscriber': return `anypoint-mq:subscriber ${a.destination} (${(a.acknowledgementMode ?? 'AUTO').toUpperCase()})`
       case 'anypoint-mq:publish': return `anypoint-mq:publish → ${short(a.destination ?? '')}`
       case 'anypoint-mq:ack': case 'anypoint-mq:nack': return `${n.name} ${short(a.ackToken ?? '')}`
+      case 'db:select': case 'db:insert': case 'db:update': case 'db:delete': case 'db:bulk-insert': case 'db:bulk-update': case 'db:bulk-delete': return `${n.name} ${short((n.children.find((x) => x.name === 'db:sql')?.text ?? '').replace(/\s+/g, ' ').trim(), 40)}`
       default: return a['doc:name'] ?? n.name + (a.path ? ` ${a.path}` : '')
     }
   }
@@ -514,6 +534,7 @@ export class Runtime {
         if (val === null || val === undefined) { if (a.failOnNullValue === 'false') break; throw new MuleErr('OS:NULL_VALUE', `Cannot store a null value under the key '${key}'`) }
         this.os.set(key, clone(val)); break
       }
+      case 'db:select': case 'db:insert': case 'db:update': case 'db:delete': case 'db:bulk-insert': case 'db:bulk-update': case 'db:bulk-delete': this.dbOp(n, ev, c, st); break
       case 'anypoint-mq:publish': {
         const dest = ser(this.expr(a.destination, ev, c, n))
         const bn = n.children.find((x) => x.name === 'anypoint-mq:body'), pn = n.children.find((x) => x.name === 'anypoint-mq:user-properties')
@@ -682,6 +703,35 @@ export class Runtime {
     return out
   }
 
+  /**
+   * Database connector. Docs (db-connector reference): select -> Array of Object; insert/update -> Statement Result {affectedRows, generatedKeys};
+   * bulk operations take a list of maps and return an Array of Number; a bulk failure throws one error. `target` stores the output in a variable.
+   */
+  private dbOp(n: XNode, ev: Ev, c: Ctx, st: Step) {
+    const a = n.attrs, bulk = n.name.startsWith('db:bulk-'), isSelect = n.name === 'db:select'
+    const sql = this.exprText(n.children.find((x) => x.name === 'db:sql'), ev, c)
+    if (typeof sql !== 'string') throw new MuleErr('MULE:EXPRESSION', `The SQL of <${n.name}> must evaluate to a string, but it is ${sql === null || sql === undefined ? 'null' : typeof sql}`)
+    const pn = n.children.find((x) => x.name === 'db:input-parameters')
+    const given = pn ? this.exprText(pn, ev, c) : undefined
+    const kind = (v: unknown) => (v === null || v === undefined ? 'null' : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : typeof v)
+    const wrap = <T,>(f: () => T): T => { try { return f() } catch (e) { if (e instanceof DbError) throw new MuleErr(e.type, e.message); throw e } }
+    // simplification: the docs do not say what a mismatched statement does, so the simulator names the mistake instead of guessing
+    const verb = (/^\s*(\w+)/.exec(sql)?.[1] ?? '').toUpperCase()
+    if (['SELECT', 'INSERT', 'UPDATE', 'DELETE'].includes(verb) && isSelect !== (verb === 'SELECT')) throw new MuleErr('DB:QUERY_EXECUTION', isSelect ? `<db:select> needs a SELECT statement. Use <db:insert>, <db:update> or <db:delete> for ${verb}.` : `<${n.name}> cannot run a SELECT statement. Use <db:select>.`)
+    let out: unknown
+    if (bulk) {
+      if (!Array.isArray(given)) throw new MuleErr('MULE:EXPRESSION', `<${n.name}> needs <db:input-parameters> to be a list of objects, one per row, for example #[payload]; it received ${kind(given)}`)
+      // simplification: the simulator undoes the whole batch when one row fails (a real database decides this itself); the connector throws one error either way
+      out = wrap(() => this.db.transaction(() => given.map((r) => Number(this.db.run(sql, (r ?? {}) as DbRow)))))
+      const counts = out as number[]; st.note = `${counts.length} statement${counts.length === 1 ? '' : 's'}, ${counts.reduce((x, y) => x + y, 0)} row${counts.reduce((x, y) => x + y, 0) === 1 ? '' : 's'} affected`
+    } else {
+      if (given !== undefined && given !== null && (typeof given !== 'object' || Array.isArray(given))) throw new MuleErr('MULE:EXPRESSION', `<db:input-parameters> of <${n.name}> must be an object such as #[{ id: payload.id }]; it is ${kind(given)}`)
+      const r = wrap(() => this.db.run(sql, (given ?? {}) as DbRow))
+      if (isSelect) { out = r; st.note = `${(r as DbRow[]).length} row${(r as DbRow[]).length === 1 ? '' : 's'}` }
+      else { out = { affectedRows: r, generatedKeys: {} }; st.note = `${r} row${r === 1 ? '' : 's'} affected` }
+    }
+    if (a.target) ev.vars[a.target] = out; else { ev.payload = out; ev.mediaType = 'application/json' }
+  }
   private mq<T>(fn: () => T): T { try { return fn() } catch (e) { if (e instanceof MqError) throw new MuleErr(e.type, e.message); throw e } }
 
   /** Moves the broker's clock (messages whose acknowledgement timeout passed go back to their queue) and lets the subscribers run. */
