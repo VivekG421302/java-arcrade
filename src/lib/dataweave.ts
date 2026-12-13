@@ -60,7 +60,12 @@ function lex(src: string, line0: number): Tok[] {
     }
     if (c === '`') { i++; const s = i; while (i < n && src[i] !== '`') i++; const v = src.slice(s, i); i++; push('id', v, start); continue }
     if (c === '$') { while (src[i] === '$') i++; push('ph', String(i - start), start); continue }
-    if (/[A-Za-z_]/.test(c)) { while (i < n && /[A-Za-z0-9_]/.test(src[i])) i++; push('id', src.slice(start, i), start); continue }
+    if (/[A-Za-z_]/.test(c)) {
+      while (i < n && /[A-Za-z0-9_]/.test(src[i])) i++
+      // Module::function, for example Batch::isFailedRecord(): one identifier that a host can bind
+      while (src[i] === ':' && src[i + 1] === ':' && /[A-Za-z_]/.test(src[i + 2] ?? '')) { i += 2; while (i < n && /[A-Za-z0-9_]/.test(src[i])) i++ }
+      push('id', src.slice(start, i), start); continue
+    }
     const three = src.slice(i, i + 3), two = src.slice(i, i + 2)
     if (OPS3.includes(three)) { i += 3; push('op', three, start); continue }
     if (OPS2.includes(two)) { i += 2; push('op', two, start); continue }

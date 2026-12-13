@@ -358,6 +358,85 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   ok(probs(flow('f', '/x', '<db:insert config-ref="DB"><db:sql>INSERT INTO users (id, name, city) VALUES (:id, :name, :city)</db:sql><db:bulk-input-parameters>#[payload]</db:bulk-input-parameters></db:insert>')).some((m) => m.includes('belongs to the bulk operations')), 'a single operation given <db:bulk-input-parameters> is a problem')
   ok(boot(wrap(flow('f', '/x', '<logger message="x"/>'), '<db:config name="DB"/>')).d.problems.some((m) => m.message.includes('needs a connection element')), 'a <db:config> without a connection is a problem')
 }
+// ---- 7j. Batch (docs: Batch Processing, Batch Job Phases, Batch Component Reference, Handling Errors During Batch Job, Batch Errors)
+{
+  const L = (n, m) => `<logger level="INFO" message="${m}" category="${n}"/>`
+  const flow = (name, path, job, after = '') => `<flow name="${name}"><http:listener config-ref="L" path="${path}"/>${job}${after}</flow>`
+  const BAD3 = '<choice><when expression="#[payload == 3]"><raise-error type="APP:BAD" description="bad record 3"/></when></choice>'
+  const DONE = `<batch:on-complete>${L('DONE', "#['done ' ++ (payload.successfulRecords as String) ++ '/' ++ (payload.failedRecords as String) ++ '/' ++ (payload.totalRecords as String)]")}</batch:on-complete>`
+  const job = (attrs, steps, oc = DONE) => `<batch:job jobName="J" ${attrs}><batch:process-records>${steps}</batch:process-records>${oc}</batch:job>`
+  const bt = boot(wrap([
+    flow('ok', '/ok', job('maxFailedRecords="-1"', `<batch:step name="s1"><set-payload value="#[payload * 10]"/></batch:step><batch:step name="s2" acceptExpression="#[payload > 20]">${L('BIG', "#['big ' ++ (payload as String)]")}</batch:step>`), '<set-payload value="accepted"/>'),
+    flow('stop', '/stop', job('', `<batch:step name="s1">${BAD3}</batch:step><batch:step name="s2">${L('S2', 'step 2 ran')}</batch:step>`)),
+    flow('carry', '/carry', job('maxFailedRecords="-1"', `<batch:step name="s1">${BAD3}</batch:step><batch:step name="s2">${L('S2', "#['s2 ' ++ (payload as String)]")}</batch:step><batch:step name="fails" acceptPolicy="ONLY_FAILURES">${L('F', "#['failed ' ++ (payload as String) ++ ': ' ++ Batch::getLastError().description]")}</batch:step><batch:step name="every" acceptPolicy="ALL">${L('A', "#['all ' ++ (payload as String) ++ ' ' ++ (Batch::isFailedRecord() as String)]")}</batch:step>`)),
+    flow('limit', '/limit', job('maxFailedRecords="2"', `<batch:step name="s1"><choice><when expression="#[payload > 2]"><raise-error type="APP:BAD" description="bad"/></when></choice></batch:step><batch:step name="s2">${L('S2', 'step 2 ran')}</batch:step>`)),
+    flow('vars', '/vars', `<set-variable variableName="v" value="before"/>` + job('', `<batch:step name="s1"><set-variable variableName="v" value="#['rec' ++ (payload as String)]"/></batch:step><batch:step name="s2">${L('S2V', "#['S2V ' ++ vars.v]")}</batch:step>`, `<batch:on-complete>${L('OCV', "#['v=' ++ vars.v ++ ' id=' ++ (vars.batchJobInstanceId != null as String)]")}</batch:on-complete>`), L('AFTER', "#['after v=' ++ vars.v]")),
+    flow('agg', '/agg', job('', `<batch:step name="s1"><batch:aggregator size="2">${L('AGG', "#['size ' ++ (sizeOf(payload) as String)]")}</batch:aggregator></batch:step>`)),
+    flow('stream', '/stream', job('', `<batch:step name="s1"><batch:aggregator streaming="true">${L('STR', "#['stream ' ++ (sizeOf(payload) as String)]")}</batch:aggregator></batch:step><batch:step name="s2">${L('S2', "#['kept ' ++ (payload as String)]")}</batch:step>`)),
+    flow('target', '/target', job('target="orig"', `<batch:step name="s1">${L('X', 'x')}</batch:step>`), '<set-payload value="#[{ orig: vars.orig, payload: payload }]"/>'),
+    flow('dup', '/dup', job('jobInstanceId="#[\'same\']"', `<batch:step name="s1">${L('X', 'x')}</batch:step>`, '')),
+    flow('noOc', '/no-oc', job('maxFailedRecords="-1"', `<batch:step name="s1">${BAD3}</batch:step>`, '')),
+  ].join('\n')))
+  ok(bt.d.ok, 'batch app deploys: ' + JSON.stringify(bt.d.problems))
+  const msgs = (r, cat) => r.logs.filter((l) => l.where === cat || l.msg.startsWith(cat)).map((l) => l.msg)
+  // the flow does not wait, and the report is the payload of on-complete
+  const r1 = post(bt.rt, '/ok', [1, 2, 3, 4, 5])
+  eq([r1.status, r1.body], [200, 'accepted'], 'the flow answers without waiting for the batch job')
+  eq(r1.logs.filter((l) => l.msg.startsWith('big')).map((l) => l.msg), ['big 30', 'big 40', 'big 50'], 'step 2 only accepts records that pass its acceptExpression, on the values step 1 produced')
+  ok(r1.logs.some((l) => l.msg === 'done 5/0/5'), 'on-complete receives the report: successfulRecords, failedRecords, totalRecords')
+  const inst = r1.steps.find((s) => s.kind === 'batch-instance')
+  eq(inst.thread, 'batch', 'the instance runs on its own thread, after the response'); ok(r1.steps.findIndex((s) => s.kind === 'batch-instance') > r1.steps.findIndex((s) => s.label.startsWith('set-payload')), 'the trace shows the instance after the flow finished')
+  eq(r1.steps.filter((s) => s.kind === 'batch-step').map((s) => s.label), ['batch step s1', 'batch step s2'], 'one trace step per batch step')
+  ok(r1.steps.find((s) => s.kind === 'batch-step').note.includes('5 of 5 records accepted'), 'the step note says how many records it accepted')
+  ok(r1.steps.filter((s) => s.kind === 'set-payload' && s.depth >= 3).length <= 2, 'the trace shows only the first two records of a step')
+  // default maxFailedRecords is 0: the first failed record stops the instance, on-complete still runs
+  const r2 = post(bt.rt, '/stop', [1, 2, 3, 4, 5])
+  ok(!r2.logs.some((l) => l.msg === 'step 2 ran'), 'maxFailedRecords defaults to 0: step 2 never runs after the first failure')
+  ok(r2.logs.some((l) => /has reached the max allowed number of failed records/.test(l.msg)) && r2.logs.some((l) => /Instance status is FAILED_PROCESS_RECORDS/.test(l.msg)), 'the engine logs the stop and the status FAILED_PROCESS_RECORDS (messages from the docs)')
+  ok(r2.logs.some((l) => l.msg === 'done 2/1/5'), 'on-complete runs after a job stopped by maxFailedRecords (docs: it skips straight to On Complete)')
+  ok(r2.steps.find((s) => s.kind === 'batch-instance').note.includes('FAILED_PROCESS_RECORDS'), 'the trace names the status')
+  // -1: every record goes on; policies and Batch:: functions
+  const r3 = post(bt.rt, '/carry', [1, 2, 3, 4])
+  eq(r3.logs.filter((l) => l.msg.startsWith('s2 ')).map((l) => l.msg), ['s2 1', 's2 2', 's2 4'], 'NO_FAILURES (the default) skips the record that failed in an earlier step')
+  eq(r3.logs.filter((l) => l.msg.startsWith('failed ')).map((l) => l.msg), ['failed 3: bad record 3'], 'ONLY_FAILURES accepts only the failed record, and Batch::getLastError() describes the error')
+  eq(r3.logs.filter((l) => l.msg.startsWith('all ')).map((l) => l.msg), ['all 1 false', 'all 2 false', 'all 3 true', 'all 4 false'], 'ALL accepts every record; Batch::isFailedRecord() tells them apart')
+  ok(r3.logs.some((l) => l.msg === 'done 3/1/4'), 'the report counts three successes and one failure')
+  eq(r3.logs.filter((l) => l.msg.startsWith('Found error processing record on step')).length, 1, 'the first failure of an error is logged once per step (docs wording)')
+  ok(r3.logs.some((l) => l.msg.includes('* APP:BAD * s1 * 1 *')), 'the error summary lists type, step and count')
+  // limit: reached (see CLAUDE.md: the docs disagree about "exceeds" and "reaches")
+  const r4 = post(bt.rt, '/limit', [1, 2, 3, 4, 5, 6])
+  ok(!r4.logs.some((l) => l.msg === 'step 2 ran') && r4.logs.some((l) => l.msg === 'done 2/2/6'), 'a limit of 2 stops the instance when the second record has failed')
+  // variables: per record through the steps, not back to on-complete or the flow
+  const r5 = post(bt.rt, '/vars', [1, 2])
+  eq(r5.logs.filter((l) => l.msg.startsWith('S2V ')).map((l) => l.msg), ['S2V rec1', 'S2V rec2'], 'a variable set in one step reaches the same record in the next step')
+  ok(r5.logs.some((l) => l.msg === 'v=before id=true'), 'on-complete sees the variables the job started with plus batchJobInstanceId, not the changes made while processing')
+  ok(r5.logs.some((l) => l.msg === 'after v=before'), 'the flow after the job keeps the variables it had before the job')
+  // aggregators
+  eq(post(bt.rt, '/agg', [1, 2, 3, 4, 5]).logs.filter((l) => l.msg.startsWith('size ')).map((l) => l.msg), ['size 2', 'size 2', 'size 1'], 'an aggregator with size=2 gets arrays of 2, the last one smaller')
+  const r6 = post(bt.rt, '/stream', [1, 2, 3, 4, 5])
+  eq(r6.logs.filter((l) => l.msg.startsWith('stream ')).map((l) => l.msg), ['stream 5'], 'a streaming aggregator gets every record in one array')
+  eq(r6.logs.filter((l) => l.msg.startsWith('kept ')).length, 5, 'records still reach the next step after an aggregator')
+  // target keeps the input; the payload after the job is not the input
+  const r7 = post(bt.rt, '/target', [1, 2])
+  eq(JSON.parse(r7.body).orig, [1, 2], 'target stores the job input in a variable'); eq(JSON.parse(r7.body).payload, null, 'without it the input is gone after the job (what the payload is instead is unverified)')
+  // input and ids
+  const r8 = post(bt.rt, '/ok', '"abc"'); eq(r8.steps.find((s) => s.status === 'error').error.type, 'MULE:EXPRESSION', 'a payload that cannot be split fails the whole event with MULE:EXPRESSION'); ok(r8.steps.find((s) => s.status === 'error').error.description.includes('Expecting Array or Object but got String'), 'with the docs wording')
+  post(bt.rt, '/dup', [1]); const r9 = post(bt.rt, '/dup', [1])
+  ok(r9.steps.find((s) => s.status === 'error').error.description.includes("already has an instance with id 'same'"), 'a repeated jobInstanceId is an error (docs wording)')
+  // no on-complete: the engine writes its own summary
+  ok(post(bt.rt, '/no-oc', [1, 2, 3]).logs.some((l) => l.msg === "Finished execution for instance '00000000-0000-4000-8000-000000000012' of job 'J'. Total Records processed: 3. Successful records: 2. Failed Records: 1" || /^Finished execution for instance '.*' of job 'J'\. Total Records processed: 3\. Successful records: 2\. Failed Records: 1$/.test(l.msg)), 'with an empty On Complete the engine logs the standard summary (docs wording)')
+  // Studio-style validation
+  const bp = (xml) => boot(wrap(xml)).d.problems.map((x) => x.message)
+  const f1 = (j) => flow('f', '/x', j)
+  ok(bp(f1('<batch:job jobName="J"><batch:process-records/></batch:job>')).some((m) => m.includes('at least one <batch:step>')), 'a job without a step is a problem')
+  ok(bp(f1('<batch:job jobName="J"><batch:process-records><batch:step name="s"><batch:aggregator size="2" streaming="true"/></batch:step></batch:process-records></batch:job>')).some((m) => m.includes('size or streaming, but not both')), 'an aggregator with both size and streaming is a problem')
+  ok(bp(f1('<batch:job jobName="J"><batch:process-records><batch:step name="s"><batch:aggregator/></batch:step></batch:process-records></batch:job>')).some((m) => m.includes('size or streaming')), 'an aggregator with neither is a problem')
+  ok(bp(f1('<batch:job jobName="J"><batch:process-records><batch:step name="s" acceptPolicy="SOME"/></batch:process-records></batch:job>')).some((m) => m.includes('acceptPolicy must be')), 'an unknown acceptPolicy is a problem')
+  ok(bp(f1('<batch:job jobName="J"><batch:process-records><batch:step name="s" accept-policy="ALL"/></batch:process-records></batch:job>')).some((m) => m.includes('The attribute is acceptPolicy')), 'the accept-policy spelling is named')
+  ok(bp(f1('<batch:job><batch:process-records><batch:step name="s"/></batch:process-records></batch:job>')).some((m) => m.includes('needs a jobName')), 'a job without a name is a problem')
+  ok(bp(f1('<batch:job jobName="J"><batch:process-records><batch:step name="s"/><batch:step name="s"/></batch:process-records></batch:job>')).some((m) => m.includes("Two batch steps are called 's'")), 'duplicate step names are a problem')
+  ok(bp(f1('<batch:job jobName="J" maxFailedRecords="-5"><batch:process-records><batch:step name="s"/></batch:process-records></batch:job>')).some((m) => m.includes('maxFailedRecords must be')), 'maxFailedRecords below -1 is a problem')
+}
 // ---- 8. foreach, flow-ref, async, until-successful, object store
 {
   const fe = boot(wrap(`<flow name="f"><http:listener config-ref="L" path="/f" allowedMethods="POST"/><foreach><set-variable variableName="last" value="#[payload.id]"/><logger message="#['item $(vars.counter): $(payload.id)']"/></foreach>

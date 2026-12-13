@@ -33,7 +33,9 @@ export interface App {
   autodiscovery?: { apiId: string; flowRef: string; file: string; line: number }
   problems: Problem[]; files: string[]
 }
-interface Ev { payload: unknown; mediaType: string; attributes: unknown; vars: Record<string, unknown>; correlationId: string; error?: MuleErr }
+/** One record inside a batch job instance. `failures` holds one BatchError per step the record failed in, in step order. */
+interface BatchRecord { payload: unknown; vars: Record<string, unknown>; failures: Record<string, unknown>; counted: boolean; stepsDone: number }
+interface Ev { payload: unknown; mediaType: string; attributes: unknown; vars: Record<string, unknown>; correlationId: string; error?: MuleErr; batch?: BatchRecord }
 
 export class MuleErr extends Error {
   constructor(public type: string, public description: string, public children: MuleErr[] = []) { super(description) }
@@ -44,10 +46,12 @@ export const SUPPORTED = [
   'try', 'error-handler', 'on-error-continue', 'on-error-propagate', 'raise-error', 'async', 'until-successful', 'http:listener', 'http:request',
   'os:store', 'os:retrieve', 'os:contains', 'os:remove', 'anypoint-mq:subscriber', 'anypoint-mq:publish', 'anypoint-mq:ack', 'anypoint-mq:nack', 'file:listener', 'file:read', 'file:write', 'file:move', 'file:delete',
   'db:select', 'db:insert', 'db:update', 'db:delete', 'db:bulk-insert', 'db:bulk-update', 'db:bulk-delete',
+  'batch:job',
 ]
 const CONTAINER_ONLY = ['when', 'otherwise', 'route', 'ee:message', 'ee:set-payload', 'ee:set-attributes', 'ee:variables', 'ee:set-variable', 'http:response', 'http:error-response',
   'http:body', 'http:headers', 'http:query-params', 'http:uri-params', 'http:listener-config', 'http:listen-connection', 'http:request-config', 'http:request-connection',
   'file:config', 'file:connection', 'file:content', 'anypoint-mq:config', 'anypoint-mq:connection', 'anypoint-mq:body', 'anypoint-mq:user-properties', 'os:value', 'os:default-value', 'os:config', 'configuration-properties', 'configuration', 'error-mapping', 'api-gateway:autodiscovery', 'db:config', 'db:sql', 'db:input-parameters', 'db:bulk-input-parameters',
+  'batch:process-records', 'batch:step', 'batch:aggregator', 'batch:on-complete', 'batch:history', 'batch:expiration',
   'http:basic-authentication']
 const KNOWN = new Set([...SUPPORTED, ...CONTAINER_ONLY, 'mule'])
 const RESERVED_NS = new Set(['HTTP', 'DB', 'FILE', 'OS', 'ANYPOINT-MQ', 'SFTP', 'JMS', 'VM', 'VALIDATION', 'APIKIT', 'EMAIL', 'FTP', 'SOCKETS', 'WSC', 'AMQP', 'OAUTH2', 'JSON', 'XML'])
@@ -220,6 +224,36 @@ export function compileApp(project: Vfs, root: string): App {
         if (!bulkOp && n.children.some((x) => x.name === 'db:bulk-input-parameters')) where(`<db:bulk-input-parameters> belongs to the bulk operations. <${n.name}> takes its values in <db:input-parameters>`)
         break
       }
+      case 'batch:job': {
+        // docs (Batch Component Reference, Handling Errors During Batch Job): one process-records with at least one step; an aggregator takes size or streaming, never both
+        if (!(n.attrs.jobName ?? n.attrs.name)) where('<batch:job> needs a jobName')
+        const mf = n.attrs.maxFailedRecords
+        if (mf !== undefined && (!/^-?\d+$/.test(mf) || Number(mf) < -1)) where(`maxFailedRecords must be a whole number, 0 or more, or -1 for no limit, but it is '${mf}'`)
+        const bs = n.attrs.blockSize
+        if (bs !== undefined && (!/^\d+$/.test(bs) || Number(bs) < 1)) where(`blockSize must be a whole number of at least 1, but it is '${bs}'`)
+        const pr = n.children.filter((x) => x.name === 'batch:process-records')
+        if (pr.length !== 1) where('<batch:job> needs exactly one <batch:process-records>, which holds the batch steps')
+        const steps = pr[0]?.children.filter((x) => x.name === 'batch:step') ?? []
+        if (pr.length === 1 && steps.length === 0) where('A <batch:job> needs at least one <batch:step> inside <batch:process-records>')
+        if (n.children.filter((x) => x.name === 'batch:on-complete').length > 1) where('A <batch:job> can have only one <batch:on-complete>')
+        const seen = new Set<string>()
+        steps.forEach((s, i) => {
+          const nm = s.attrs.name ?? (i === 0 ? 'Batch_Step' : `Batch_Step${i}`)
+          if (seen.has(nm)) problem(file, s.line, `Two batch steps are called '${nm}'. Step names must be unique`); seen.add(nm)
+          const pol = s.attrs.acceptPolicy
+          if (pol !== undefined && !['NO_FAILURES', 'ONLY_FAILURES', 'ALL'].includes(pol)) problem(file, s.line, `acceptPolicy must be NO_FAILURES (the default), ONLY_FAILURES or ALL, but it is '${pol}'`)
+          if (s.attrs['accept-policy'] !== undefined) problem(file, s.line, 'The attribute is acceptPolicy. (One older docs example spells it accept-policy; the Batch Component Reference uses acceptPolicy.)')
+          const ag = s.children.filter((x) => x.name === 'batch:aggregator')
+          if (ag.length > 1) problem(file, s.line, `Batch step '${nm}' has ${ag.length} aggregators. A step can have at most one`)
+          for (const g of ag) {
+            const sz = g.attrs.size, stm = g.attrs.streaming
+            if ((sz === undefined) === (stm === undefined)) problem(file, g.line, 'A <batch:aggregator> needs size or streaming, but not both (the docs: "You must set the Size or Streaming property but not both")')
+            else if (sz !== undefined && (!/^\d+$/.test(sz) || Number(sz) < 1)) problem(file, g.line, `The aggregator size must be a whole number of at least 1, but it is '${sz}'`)
+            else if (stm !== undefined && stm !== 'true' && stm !== 'false') problem(file, g.line, `streaming must be true or false, but it is '${stm}'`)
+          }
+        })
+        break
+      }
       case 'os:store': case 'os:retrieve': case 'os:contains': case 'os:remove': if (!n.attrs.key) where(`<${n.name}> needs a key`); break
       case 'foreach': case 'async': case 'try': case 'until-successful': case 'scatter-gather': case 'first-successful': break
     }
@@ -262,6 +296,9 @@ export class Runtime {
   apim: Apim
   /** The in-memory database behind every <db:config>. It belongs to the session, so it survives a redeploy like a real database does. */
   db: Database
+  /** instance ids already used, per job: the docs say a repeated jobInstanceId is an error */
+  private batchIds = new Set<string>()
+  private batchSeq = 0
   /** The API Manager instance this app is paired with through autodiscovery, or null. */
   pairedApi: string | null = null
   constructor(queues: QueueDef[] = [], apim: Apim = new Apim(), db: Database = new Database()) { this.broker = new Broker(queues); this.apim = apim; this.db = db }
@@ -287,7 +324,7 @@ export class Runtime {
       this.sys('ERROR', `Failed to deploy '${app.name}': ${app.problems.length} problem${app.problems.length > 1 ? 's' : ''}. Fix them and deploy again.`)
       return { ok: false, problems: app.problems }
     }
-    this.app = app; this.state = 'STARTED'
+    this.batchIds.clear(); this.app = app; this.state = 'STARTED'
     for (const f of app.flows.values()) {
       const s = f.source
       if (s?.name === 'http:listener') { const c = app.listeners.get(s.attrs['config-ref'])!; this.sys('INFO', `Flow '${f.name}' is listening on http://localhost:${c.port}${c.basePath}${s.attrs.path}${s.attrs.allowedMethods ? ` [${s.attrs.allowedMethods}]` : ''}`) }
@@ -320,6 +357,16 @@ export class Runtime {
       message: { payload, attributes: ev.attributes ?? {} }, p: (k: string) => this.app?.props[String(k)] ?? null,
     }
     if (ev.error) b.error = errObj(ev.error)
+    if (ev.batch) {
+      // docs (Handling Errors During Batch Job, Batch Errors): the Batch:: functions work inside a batch step
+      const f = ev.batch.failures, steps = () => Object.keys(f)
+      b['Batch::isSuccessfulRecord'] = () => steps().length === 0
+      b['Batch::isFailedRecord'] = () => steps().length > 0
+      b['Batch::failureErrorForStep'] = (s: unknown) => f[String(s)] ?? null
+      b['Batch::getStepErrors'] = () => ({ ...f })
+      b['Batch::getFirstError'] = () => f[steps()[0]] ?? null
+      b['Batch::getLastError'] = () => f[steps()[steps().length - 1]] ?? null
+    }
     return b
   }
   private dw(script: string, ev: Ev, c: Ctx, node: XNode): { value: unknown; mime: string; output: string } {
@@ -359,6 +406,7 @@ export class Runtime {
       case 'anypoint-mq:subscriber': return `anypoint-mq:subscriber ${a.destination} (${(a.acknowledgementMode ?? 'AUTO').toUpperCase()})`
       case 'anypoint-mq:publish': return `anypoint-mq:publish → ${short(a.destination ?? '')}`
       case 'anypoint-mq:ack': case 'anypoint-mq:nack': return `${n.name} ${short(a.ackToken ?? '')}`
+      case 'batch:job': return `batch:job ${a.jobName ?? a.name ?? ''}`
       case 'db:select': case 'db:insert': case 'db:update': case 'db:delete': case 'db:bulk-insert': case 'db:bulk-update': case 'db:bulk-delete': return `${n.name} ${short((n.children.find((x) => x.name === 'db:sql')?.text ?? '').replace(/\s+/g, ' ').trim(), 40)}`
       default: return a['doc:name'] ?? n.name + (a.path ? ` ${a.path}` : '')
     }
@@ -419,7 +467,7 @@ export class Runtime {
     try { if (f.kind === 'flow') this.handled(f.procs, this.flowErrorHandler(f), ev, c, f, depth); else this.exec(f.procs, ev, c, f, depth) }
     finally { c.flow = saved }
   }
-  private copyEv(ev: Ev): Ev { return { payload: clone(ev.payload), mediaType: ev.mediaType, attributes: clone(ev.attributes), vars: clone(ev.vars), correlationId: ev.correlationId, error: ev.error } }
+  private copyEv(ev: Ev): Ev { return { payload: clone(ev.payload), mediaType: ev.mediaType, attributes: clone(ev.attributes), vars: clone(ev.vars), correlationId: ev.correlationId, error: ev.error, batch: ev.batch } }
 
   private run(n: XNode, ev: Ev, c: Ctx, flow: FlowDef, depth: number, st: Step) {
     const a = n.attrs
@@ -539,6 +587,7 @@ export class Runtime {
         this.os.set(key, clone(val)); break
       }
       case 'db:select': case 'db:insert': case 'db:update': case 'db:delete': case 'db:bulk-insert': case 'db:bulk-update': case 'db:bulk-delete': this.dbOp(n, ev, c, st); break
+      case 'batch:job': this.batchJob(n, ev, c, flow, depth, st); break
       case 'anypoint-mq:publish': {
         const dest = ser(this.expr(a.destination, ev, c, n))
         const bn = n.children.find((x) => x.name === 'anypoint-mq:body'), pn = n.children.find((x) => x.name === 'anypoint-mq:user-properties')
@@ -742,6 +791,121 @@ export class Runtime {
       else { out = { affectedRows: r, generatedKeys: {} }; st.note = `${r} row${r === 1 ? '' : 's'} affected` }
     }
     if (a.target) ev.vars[a.target] = out; else { ev.payload = out; ev.mediaType = 'application/json' }
+  }
+  /**
+   * Batch job. Docs (Batch Processing, Batch Job Phases, Batch Component Reference, Handling Errors During Batch Job): the job splits its input into records
+   * (Load and Dispatch), runs them through the steps (Process), then reports (On Complete). The flow does not wait: it carries on with the variables it had.
+   * Simplifications, all in the Guide: arrays only, one record at a time and one step after the other (the real engine works on blocks in parallel), a trace of the first records only.
+   */
+  private batchJob(n: XNode, ev: Ev, c: Ctx, flow: FlowDef, depth: number, st: Step) {
+    const a = n.attrs, name = a.jobName ?? a.name ?? 'Batch_Job'
+    const input = this.bindings(ev, c).payload
+    if (!Array.isArray(input)) {
+      const kind = input === null || input === undefined ? 'Null' : typeof input === 'string' ? 'String' : typeof input === 'number' ? 'Number' : typeof input === 'boolean' ? 'Boolean' : 'Object'
+      throw new MuleErr('MULE:EXPRESSION', kind === 'Object'
+        ? 'The simulator splits arrays only, and the payload of this <batch:job> is an object. Wrap it in a list (the real job also accepts other iterables and XML).'
+        : `"Expecting Array or Object but got ${kind}." evaluating expression: "payload".`)
+    }
+    const raw = a.jobInstanceId !== undefined ? this.expr(a.jobInstanceId, ev, c, n) : undefined
+    const id = raw !== undefined && raw !== null ? String(raw) : `00000000-0000-4000-8000-${String(++this.batchSeq).padStart(12, '0')}`
+    if (this.batchIds.has(`${name}|${id}`)) throw new MuleErr('MULE:BATCH', `Batch Job '${name}' already has an instance with id '${id}'`)
+    this.batchIds.add(`${name}|${id}`)
+    const records: BatchRecord[] = input.map((p) => ({ payload: clone(p), vars: clone(ev.vars), failures: {}, counted: false, stepsDone: 0 }))
+    const inputVars = clone(ev.vars), snapEv = this.copyEv(ev)
+    c.deferred.push(() => this.batchInstance(n, name, id, records, inputVars, snapEv, c, flow, depth))
+    // docs: only a target variable keeps the input; the flow goes on with the variables it had before the job
+    if (a.target) ev.vars[a.target] = clone(input)
+    ev.payload = null // unverified: the docs say the input payload is not available after the job without a target, not what the payload is
+    st.note = `instance ${id.slice(0, 8)}…: ${records.length} record${records.length === 1 ? '' : 's'} queued; the flow does not wait`
+  }
+  private batchInstance(n: XNode, name: string, id: string, records: BatchRecord[], inputVars: Record<string, unknown>, ev: Ev, c: Ctx, flow: FlowDef, depth: number) {
+    const a = n.attrs, maxFailed = a.maxFailedRecords === undefined ? 0 : Number(a.maxFailedRecords)
+    const steps = n.children.find((x) => x.name === 'batch:process-records')?.children.filter((x) => x.name === 'batch:step') ?? []
+    const onComplete = n.children.find((x) => x.name === 'batch:on-complete')
+    const saved = c.thread; c.thread = 'batch'
+    const mk = (payload: unknown, vars: Record<string, unknown>, batch?: BatchRecord): Ev => ({ payload, mediaType: 'application/json', attributes: null, vars, correlationId: ev.correlationId, batch })
+    const instEv = mk(null, { ...clone(inputVars), batchJobInstanceId: id })
+    const inst = this.begin(c, n, instEv, depth + 1, flow.file, 'batch-instance', `instance ${id}: ${records.length} record${records.length === 1 ? '' : 's'}, ${steps.length} step${steps.length === 1 ? '' : 's'}; runs after the response, on another thread`)
+    inst.label = `batch instance ${id.slice(0, 8)}…`
+    const ENGINE = 'com.mulesoft.mule.runtime.module.batch.internal.DefaultBatchEngine', STEPCLS = 'com.mulesoft.mule.runtime.module.batch.internal.DefaultBatchStep'
+    let failed = 0, stopped = false
+    const counts = new Map<string, number>(), logged = new Set<string>()
+    const fail = (rec: BatchRecord, step: string, e: MuleErr, node: XNode) => {
+      // docs (Batch Errors): a failed record keeps a BatchError per step it failed in
+      rec.failures[step] = { ...(errObj(e) as object), failingComponent: node.path ?? node.name, dslSource: null, errorMessage: null, failureDuringHandling: null, stackTrace: '' }
+      if (!rec.counted) { rec.counted = true; failed++ }
+      const key = `${e.type}|${step}`; counts.set(key, (counts.get(key) ?? 0) + 1)
+      if (!logged.has(key)) {
+        logged.add(key)
+        this.log(c, ev, 'INFO', `Found error processing record on step '${step}' for job instance '${id}' of job '${name}'.\n\nThis is the first record to show this error on this step for this job instance. Subsequent records with the same failures will not be logged for performance and log readability reasons:\n${e.type}: ${e.description}`, STEPCLS)
+      }
+      // docs: the default maxFailedRecords is 0 (stop at the first failed record); -1 never stops. The reference says "exceeds", the error-handling page says "ten failed records" with a limit of 10; the simulator stops when the limit is reached
+      if (maxFailed >= 0 && !stopped && failed >= Math.max(maxFailed, 1)) {
+        stopped = true
+        this.log(c, ev, 'INFO', `instance '${id}' of job '${name}' has reached the max allowed number of failed records. Record will be added to failed list and the instance will be removed from execution pool.`, ENGINE)
+        this.log(c, ev, 'INFO', `instance ${id} of job ${name} has been stopped. Instance status is FAILED_PROCESS_RECORDS`, ENGINE)
+        inst.note = `stopped: reached maxFailedRecords, status FAILED_PROCESS_RECORDS`
+      }
+    }
+    for (const [si, step] of steps.entries()) {
+      if (stopped) break
+      const sname = step.attrs.name ?? (si === 0 ? 'Batch_Step' : `Batch_Step${si}`), policy = step.attrs.acceptPolicy ?? 'NO_FAILURES'
+      const ss = this.begin(c, step, instEv, depth + 2, flow.file, 'batch-step', undefined); ss.label = `batch step ${sname}`
+      const agg = step.children.find((x) => x.name === 'batch:aggregator'), procs = step.children.filter((x) => x.name !== 'batch:aggregator')
+      const passed: BatchRecord[] = [], reached: BatchRecord[] = []; let accepted = 0, shown = 0
+      for (const rec of records) {
+        if (stopped) break
+        reached.push(rec)
+        const hasFail = Object.keys(rec.failures).length > 0
+        if ((policy === 'NO_FAILURES' && hasFail) || (policy === 'ONLY_FAILURES' && !hasFail)) continue // docs: acceptPolicy is checked before acceptExpression
+        // the step works on a copy, so a record that fails keeps what it had when it entered the step (unverified: the docs do not say)
+        const rev = mk(clone(rec.payload), clone(rec.vars), rec)
+        if (step.attrs.acceptExpression !== undefined) {
+          try {
+            const ok = this.expr(step.attrs.acceptExpression, rev, c, step)
+            if (typeof ok !== 'boolean') throw new MuleErr('MULE:EXPRESSION', `acceptExpression must return true or false, but it returned ${ok === null || ok === undefined ? 'null' : typeof ok}: ${step.attrs.acceptExpression}`)
+            if (!ok) continue
+          } catch (e) { if (e instanceof MuleErr) { fail(rec, sname, e, step); continue } throw e }
+        }
+        accepted++
+        const keep = c.steps, show = shown < 2; if (show) shown++; else c.steps = [] // the trace shows the first two records of each step
+        try { this.exec(procs, rev, c, flow, depth + 3); rec.payload = rev.payload; rec.vars = rev.vars; passed.push(rec) }
+        catch (e) { if (!(e instanceof MuleErr)) throw e; fail(rec, sname, e, step) }
+        finally { c.steps = keep }
+      }
+      if (agg && !stopped) {
+        // docs: size pulls arrays of a fixed size (the last one may be smaller); streaming hands over every record of the instance. Changes made in an aggregator do not reach later steps
+        const chunks: BatchRecord[][] = []
+        if (agg.attrs.streaming === 'true') { if (passed.length) chunks.push(passed) } else { const sz = Number(agg.attrs.size ?? 1); for (let i = 0; i < passed.length; i += sz) chunks.push(passed.slice(i, i + sz)) }
+        chunks.forEach((chunk, ci) => {
+          if (stopped) return
+          const aev = mk(chunk.map((r) => clone(r.payload)), clone(instEv.vars))
+          const keep = c.steps, show = ci < 2; if (!show) c.steps = []
+          const as = this.begin(c, agg, aev, depth + 3, flow.file, 'batch-aggregator', `${chunk.length} record${chunk.length === 1 ? '' : 's'} in one array`); as.label = 'batch aggregator'
+          try { this.exec(agg.children, aev, c, flow, depth + 4); this.end(c, as, aev) }
+          catch (e) { if (!(e instanceof MuleErr)) throw e; this.fail(c, as, aev, e); for (const r of chunk) { if (!stopped) fail(r, sname, e, agg) } } // simplification: a failing aggregator fails every record of its array
+          finally { c.steps = keep }
+        })
+      }
+      ss.note = `${accepted} of ${records.length} record${records.length === 1 ? '' : 's'} accepted (${policy}${step.attrs.acceptExpression !== undefined ? ' + acceptExpression' : ''})${shown < accepted ? `; the trace shows the first ${shown}` : ''}`
+      this.end(c, ss, instEv)
+      reached.forEach((r) => r.stepsDone++) // a record counts as done with a step once the step has handled it, accepted or not
+    }
+    // On Complete: the report object (docs: Batch Job Phases)
+    const bad = records.filter((r) => r.counted).length, good = records.filter((r) => !r.counted && r.stepsDone > 0).length, total = records.length
+    const report = { batchJobInstanceId: id, totalRecords: total, loadedRecords: total, processedRecords: good + bad, successfulRecords: good, failedRecords: bad, elapsedTimeInMillis: 1 + total, failedOnInputPhase: false, failedOnLoadingPhase: false, failedOnCompletePhase: false, inputPhaseException: null, loadingPhaseException: null, onCompletePhaseException: null, inputPhaseError: null, loadingPhaseError: null, onCompletePhaseError: null, batchStepResults: {} }
+    if (counts.size) {
+      const rows = [...counts.entries()].map(([k, v]) => { const [t, s] = k.split('|'); return `* ${t} * ${s} * ${v} *` })
+      const bar = '*'.repeat(79)
+      this.log(c, ev, 'INFO', `${bar}\n* - - + Error Type + - - * - - + Step + - - * - - + Count + - - *\n${bar}\n${rows.join('\n')}\n${bar}`, STEPCLS)
+    }
+    if (onComplete && onComplete.children.length) {
+      const oev = mk(report, { ...clone(inputVars), batchJobInstanceId: id }), os = this.begin(c, onComplete, oev, depth + 2, flow.file, 'batch-on-complete', `${good} succeeded, ${bad} failed`); os.label = 'batch on-complete'
+      try { this.exec(onComplete.children, oev, c, flow, depth + 3); this.end(c, os, oev) }
+      catch (e) { if (!(e instanceof MuleErr)) throw e; this.fail(c, os, oev, e); this.log(c, oev, 'ERROR', `Error in the On Complete phase of instance '${id}': ${e.description}`, onComplete.path ?? '') }
+    } else this.log(c, ev, 'INFO', `Finished execution for instance '${id}' of job '${name}'. Total Records processed: ${good + bad}. Successful records: ${good}. Failed Records: ${bad}`, ENGINE)
+    this.end(c, inst, instEv)
+    c.thread = saved
   }
   private mq<T>(fn: () => T): T { try { return fn() } catch (e) { if (e instanceof MqError) throw new MuleErr(e.type, e.message); throw e } }
 
