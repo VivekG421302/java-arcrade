@@ -78,7 +78,7 @@ export function RequestPanel({ s, bump, open }: { s: Session; bump: () => void; 
     const q: Record<string, string> = {}; for (const kv of query.split('&').filter(Boolean)) { const [k, v = ''] = kv.split('='); q[decodeURIComponent(k)] = decodeURIComponent(v) }
     const h: Record<string, string> = {}; for (const l of headers.split('\n')) { const i = l.indexOf(':'); if (i > 0) h[l.slice(0, i).trim()] = l.slice(i + 1).trim() }
     const r = s.rt.request({ method, path, query: q, headers: h, body: ['GET', 'HEAD'].includes(method) ? undefined : body })
-    s.last = { kind: 'http', label: `${method} ${path}${query ? '?' + query : ''}`, res: r }; bump(); if (r.steps.length) open()
+    s.last = { kind: 'http', label: `${method} ${path}${query ? '?' + query : ''}`, res: r }; if (s.lab.db) save(s); bump(); if (r.steps.length) open()
   }
   const last = s.last?.kind === 'http' ? s.last : null, res = last?.res as import('../engine').HttpResult | undefined
   const field = 'min-h-[44px] w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-[12.5px] dark:border-white/15 dark:bg-[#12151b]'

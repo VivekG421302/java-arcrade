@@ -3,6 +3,7 @@ import { Vfs } from './engine/vfs'
 import type { Runtime } from './engine/runtime'
 import type { QueueDef } from './engine/mq'
 import type { Apim, ApimDef } from './engine/apim'
+import type { DbDef } from './engine/db'
 
 export interface CheckCtx { rt: Runtime; server: Vfs; project: Vfs; deployed: boolean }
 export interface LabStep { title: string; check: (c: CheckCtx) => { ok: boolean; msg: string } }
@@ -18,6 +19,8 @@ export interface Lab {
   apim?: ApimDef
   /** What the learner does in the API Manager tab to solve the lab, applied by Show solution and by the verifier. */
   solveApim?: (apim: Apim) => void
+  /** The tables that exist in the lab's database at the start (and again after Reset data and for every lab check). */
+  db?: DbDef
   steps: LabStep[]
 }
 

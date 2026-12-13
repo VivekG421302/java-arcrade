@@ -7,14 +7,15 @@ import FlowCanvas from './FlowCanvas'
 import { Guide, Logs, RequestPanel, Systems } from './Panels'
 import { Queues } from './Queues'
 import { ApiManager } from './ApiManager'
+import { Database } from './Database'
 import Terminal from './Terminal'
 import Trace from './Trace'
 import Transfer from './Transfer'
 import { createSession, deploy, langOf, projectFiles, refresh, resetLab, save, type Session } from './session'
 
-type Tab = 'guide' | 'code' | 'terminal' | 'flow' | 'request' | 'trace' | 'logs' | 'queues' | 'apim' | 'systems' | 'transfer'
-const RIGHT: Tab[] = ['flow', 'request', 'trace', 'logs', 'queues', 'apim', 'systems', 'transfer']
-const LABEL: Record<Tab, string> = { guide: 'Guide', code: 'Code', terminal: 'Terminal', flow: 'Flow', request: 'Request', trace: 'Trace', logs: 'Logs', queues: 'Queues', apim: 'API Manager', systems: 'Systems', transfer: 'Transfer' }
+type Tab = 'guide' | 'code' | 'terminal' | 'flow' | 'request' | 'trace' | 'logs' | 'queues' | 'apim' | 'database' | 'systems' | 'transfer'
+const RIGHT: Tab[] = ['flow', 'request', 'trace', 'logs', 'queues', 'apim', 'database', 'systems', 'transfer']
+const LABEL: Record<Tab, string> = { guide: 'Guide', code: 'Code', terminal: 'Terminal', flow: 'Flow', request: 'Request', trace: 'Trace', logs: 'Logs', queues: 'Queues', apim: 'API Manager', database: 'Database', systems: 'Systems', transfer: 'Transfer' }
 
 function useDesktop() {
   const [d, setD] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches)
@@ -55,7 +56,7 @@ export default function LabPage() {
   const errLines = new Set(s.problems.filter((p) => p.file === s.active).map((p) => p.line))
   const btn = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-sm font-semibold'
   const pane = 'min-h-0 overflow-auto'
-  const right = RIGHT.filter((t) => (t !== 'queues' || s.lab.queues) && (t !== 'apim' || s.lab.apim))
+  const right = RIGHT.filter((t) => (t !== 'queues' || s.lab.queues) && (t !== 'apim' || s.lab.apim) && (t !== 'database' || s.lab.db))
   const tabs: Tab[] = desktop ? right : ['guide', 'code', 'terminal', ...right]
   const activeTab = (t: Tab) => (desktop ? t === rTab : t === mTab)
   const traceLabel = s.last ? (steps?.length ?? 0) : 0
@@ -122,6 +123,7 @@ export default function LabPage() {
               {show('logs') && <Logs s={s} />}
               {show('queues') && <Queues s={s} bump={bump} open={() => goTab('trace')} />}
               {show('apim') && <ApiManager s={s} bump={bump} />}
+              {show('database') && <Database s={s} bump={bump} />}
               {show('systems') && <Systems s={s} bump={bump} />}
               {show('transfer') && <Transfer s={s} bump={bump} />}
             </div>

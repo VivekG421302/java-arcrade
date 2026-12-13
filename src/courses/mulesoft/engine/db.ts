@@ -5,7 +5,7 @@ export type DbRow = Record<string, DbValue>
 export interface DbTable { columns: string[]; pk: string; rows: DbRow[] }
 export type DbDef = Record<string, DbTable>
 /** One statement the database received: the SQL text exactly as written, and the values that were bound to its `:name` parameters. */
-export interface DbStatement { sql: string; params: DbRow }
+export interface DbStatement { sql: string; params: DbRow; /** set when the statement failed: the error type and message */ error?: string }
 export class DbError extends Error {
   constructor(public type: 'DB:BAD_SQL_SYNTAX' | 'DB:QUERY_EXECUTION' | 'DB:CONNECTIVITY', message: string) { super(message) }
 }
@@ -25,8 +25,12 @@ export class Database {
 
   /** SELECT returns rows; the others return the affected row count */
   run(sql: string, params: DbRow = {}): DbRow[] | number {
-    if (!this.up) throw new DbError('DB:CONNECTIVITY', 'Cannot connect to the database')
-    this.log.push({ sql, params: { ...params } })
+    if (!this.up) throw new DbError('DB:CONNECTIVITY', 'Cannot connect to the database') // never arrived, so it is not logged
+    const entry: DbStatement = { sql, params: { ...params } }
+    this.log.push(entry)
+    try { return this.exec(sql, params) } catch (e) { if (e instanceof DbError) entry.error = `${e.type}: ${e.message}`; throw e }
+  }
+  private exec(sql: string, params: DbRow): DbRow[] | number {
     const re = /\s+|--[^\n]*|('(?:[^']|'')*'|\d+(?:\.\d+)?|:\w+|\w+|<>|!=|<=|>=|[=<>(),*;])|(.)/g
     const t: string[] = []
     for (const m of sql.matchAll(re)) { if (m[2]) syntax(`Unexpected character ${m[2]}`); if (m[1]) t.push(m[1]) }

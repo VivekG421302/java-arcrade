@@ -323,7 +323,7 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   eq(names(post(rt, '/add', { id: 4, name: 'Dev', city: 'Goa' })), { affectedRows: 1, generatedKeys: {} }, 'db:insert outputs a Statement Result')
   eq(db.tables.users.rows.length, 4, 'the inserted row is in the table')
   const dup = names(post(rt, '/add', { id: 4, name: 'Dev again', city: 'Goa' }))
-  eq(dup.duplicate, true, 'a duplicate primary key raises DB:QUERY_EXECUTION, caught by type'); eq(db.tables.users.rows.length, 4, 'the duplicate was not inserted')
+  eq(dup.duplicate, true, 'a duplicate primary key raises DB:QUERY_EXECUTION, caught by type'); ok(db.log[db.log.length - 1].error?.startsWith('DB:QUERY_EXECUTION'), 'the failed statement is marked in the statement log'); ok(db.log[db.log.length - 2].error === undefined, 'a statement that worked has no error mark'); eq(db.tables.users.rows.length, 4, 'the duplicate was not inserted')
   eq(names(post(rt, '/move', { id: 4, city: 'Pune' })), { affectedRows: 1, generatedKeys: {} }, 'db:update outputs a Statement Result')
   eq(db.tables.users.rows.find((x) => x.id === 4).city, 'Pune', 'the update changed the row')
   eq(names(get(rt, '/drop', { id: 4 })).affectedRows, 1, 'db:delete reports the affected rows'); eq(names(get(rt, '/drop', { id: 99 })).affectedRows, 0, 'deleting nothing is not an error')
