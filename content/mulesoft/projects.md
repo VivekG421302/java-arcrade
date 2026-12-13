@@ -100,7 +100,7 @@ Drop a CSV of orders into an `inbox` folder and watch it land in a database. Val
 ### How the tech flows
 1. A `File` listener with a watermark on the last-modified time picks up new files only, and moves each one to `processed` after success.
 2. A `Batch Job` loads records and processes them in steps, with a streaming CSV read so the whole file is never held in memory.
-3. A `Batch Step` validates each record in DataWeave and uses a bulk `db:insert` with an upsert (`ON CONFLICT DO NOTHING`) so a retry cannot create duplicates.
+3. A `Batch Step` validates each record in DataWeave and uses a `db:bulk-insert` with an upsert (`ON CONFLICT DO NOTHING`) so a retry cannot create duplicates.
 4. A second `Batch Step` with `acceptPolicy="ONLY_FAILURES"` writes each failed record and its reason to `rejects.csv`.
 5. `on-complete` logs the batch result counts.
 
