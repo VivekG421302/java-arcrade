@@ -356,6 +356,61 @@ const MOBILE = { name: 'Mobile app', clientId: 'mobile-app-id', clientSecret: 'm
 const PARTNER = { name: 'Partner portal', clientId: 'partner-app-id', clientSecret: 'partner-secret' }
 
 // ================================================================= the labs
+// ================================================================= 16-17. Database connector
+const DB_NS = 'xmlns:db="http://www.mulesoft.org/schema/mule/db"'
+const DB_CFG = '  <db:config name="Database_Config">\n    <db:my-sql-connection host="localhost" port="3306" user="root" password="root" database="dev"/>\n  </db:config>\n'
+const muleDb = (body: string) => mule(body, DB_CFG).replace('xmlns:file=', `${DB_NS} xmlns:file=`)
+const dbRows = (c: CheckCtx, table: string) => c.rt.db.tables[table]?.rows ?? []
+const ATTACK = "x' OR '1'='1"
+
+// ---- 16. SQL injection: input parameters instead of concatenation
+const SQLI = (solved: boolean) => `
+  <flow name="find-customer-flow">
+    <http:listener config-ref="HTTP_Listener_config" path="/customers" allowedMethods="GET"/>
+${solved ? `    <!-- the SQL text is fixed; the value travels separately as an input parameter -->
+    <db:select config-ref="Database_Config">
+      <db:sql>SELECT id, name, city FROM customers WHERE name = :name</db:sql>
+      <db:input-parameters>#[{ name: attributes.queryParams.name }]</db:input-parameters>
+    </db:select>` : `    <!-- TODO: the caller's name is pasted into the SQL text, so the caller can change the query.
+         Write the SQL with a :name parameter and pass the value in <db:input-parameters>. -->
+    <db:select config-ref="Database_Config">
+      <db:sql>#["SELECT id, name, city FROM customers WHERE name = '$(attributes.queryParams.name)'"]</db:sql>
+    </db:select>`}
+  </flow>`
+const L16 = project('sql-injection', muleDb(SQLI(false)))
+const CUSTOMERS_DB = { customers: { columns: ['id', 'name', 'city'], pk: 'id', rows: [{ id: 1, name: 'Asha', city: 'Pune' }, { id: 2, name: 'Ben', city: 'Delhi' }, { id: 3, name: 'Chen', city: 'Pune' }, { id: 4, name: "O'Brien", city: 'Cork' }] } }
+
+// ---- 17. an insert that is safe to repeat
+const IDEMP_INSERT = (solved: boolean) => `
+  <flow name="create-customer-flow">
+    <http:listener config-ref="HTTP_Listener_config" path="/customers" allowedMethods="POST"/>
+    <!-- an operation replaces the payload, so keep the request body in a variable first -->
+    <set-variable variableName="customer" value="#[payload]"/>
+${solved ? `    <db:select config-ref="Database_Config" target="existing">
+      <db:sql>SELECT id FROM customers WHERE id = :id</db:sql>
+      <db:input-parameters>#[{ id: vars.customer.id }]</db:input-parameters>
+    </db:select>
+    <choice>
+      <when expression="#[sizeOf(vars.existing) > 0]">
+        <set-payload value="#[{ status: 'already-exists', id: vars.customer.id }]"/>
+      </when>
+      <otherwise>
+        <db:insert config-ref="Database_Config">
+          <db:sql>INSERT INTO customers (id, name) VALUES (:id, :name)</db:sql>
+          <db:input-parameters>#[{ id: vars.customer.id, name: vars.customer.name }]</db:input-parameters>
+        </db:insert>
+        <set-payload value="#[{ status: 'created', id: vars.customer.id }]"/>
+      </otherwise>
+    </choice>` : `    <!-- TODO: a client that retries after a timeout sends the same customer twice, and the second insert fails.
+         Answer already-exists instead, never overwrite the stored customer, and still fail when the database itself is down. -->
+    <db:insert config-ref="Database_Config">
+      <db:sql>INSERT INTO customers (id, name) VALUES (:id, :name)</db:sql>
+      <db:input-parameters>#[{ id: vars.customer.id, name: vars.customer.name }]</db:input-parameters>
+    </db:insert>
+    <set-payload value="#[{ status: 'created', id: vars.customer.id }]"/>`}
+  </flow>`
+const L17 = project('idempotent-insert', muleDb(IDEMP_INSERT(false)))
+
 export const LABS: Lab[] = [
   {
     id: 'hello-mule', title: 'Hello Mule', level: 'Beginner', modules: [3, 5], ...L1, openFile: at(L1.root, 'hello-mule'),
@@ -574,6 +629,38 @@ export const LABS: Lab[] = [
       { title: 'The Free tier allows 2 requests, the third gets 429', check: (c) => deployedOr(c, () => { const r = [1, 2, 3].map(() => gh(c, '/orders', credsOf(MOBILE))); return { ok: r.map((x) => x.status).join() === '200,200,429' && r[0].headers['x-ratelimit-remaining'] === '1', msg: `The mobile app got ${r.map((x) => x.status).join(', ')} (expected 200, 200, 429) and Remaining ${r[0].headers['x-ratelimit-remaining'] ?? 'missing'} after the first call (expected 1).` } }) },
       { title: 'The partner on the Gold tier gets 5 requests, the sixth gets 429', check: (c) => deployedOr(c, () => { const r = [1, 2, 3, 4, 5, 6].map(() => gh(c, '/orders', credsOf(PARTNER))); return { ok: r.map((x) => x.status).join() === '200,200,200,200,200,429', msg: `The partner got ${r.map((x) => x.status).join(', ')} (expected five 200 and then 429). Does the partner's contract use a Gold tier with 5 per 10 s?` } }) },
       { title: 'A new window gives the quota back', check: (c) => deployedOr(c, () => { c.rt.advance(10_000); const r = gh(c, '/orders', credsOf(MOBILE)); return { ok: r.status === 200, msg: `After the window ended the mobile app got ${r.status}, expected 200.` } }) },
+    ],
+  },
+  {
+    id: 'sql-injection', title: 'Stop SQL injection with input parameters', level: 'Intermediate', modules: [7], ...L16, openFile: at(L16.root, 'sql-injection'),
+    summary: 'A customer lookup builds its SQL by pasting in the name it was given. Anyone can change the query.',
+    goal: 'Make the name travel as a `:name` input parameter, so `x\' OR \'1\'=\'1` finds nothing and `O\'Brien` is found.',
+    learn: ['Pasting a value into the SQL text lets the caller **change the query**, not just the value. The Database tab shows the statement exactly as the database received it.', '`<db:input-parameters>` supplies the values for `:name` placeholders. The connector binds them as values, so they can never become SQL. The docs recommend input parameters to protect queries.', 'The same bug shows up without an attacker: a name with an apostrophe breaks the statement.', 'Input parameters replace **values**. A table or column name cannot be a parameter, so if you build those with string interpolation, check them against a fixed list yourself.'],
+    hints: ['Send the attack from the Request tab, then open the Database tab: the log shows the caller\'s text inside the SQL.', 'Write the SQL with a named parameter, `WHERE name = :name`, and plain text instead of a `#[...]` expression.', 'Add `<db:input-parameters>#[{ name: attributes.queryParams.name }]</db:input-parameters>` inside the `db:select`.'],
+    trace: 'Open the db:select step. With the fix the SQL is the same text on every request; only the value next to it changes.',
+    solution: { [at(L16.root, 'sql-injection')]: muleDb(SQLI(true)) },
+    db: CUSTOMERS_DB,
+    steps: [
+      { title: 'A normal name finds that customer', check: (c) => deployedOr(c, () => { const r = get(c, '/customers', { name: 'Asha' }); const b = json(r.body); return { ok: r.status === 200 && same(b, [{ id: 1, name: 'Asha', city: 'Pune' }]), msg: `Got ${r.status} ${show(r.body)}. Expected the one customer named Asha.` } }) },
+      { title: 'The attack x\' OR \'1\'=\'1 finds nothing', check: (c) => deployedOr(c, () => { const r = get(c, '/customers', { name: ATTACK }); const b = json(r.body); return { ok: r.status === 200 && Array.isArray(b) && b.length === 0, msg: `Got ${r.status} with ${Array.isArray(b) ? b.length + ' customers' : show(r.body)}. No customer has that name, so the answer must be an empty list.` } }) },
+      { title: 'The SQL the database receives no longer contains the input', check: (c) => deployedOr(c, () => { get(c, '/customers', { name: ATTACK }); const st = c.rt.db.log[c.rt.db.log.length - 1]; if (!st) return { ok: false, msg: 'The database received no statement. Is the db:select running?' }; return { ok: !st.sql.includes(ATTACK) && st.params.name === ATTACK, msg: `The database received: ${st.sql.trim()}  with values ${show(st.params)}. The SQL text must stay the same and the name must arrive as the value of :name.` } }) },
+      { title: 'A name with an apostrophe, O\'Brien, is found', check: (c) => deployedOr(c, () => { const r = get(c, '/customers', { name: "O'Brien" }); const b = json(r.body); return { ok: r.status === 200 && Array.isArray(b) && b.length === 1 && b[0].id === 4, msg: `Got ${r.status} ${show(r.body)}. Expected the one customer O'Brien.` } }) },
+    ],
+  },
+  {
+    id: 'idempotent-insert', title: 'An insert that is safe to repeat', level: 'Intermediate', modules: [7], ...L17, openFile: at(L17.root, 'idempotent-insert'),
+    summary: 'Clients retry after a timeout. The second POST of the same customer fails with a duplicate key.',
+    goal: 'Answer `created` the first time and `already-exists` after that, without overwriting the stored customer, and still fail when the database is down.',
+    learn: ['A client that never saw the answer will **send the request again**. An endpoint is idempotent when sending it twice leaves the same result as sending it once.', 'A duplicate primary key makes the insert fail (the simulator raises `DB:QUERY_EXECUTION`, the connector\'s type for a failed query). Answering `already-exists` is a **decision**, so it must not hide other failures.', 'An operation replaces the payload, so keep the request body in a variable before you query. `target` stores a result in a variable instead.', 'Check first, then insert, but keep the primary key: two requests at the same moment could both pass the check, and the key is what stops the second one.'],
+    hints: ['The first request works; open the Database tab after the second one to see why it fails.', 'Look the id up first: `db:select` with `target="existing"` and an input parameter, then use `choice` on `sizeOf(vars.existing)`.', 'Put the `db:insert` and the `created` answer in `otherwise`, and answer `already-exists` in `when`. Do not use `on-error-continue type="ANY"`: it would also hide a database that is down.'],
+    trace: 'On the second request the trace shows the select finding a row and the choice taking the already-exists branch, so the insert never runs.',
+    solution: { [at(L17.root, 'idempotent-insert')]: muleDb(IDEMP_INSERT(true)) },
+    db: { customers: { columns: ['id', 'name'], pk: 'id', rows: [{ id: 100, name: 'Asha' }] } },
+    steps: [
+      { title: 'A new customer is created once', check: (c) => deployedOr(c, () => { const r = post(c, '/customers', { id: 101, name: 'Meera' }); const b = json(r.body); const n = dbRows(c, 'customers').filter((x) => x.id === 101).length; return { ok: r.status === 200 && b?.status === 'created' && n === 1, msg: `Got ${r.status} ${show(r.body)}, and the table has ${n} row(s) with id 101. Expected status created and one row.` } }) },
+      { title: 'The same customer again answers already-exists, with no second row', check: (c) => deployedOr(c, () => { const r = post(c, '/customers', { id: 101, name: 'Meera' }); const b = json(r.body); const n = dbRows(c, 'customers').filter((x) => x.id === 101).length; return { ok: r.status === 200 && b?.status === 'already-exists' && n === 1, msg: `Got ${r.status} ${show(r.body)}, and the table has ${n} row(s) with id 101. Expected 200 with status already-exists and still one row.` } }) },
+      { title: 'An existing customer is never overwritten', check: (c) => deployedOr(c, () => { const r = post(c, '/customers', { id: 100, name: 'Someone else' }); const b = json(r.body); const name = dbRows(c, 'customers').find((x) => x.id === 100)?.name; return { ok: b?.status === 'already-exists' && name === 'Asha', msg: `Got ${show(r.body)}, and customer 100 is now named ${show(name)}. It must stay Asha: this is insert-if-absent, not an update.` } }) },
+      { title: 'With the database down the answer is an error, not already-exists', check: (c) => deployedOr(c, () => { c.rt.db.up = false; const r = post(c, '/customers', { id: 102, name: 'Dev' }); c.rt.db.up = true; const b = json(r.body); return { ok: r.status >= 500 && b?.status !== 'already-exists' && b?.status !== 'created', msg: `With the database stopped the answer was ${r.status} ${show(r.body)}. Only a customer that really exists may be answered already-exists.` } }) },
     ],
   },
 ]

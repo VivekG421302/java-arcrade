@@ -414,7 +414,7 @@ if (E.LABS) {
     labCount++
     const run = async (files, server, solved) => {
       const apim = new E.Apim(lab.apim); if (solved) lab.solveApim?.(apim)
-      const rt = new Runtime(lab.queues, apim); const p = new Vfs(files); const s = server ? server.clone() : E.makeServer(lab)
+      const rt = new Runtime(lab.queues, apim, new E.Database(new E.Database(lab.db ?? {}).snapshot())); const p = new Vfs(files); const s = server ? server.clone() : E.makeServer(lab)
       const d = rt.deploy(p, lab.root, s)
       return { rt, d, p, s }
     }

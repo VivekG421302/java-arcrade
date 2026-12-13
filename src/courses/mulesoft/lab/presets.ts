@@ -31,4 +31,13 @@ export const PRESETS: Record<string, Preset[]> = {
   'protect-api': [{ name: 'GET /orders', method: 'GET', path: '/orders' }],
   'wrong-api-id': [{ name: 'GET /orders', method: 'GET', path: '/orders' }],
   'rate-limit-tiers': [{ name: 'GET /orders', method: 'GET', path: '/orders' }],
+  'sql-injection': [
+    { name: 'A normal name', method: 'GET', path: '/customers', query: 'name=Asha' },
+    { name: 'The attack', method: 'GET', path: '/customers', query: "name=x'%20OR%20'1'%3D'1" },
+    { name: 'A name with an apostrophe', method: 'GET', path: '/customers', query: "name=O'Brien" },
+  ],
+  'idempotent-insert': [
+    { name: 'New customer 101', method: 'POST', path: '/customers', headers: J, body: '{ \"id\": 101, \"name\": \"Meera\" }' },
+    { name: 'Existing customer 100, another name', method: 'POST', path: '/customers', headers: J, body: '{ \"id\": 100, \"name\": \"Someone else\" }' },
+  ],
 }
