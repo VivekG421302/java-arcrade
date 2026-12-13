@@ -6,7 +6,7 @@ import { save, type Session } from './session'
 function Site({ title, fs, cwd, setCwd, sel, setSel, note }: { title: string; fs: Vfs; cwd: string; setCwd: (p: string) => void; sel: string | null; setSel: (p: string | null) => void; note: string }) {
   const es = fs.list(cwd)
   return (
-    <section className="flex min-h-0 flex-1 flex-col rounded-lg border border-slate-200 dark:border-white/10" aria-label={title}>
+    <section className="flex min-h-[260px] shrink-0 flex-col rounded-lg border border-slate-200 sm:min-h-0 sm:flex-1 sm:shrink dark:border-white/10" aria-label={title}>
       <header className="border-b border-slate-200 px-2.5 py-1.5 dark:border-white/10"><div className="text-[11px] font-bold text-slate-500">{title}</div><div className="truncate font-mono text-[12px]" title={cwd}>{cwd}</div><div className="text-[11px] text-slate-400">{note}</div></header>
       <ul className="min-h-0 flex-1 overflow-auto py-1 text-[12.5px]">
         {cwd !== '/' && <li><button type="button" onClick={() => { setCwd(parentOf(cwd)); setSel(null) }} className="flex min-h-[44px] w-full items-center gap-2 px-2.5 py-1 text-left hover:bg-slate-100 dark:hover:bg-white/5"><FolderUp size={14} aria-hidden /> ..</button></li>}
@@ -55,9 +55,9 @@ export default function Transfer({ s, bump }: { s: Session; bump: () => void }) 
   const del = () => { if (!rs || !s.server.isFile(rs)) return log('Select a file on the right to delete.'), bump(); s.server.rm(rs); log(`Deleted ${rs}`); setRs(null); save(s); bump() }
   const btn = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-slate-300 px-3 text-xs font-medium hover:bg-slate-100 dark:border-white/15 dark:hover:bg-white/10'
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 p-3">
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto p-3">
       <div className="rounded-md bg-slate-100 px-2.5 py-1.5 text-[12px] dark:bg-white/5"><b>Status:</b> Connected to <span className="font-mono">sftp://dev@mule-server:22</span>. Upload a file into a directory that a <code>file:listener</code> watches and the flow starts.</div>
-      <div className="flex min-h-0 flex-1 flex-col gap-2 sm:flex-row">
+      <div className="flex flex-col gap-2 sm:min-h-0 sm:flex-1 sm:flex-row">
         <Site title="Local site (your laptop)" fs={s.local} cwd={lc} setCwd={setLc} sel={ls} setSel={setLs} note="Sample files live in samples/" />
         <div className="flex shrink-0 items-center justify-center gap-2 sm:flex-col">
           <button type="button" onClick={up} className={btn} aria-label="Upload the selected local file to the server"><ArrowRight size={14} aria-hidden /> Upload</button>
