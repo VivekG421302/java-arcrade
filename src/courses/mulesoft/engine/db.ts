@@ -22,11 +22,6 @@ export class Database {
   clone(): Database { const d = new Database(this.snapshot()); d.up = this.up; return d }
   /** The tables in the shape the constructor accepts, so they can be saved. */
   snapshot(): DbDef { return Object.fromEntries(Object.entries(this.tables).map(([k, t]) => [k, { columns: [...t.columns], pk: t.pk, rows: t.rows.map((r) => ({ ...r })) }])) }
-  /** All-or-nothing: if `fn` throws, every change it made is undone and the error is passed on. */
-  transaction<T>(fn: () => T): T {
-    const before = this.snapshot()
-    try { return fn() } catch (e) { this.tables = before; throw e }
-  }
 
   /** SELECT returns rows; the others return the affected row count */
   run(sql: string, params: DbRow = {}): DbRow[] | number {

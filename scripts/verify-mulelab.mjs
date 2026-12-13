@@ -293,8 +293,8 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
     flow('add', '/add', '<db:insert config-ref="DB"><db:sql>INSERT INTO users (id, name, city) VALUES (:id, :name, :city)</db:sql><db:input-parameters>#[payload]</db:input-parameters></db:insert>', '<error-handler><on-error-continue type="DB:QUERY_EXECUTION"><set-payload value="#[{ duplicate: true, why: error.description }]"/></on-error-continue></error-handler>'),
     flow('move', '/move', '<db:update config-ref="DB"><db:sql>UPDATE users SET city = :city WHERE id = :id</db:sql><db:input-parameters>#[payload]</db:input-parameters></db:update>'),
     flow('drop', '/drop', '<db:delete config-ref="DB"><db:sql>DELETE FROM users WHERE id = :id</db:sql><db:input-parameters>#[{ id: attributes.queryParams.id }]</db:input-parameters></db:delete>'),
-    flow('bulk', '/bulk', '<db:bulk-insert config-ref="DB" target="counts"><db:sql>INSERT INTO users (id, name, city) VALUES (:id, :name, :city)</db:sql><db:input-parameters>#[payload]</db:input-parameters></db:bulk-insert><set-payload value="#[{ counts: vars.counts }]"/>'),
-    flow('bulkUp', '/bulk-up', '<db:bulk-update config-ref="DB"><db:sql>UPDATE users SET city = :city WHERE id = :id</db:sql><db:input-parameters>#[payload]</db:input-parameters></db:bulk-update>'),
+    flow('bulk', '/bulk', '<db:bulk-insert config-ref="DB" target="counts"><db:sql>INSERT INTO users (id, name, city) VALUES (:id, :name, :city)</db:sql><db:bulk-input-parameters>#[payload]</db:bulk-input-parameters></db:bulk-insert><set-payload value="#[{ counts: vars.counts }]"/>'),
+    flow('bulkUp', '/bulk-up', '<db:bulk-update config-ref="DB"><db:sql>UPDATE users SET city = :city WHERE id = :id</db:sql><db:bulk-input-parameters>#[payload]</db:bulk-input-parameters></db:bulk-update>'),
     flow('badSql', '/bad', '<db:select config-ref="DB"><db:sql>SELEC * FROM users</db:sql></db:select>'),
     flow('mismatch', '/mismatch', '<db:select config-ref="DB"><db:sql>DELETE FROM users</db:sql></db:select>'),
     flow('missingParam', '/missing', '<db:select config-ref="DB"><db:sql>SELECT * FROM users WHERE id = :id</db:sql></db:select>'),
@@ -326,7 +326,7 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   eq(db.tables.users.rows.length, 5, 'both bulk rows are in the table')
   const bad = post(rt, '/bulk', [{ id: 20, name: 'C', city: 'X' }, { id: 10, name: 'dup', city: 'X' }, { id: 21, name: 'D', city: 'X' }])
   eq([bad.status, bad.steps.find((x) => x.status === 'error').error.type], [500, 'DB:QUERY_EXECUTION'], 'one failing row throws a single DB:QUERY_EXECUTION')
-  eq(db.tables.users.rows.length, 5, 'the whole batch was undone (simplification, labelled in the Guide)')
+  eq(db.tables.users.rows.map((x) => x.id).filter((i) => i >= 20), [20], 'the batch stopped at the failing row and kept the row before it (docs: the driver decides; simplification labelled in the Guide)')
   eq(names(post(rt, '/bulk-up', [{ id: 1, city: 'Mumbai' }, { id: 2, city: 'Mumbai' }])), [1, 1], 'db:bulk-update returns an array of numbers')
   const notList = post(rt, '/bulk', { id: 30, name: 'E', city: 'X' })
   eq(notList.steps.find((x) => x.status === 'error').error.type, 'MULE:EXPRESSION', 'a bulk operation given an object instead of a list fails loudly')
@@ -334,7 +334,7 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   eq(get(rt, '/bad').steps.find((x) => x.status === 'error').error.type, 'DB:BAD_SQL_SYNTAX', 'bad SQL raises DB:BAD_SQL_SYNTAX')
   eq(get(rt, '/mismatch').steps.find((x) => x.status === 'error').error.type, 'DB:QUERY_EXECUTION', 'db:select with a DELETE statement is named as a mistake')
   eq(get(rt, '/missing').steps.find((x) => x.status === 'error').error.type, 'DB:QUERY_EXECUTION', 'a :parameter without a value raises DB:QUERY_EXECUTION')
-  ok(db.tables.users.rows.length === 5 && get(rt, '/mismatch').status === 500, 'the mismatched DELETE did not run')
+  ok(db.tables.users.rows.length === 6 && get(rt, '/mismatch').status === 500, 'the mismatched DELETE did not run')
   db.up = false
   eq(get(rt, '/conn').body, 'down: CONNECTIVITY', 'database down raises DB:CONNECTIVITY, caught by type and readable as error.errorType')
   eq(get(rt, '/city', { city: 'Pune' }).steps.find((x) => x.status === 'error').error.type, 'DB:CONNECTIVITY', 'select with the database down')
@@ -348,6 +348,8 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   const probs = (xml) => boot(app(xml), { db: USERS() }).d.problems.map((x) => x.message)
   ok(probs(flow('f', '/x', '<db:select config-ref="NOPE"><db:sql>SELECT * FROM users</db:sql></db:select>')).some((m) => m.includes("no config named 'NOPE'")), 'unknown db config-ref is a problem')
   ok(probs(flow('f', '/x', '<db:select config-ref="DB"/>')).some((m) => m.includes('exactly one <db:sql>')), 'a missing <db:sql> is a problem')
+  ok(probs(flow('f', '/x', '<db:bulk-insert config-ref="DB"><db:sql>INSERT INTO users (id, name, city) VALUES (:id, :name, :city)</db:sql><db:input-parameters>#[payload]</db:input-parameters></db:bulk-insert>')).some((m) => m.includes('<db:bulk-input-parameters>, not in <db:input-parameters>')), 'a bulk operation given <db:input-parameters> is a problem that names the right element')
+  ok(probs(flow('f', '/x', '<db:insert config-ref="DB"><db:sql>INSERT INTO users (id, name, city) VALUES (:id, :name, :city)</db:sql><db:bulk-input-parameters>#[payload]</db:bulk-input-parameters></db:insert>')).some((m) => m.includes('belongs to the bulk operations')), 'a single operation given <db:bulk-input-parameters> is a problem')
   ok(boot(wrap(flow('f', '/x', '<logger message="x"/>'), '<db:config name="DB"/>')).d.problems.some((m) => m.message.includes('needs a connection element')), 'a <db:config> without a connection is a problem')
 }
 // ---- 8. foreach, flow-ref, async, until-successful, object store

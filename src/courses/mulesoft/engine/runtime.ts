@@ -47,7 +47,7 @@ export const SUPPORTED = [
 ]
 const CONTAINER_ONLY = ['when', 'otherwise', 'route', 'ee:message', 'ee:set-payload', 'ee:set-attributes', 'ee:variables', 'ee:set-variable', 'http:response', 'http:error-response',
   'http:body', 'http:headers', 'http:query-params', 'http:uri-params', 'http:listener-config', 'http:listen-connection', 'http:request-config', 'http:request-connection',
-  'file:config', 'file:connection', 'file:content', 'anypoint-mq:config', 'anypoint-mq:connection', 'anypoint-mq:body', 'anypoint-mq:user-properties', 'os:value', 'os:default-value', 'os:config', 'configuration-properties', 'configuration', 'error-mapping', 'api-gateway:autodiscovery', 'db:config', 'db:sql', 'db:input-parameters',
+  'file:config', 'file:connection', 'file:content', 'anypoint-mq:config', 'anypoint-mq:connection', 'anypoint-mq:body', 'anypoint-mq:user-properties', 'os:value', 'os:default-value', 'os:config', 'configuration-properties', 'configuration', 'error-mapping', 'api-gateway:autodiscovery', 'db:config', 'db:sql', 'db:input-parameters', 'db:bulk-input-parameters',
   'http:basic-authentication']
 const KNOWN = new Set([...SUPPORTED, ...CONTAINER_ONLY, 'mule'])
 const RESERVED_NS = new Set(['HTTP', 'DB', 'FILE', 'OS', 'ANYPOINT-MQ', 'SFTP', 'JMS', 'VM', 'VALIDATION', 'APIKIT', 'EMAIL', 'FTP', 'SOCKETS', 'WSC', 'AMQP', 'OAUTH2', 'JSON', 'XML'])
@@ -214,6 +214,10 @@ export function compileApp(project: Vfs, root: string): App {
         if (!cr || !app.dbConfigs.has(cr)) where(`<${n.name}> needs a config-ref that matches a <db:config>${cr ? ` (no config named '${cr}')` : ''}`)
         const sq = n.children.filter((x) => x.name === 'db:sql')
         if (sq.length !== 1 || !sq[0].text.trim()) where(`<${n.name}> needs exactly one <db:sql> with the SQL text`)
+        // docs (database-connector-examples, Execute Bulk Operations): bulk operations take a list of maps in <db:bulk-input-parameters>
+        const bulkOp = n.name.startsWith('db:bulk-')
+        if (bulkOp && n.children.some((x) => x.name === 'db:input-parameters')) where(`<${n.name}> takes its list of rows in <db:bulk-input-parameters>, not in <db:input-parameters>`)
+        if (!bulkOp && n.children.some((x) => x.name === 'db:bulk-input-parameters')) where(`<db:bulk-input-parameters> belongs to the bulk operations. <${n.name}> takes its values in <db:input-parameters>`)
         break
       }
       case 'os:store': case 'os:retrieve': case 'os:contains': case 'os:remove': if (!n.attrs.key) where(`<${n.name}> needs a key`); break
@@ -705,13 +709,13 @@ export class Runtime {
 
   /**
    * Database connector. Docs (db-connector reference): select -> Array of Object; insert/update -> Statement Result {affectedRows, generatedKeys};
-   * bulk operations take a list of maps and return an Array of Number; a bulk failure throws one error. `target` stores the output in a variable.
+   * bulk operations take a list of maps in <db:bulk-input-parameters> and return an Array of Number; a bulk failure throws one error. `target` stores the output in a variable.
    */
   private dbOp(n: XNode, ev: Ev, c: Ctx, st: Step) {
     const a = n.attrs, bulk = n.name.startsWith('db:bulk-'), isSelect = n.name === 'db:select'
     const sql = this.exprText(n.children.find((x) => x.name === 'db:sql'), ev, c)
     if (typeof sql !== 'string') throw new MuleErr('MULE:EXPRESSION', `The SQL of <${n.name}> must evaluate to a string, but it is ${sql === null || sql === undefined ? 'null' : typeof sql}`)
-    const pn = n.children.find((x) => x.name === 'db:input-parameters')
+    const pn = n.children.find((x) => x.name === (bulk ? 'db:bulk-input-parameters' : 'db:input-parameters'))
     const given = pn ? this.exprText(pn, ev, c) : undefined
     const kind = (v: unknown) => (v === null || v === undefined ? 'null' : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : typeof v)
     const wrap = <T,>(f: () => T): T => { try { return f() } catch (e) { if (e instanceof DbError) throw new MuleErr(e.type, e.message); throw e } }
@@ -720,9 +724,10 @@ export class Runtime {
     if (['SELECT', 'INSERT', 'UPDATE', 'DELETE'].includes(verb) && isSelect !== (verb === 'SELECT')) throw new MuleErr('DB:QUERY_EXECUTION', isSelect ? `<db:select> needs a SELECT statement. Use <db:insert>, <db:update> or <db:delete> for ${verb}.` : `<${n.name}> cannot run a SELECT statement. Use <db:select>.`)
     let out: unknown
     if (bulk) {
-      if (!Array.isArray(given)) throw new MuleErr('MULE:EXPRESSION', `<${n.name}> needs <db:input-parameters> to be a list of objects, one per row, for example #[payload]; it received ${kind(given)}`)
-      // simplification: the simulator undoes the whole batch when one row fails (a real database decides this itself); the connector throws one error either way
-      out = wrap(() => this.db.transaction(() => given.map((r) => Number(this.db.run(sql, (r ?? {}) as DbRow)))))
+      if (!Array.isArray(given)) throw new MuleErr('MULE:EXPRESSION', `<${n.name}> needs <db:bulk-input-parameters> to be a list of objects, one per row, for example #[payload]; it received ${kind(given)}`)
+      // docs: when one row fails the connector throws a single error, and it is up to the driver to stop or to carry on with the other rows.
+      // simplification: the simulator stops at the first failing row and keeps the rows before it (the other driver behaviour is not modelled)
+      out = wrap(() => given.map((r) => Number(this.db.run(sql, (r ?? {}) as DbRow))))
       const counts = out as number[]; st.note = `${counts.length} statement${counts.length === 1 ? '' : 's'}, ${counts.reduce((x, y) => x + y, 0)} row${counts.reduce((x, y) => x + y, 0) === 1 ? '' : 's'} affected`
     } else {
       if (given !== undefined && given !== null && (typeof given !== 'object' || Array.isArray(given))) throw new MuleErr('MULE:EXPRESSION', `<db:input-parameters> of <${n.name}> must be an object such as #[{ id: payload.id }]; it is ${kind(given)}`)
