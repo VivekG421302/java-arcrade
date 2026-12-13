@@ -732,7 +732,13 @@ export class Runtime {
     } else {
       if (given !== undefined && given !== null && (typeof given !== 'object' || Array.isArray(given))) throw new MuleErr('MULE:EXPRESSION', `<db:input-parameters> of <${n.name}> must be an object such as #[{ id: payload.id }]; it is ${kind(given)}`)
       const r = wrap(() => this.db.run(sql, (given ?? {}) as DbRow))
-      if (isSelect) { out = r; st.note = `${(r as DbRow[]).length} row${(r as DbRow[]).length === 1 ? '' : 's'}` }
+      if (isSelect && a.maxRows !== undefined) {
+        // docs (Query a Database): Max rows limits how many rows the select returns. Simplification: whole numbers from 1 up (the docs do not say what 0 means)
+        const m = Number(this.expr(a.maxRows, ev, c, n))
+        if (!Number.isInteger(m) || m < 1) throw new MuleErr('MULE:EXPRESSION', `maxRows of <db:select> must be a whole number of at least 1, but it is ${a.maxRows}`)
+        out = (r as DbRow[]).slice(0, m)
+        st.note = `${(out as DbRow[]).length} of ${(r as DbRow[]).length} rows (maxRows ${m})`
+      } else if (isSelect) { out = r; st.note = `${(r as DbRow[]).length} row${(r as DbRow[]).length === 1 ? '' : 's'}` }
       else { out = { affectedRows: r, generatedKeys: {} }; st.note = `${r} row${r === 1 ? '' : 's'} affected` }
     }
     if (a.target) ev.vars[a.target] = out; else { ev.payload = out; ev.mediaType = 'application/json' }

@@ -295,6 +295,8 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
     flow('drop', '/drop', '<db:delete config-ref="DB"><db:sql>DELETE FROM users WHERE id = :id</db:sql><db:input-parameters>#[{ id: attributes.queryParams.id }]</db:input-parameters></db:delete>'),
     flow('bulk', '/bulk', '<db:bulk-insert config-ref="DB" target="counts"><db:sql>INSERT INTO users (id, name, city) VALUES (:id, :name, :city)</db:sql><db:bulk-input-parameters>#[payload]</db:bulk-input-parameters></db:bulk-insert><set-payload value="#[{ counts: vars.counts }]"/>'),
     flow('bulkUp', '/bulk-up', '<db:bulk-update config-ref="DB"><db:sql>UPDATE users SET city = :city WHERE id = :id</db:sql><db:bulk-input-parameters>#[payload]</db:bulk-input-parameters></db:bulk-update>'),
+    flow('capped', '/capped', '<db:select config-ref="DB" maxRows="2"><db:sql>SELECT id FROM users ORDER BY id</db:sql></db:select>'),
+    flow('cappedBad', '/capped-bad', '<db:select config-ref="DB" maxRows="lots"><db:sql>SELECT id FROM users</db:sql></db:select>'),
     flow('badSql', '/bad', '<db:select config-ref="DB"><db:sql>SELEC * FROM users</db:sql></db:select>'),
     flow('mismatch', '/mismatch', '<db:select config-ref="DB"><db:sql>DELETE FROM users</db:sql></db:select>'),
     flow('missingParam', '/missing', '<db:select config-ref="DB"><db:sql>SELECT * FROM users WHERE id = :id</db:sql></db:select>'),
@@ -306,6 +308,10 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   eq(names(get(rt, '/city', { city: 'Pune' })), [{ id: 1, name: 'Asha' }, { id: 3, name: 'Chen' }], 'db:select returns an array of objects, filtered by a bound parameter')
   const sel = get(rt, '/city', { city: 'Pune' }).steps.find((x) => x.kind === 'db:select')
   eq([sel.note, sel.thread], ['2 rows', 'io'], 'trace: select step note and io thread')
+  // maxRows (docs: Query a Database, Fetch size and Max rows)
+  eq(names(get(rt, '/capped')), [{ id: 1 }, { id: 2 }], 'maxRows="2" returns only the first two rows')
+  eq(get(rt, '/capped').steps.find((x) => x.kind === 'db:select').note, '2 of 3 rows (maxRows 2)', 'the trace says how many rows maxRows cut')
+  eq(get(rt, '/capped-bad').steps.find((x) => x.status === 'error').error.type, 'MULE:EXPRESSION', 'a maxRows that is not a number fails loudly')
   // injection: concatenation vs parameters (docs: do not write SELECT ... = #[payload]; input parameters protect against SQL injection)
   const evil = "x' OR '1'='1"
   eq(names(get(rt, '/by-name', { name: evil })).length, 3, 'concatenated input changes the query and returns every row')
