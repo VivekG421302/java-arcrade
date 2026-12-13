@@ -1243,41 +1243,61 @@ Each iteration sees one item, and the payload after the scope is the original on
 
 The results come back as an array in the original order, even if item 3 finished first.
 
-**Batch Job:** for *large* volumes (thousands to millions) with chunked processing, load-and-phase semantics (`onComplete` reports statistics), and built-in failure handling:
+**Batch Job:** for *large* volumes (thousands to millions) with chunked processing, three phases (Load and Dispatch, Process, On Complete, which reports statistics), and built-in failure handling:
 
 ```xml
 <batch:job jobName="sync-customers-batch" maxFailedRecords="10">
-    <batch:process-records >
+    <batch:process-records>
         <batch:step name="validate">
             <choice>
                 <when expression="#[payload.email == null]">
-                    <batch:set-record-variable variableName="valid" value="#[false]"/>
+                    <set-variable variableName="valid" value="#[false]"/>
                 </when>
                 <otherwise>
-                    <batch:set-record-variable variableName="valid" value="#[true]"/>
+                    <set-variable variableName="valid" value="#[true]"/>
                 </otherwise>
             </choice>
         </batch:step>
-        <batch:step name="push-to-crm" acceptPolicy="ONLY_SUCCESS" filter-expression="#[recordVars.valid == true]">
+        <batch:step name="push-to-crm" acceptExpression="#[vars.valid == true]">
             <salesforce:create config-ref="Salesforce_Config" type="Contact">
                 <salesforce:records>#[ [{ Name: payload.name, Email: payload.email }] ]</salesforce:records>
             </salesforce:create>
         </batch:step>
+        <batch:step name="report-failures" acceptPolicy="ONLY_FAILURES">
+            <logger level="WARN" message="#['Could not sync a record: ' ++ Batch::getLastError().description]"/>
+        </batch:step>
     </batch:process-records>
     <batch:on-complete>
-        <logger level="INFO" message="#['Batch finished: loaded=' ++ payload.loadedRecords ++ ' failed=' ++ payload.failedRecords ++ ' processed=' ++ payload.processedRecords]"/>
+        <logger level="INFO" message="#['Batch finished: loaded=' ++ (payload.loadedRecords as String) ++ ' failed=' ++ (payload.failedRecords as String) ++ ' processed=' ++ (payload.processedRecords as String)]"/>
     </batch:on-complete>
 </batch:job>
 ```
 
-Batch steps execute over record *groups*; `acceptPolicy="ONLY_FAILURE"` routes failures to a dedicated step; block sizes auto-tune.
+Mule splits the input into **records**, queues them, and hands them to the steps in blocks of `blockSize` (100 by default). Each step decides which records it takes:
+
+| `acceptPolicy` | The step takes |
+| --- | --- |
+| `NO_FAILURES` (the default) | only records that have not failed in an earlier step |
+| `ONLY_FAILURES` | only records that failed in an earlier step, to report or repair them |
+| `ALL` | every record |
+
+`acceptExpression` is checked after the policy and must return `true` for the record to be taken. (Mule 3's `filter-expression`, `recordVars` and `batch:commit` became `acceptExpression`, plain `vars` and `batch:aggregator`.) Things the docs stress:
+
+- **The job runs asynchronously.** The flow carries on, and may finish before the job does. Each record gets a copy of the variables the flow had when the job started; changes made while processing stay with that record and do not reach the flow or `on-complete`. `batchJobInstanceId` is available in every step and in `on-complete`, and attributes are not available inside the job.
+- **`maxFailedRecords` defaults to `0`:** the job stops at the first failed record (instance status `FAILED_PROCESS_RECORDS`) and runs `on-complete`. `-1` never stops. Pick the number on purpose.
+- **The input must be something Mule can split**, such as a JSON array. A String payload fails the whole event with `MULE:EXPRESSION` ("Expecting Array or Object but got String").
+- **`on-complete` receives a report** as its payload: `batchJobInstanceId`, `totalRecords`, `loadedRecords`, `processedRecords`, `successfulRecords`, `failedRecords` and `elapsedTimeInMillis`.
+- **Inside a step** `Batch::isFailedRecord()`, `Batch::isSuccessfulRecord()`, `Batch::getLastError()`, `Batch::getFirstError()`, `Batch::getStepErrors()` and `Batch::failureErrorForStep('name')` tell you whether and why the record failed.
+- **A `batch:aggregator`** with `size` hands a step arrays of that many records (for a bulk insert); with `streaming` it hands over all of them. Set `size` or `streaming`, never both.
+
+> **Try it in the lab:** the **Batch job: import a CSV and keep the rejects** lab turns a CSV import that fails on one bad row into a batch job that imports the good rows, writes the bad ones to `rejects.csv`, and logs the report counts.
 
 > **Imagine:** A postal sorting centre. Millions of parcels are loaded onto a belt, processed in stages by groups, failures are set aside for a special desk, and a final report says how many were delivered and how many were not.
 
 #### The picture: a batch job
 
 ```diagram
-{"n":"L:Load phase: records into the queue:0:0|P:Process phase: steps over record groups:1:0|F:Step for failed records: ONLY_FAILURE:1:1|C:!onComplete: statistics:2:0","e":"L>P:records|P>F:a record fails|P>C:all done|F>C:all done"}
+{"n":"L:Load phase: records into the queue:0:0|P:Process phase: steps over record groups:1:0|F:Step for failed records: ONLY_FAILURES:1:1|C:!onComplete: statistics:2:0","e":"L>P:records|P>F:a record fails|P>C:all done|F>C:all done"}
 ```
 
 Use a batch job to sync data in volume. It is not meant for answering an API request that is waiting for a response.
@@ -2361,7 +2381,7 @@ Routers and batch jobs fail differently from an ordinary flow, so each needs its
 Without the `try`, route 2 would fail the whole router with `MULE:COMPOSITE_ROUTING` and the API would return 500, even though a partial result was acceptable.
 
 - **Scatter-Gather:** failing route by default fails the whole router with `MULE:COMPOSITE_ROUTING`. Wrap risky routes in `<try>` with `on-error-continue` producing a fallback payload so the aggregation succeeds. Alternatively handle the composite error at flow level and inspect `error.childErrors`.
-- **Batch:** failed records are counted and optionally routed to a failure step (`acceptPolicy="ONLY_FAILURE"`) — batch never "throws" mid-job; inspect `batch:on-complete` statistics.
+- **Batch:** a failing record does not throw into the flow, because the job runs on its own after the flow has moved on. The record is marked failed and counted, and later steps skip it unless they use `acceptPolicy="ONLY_FAILURES"` (or `ALL`), where `Batch::getLastError()` describes the error. Decide the limit on purpose: `maxFailedRecords` defaults to `0`, so the first failed record stops the whole job, while `-1` never stops. `batch:on-complete` runs either way and receives the report (`successfulRecords`, `failedRecords`, ...). A payload that cannot be split into records fails the event itself with `MULE:EXPRESSION`.
 - **Transactions:** `on-error-propagate` inside a transactional scope rolls back; `on-error-continue` commits what succeeded up to the handler. Choose deliberately per business rule.
 
 ### 8.8 Try Scope as Local Handler
