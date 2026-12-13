@@ -25,6 +25,7 @@ export const PRESETS: Record<string, Preset[]> = {
     { name: 'New order, key k-2', method: 'POST', path: '/orders', headers: `${J}\nIdempotency-Key: k-2`, body: '{ "customerId": "C-1001", "total": 10 }' },
   ],
   'csv-importer': [],
+  'csv-batch': [],
   'flaky-payments': [{ name: 'Pay 10', method: 'POST', path: '/pay', headers: J, body: '{ "amount": 10 }' }],  'reliable-intake': [{ name: 'Publish a good order', method: 'POST', path: '/orders', headers: J, body: '{ "customerId": "C-1001", "total": 25 }' }, { name: 'Publish an order without customerId', method: 'POST', path: '/orders', headers: J, body: '{ "total": 5 }' }],
   'poison-message': [{ name: 'Publish a good order', method: 'POST', path: '/orders', headers: J, body: '{ "customerId": "C-1001", "total": 25 }' }, { name: 'Publish an order without customerId', method: 'POST', path: '/orders', headers: J, body: '{ "total": 5 }' }],
   'idempotent-consumer': [{ name: 'Publish an order (message id m-1)', method: 'POST', path: '/orders', headers: `${J}\nx-message-id: m-1`, body: '{ "customerId": "C-1001", "total": 25 }' }],

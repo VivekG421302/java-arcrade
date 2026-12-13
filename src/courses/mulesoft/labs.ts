@@ -411,6 +411,60 @@ ${solved ? `    <db:select config-ref="Database_Config" target="existing">
   </flow>`
 const L17 = project('idempotent-insert', muleDb(IDEMP_INSERT(false)))
 
+// ================================================================= 18. Batch: a CSV import with a rejects file
+const BATCH_NS = 'xmlns:batch="http://www.mulesoft.org/schema/mule/batch"' // the namespace shown in a third-party article; the docs pages read do not show the declaration
+const muleBatch = (body: string, configs: string) => mule(body, configs).replace('xmlns:file=', `${BATCH_NS} xmlns:file=`)
+const BAD_CSV = 'customerId,total\nC-1001,10\nC-1002,20.5\nC-1003,abc\nC-1004,7\nC-1005,\n'
+const BATCH_IMPORT = (solved: boolean) => `
+  <flow name="csv-batch-flow">
+    <file:listener config-ref="File_config" directory="inbox" moveToDirectory="processed"/>
+    <logger level="INFO" message="#['New file: ' ++ attributes.fileName]"/>
+${solved ? `    <!-- a fresh rejects file with a header line for every import -->
+    <file:write config-ref="File_config" path="rejects/rejects.csv" mode="OVERWRITE">
+      <file:content>#['customerId,total,error\\n']</file:content>
+    </file:write>
+    <batch:job jobName="csvOrdersJob" maxFailedRecords="-1">
+      <batch:process-records>
+        <batch:step name="createOrder">
+          <ee:transform>
+            <ee:message>
+              <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ customerId: payload.customerId, total: payload.total as Number }]]></ee:set-payload>
+            </ee:message>
+          </ee:transform>
+          <http:request config-ref="Orders" method="POST" path="/orders"/>
+        </batch:step>
+        <batch:step name="writeReject" acceptPolicy="ONLY_FAILURES">
+          <file:write config-ref="File_config" path="rejects/rejects.csv" mode="APPEND">
+            <file:content>#[payload.customerId ++ ',' ++ payload.total ++ ',"' ++ Batch::getLastError().description ++ '"\\n']</file:content>
+          </file:write>
+        </batch:step>
+      </batch:process-records>
+      <batch:on-complete>
+        <logger level="INFO" message="#['Imported ' ++ (payload.successfulRecords as String) ++ ', rejected ' ++ (payload.failedRecords as String)]"/>
+      </batch:on-complete>
+    </batch:job>` : `    <!-- TODO: one bad row makes this whole file fail, so none of the good rows are imported.
+         Use a batch job so that every row is handled on its own:
+         1. a batch:step that converts the row (total as Number) and POSTs it to the Orders system
+         2. a second step with acceptPolicy="ONLY_FAILURES" that appends the failed row and its error to rejects/rejects.csv
+         3. a batch:on-complete that logs "Imported N, rejected M" from the report
+         Remember maxFailedRecords: the default stops the job at the first failed record. -->
+    <ee:transform>
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map { customerId: $.customerId, total: $.total as Number }]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <foreach>
+      <http:request config-ref="Orders" method="POST" path="/orders"/>
+    </foreach>`}
+  </flow>`
+const L18 = project('csv-batch', muleBatch(BATCH_IMPORT(false), FILE_CFG + req('Orders', 8083)))
+
 export const LABS: Lab[] = [
   {
     id: 'hello-mule', title: 'Hello Mule', level: 'Beginner', modules: [3, 5], ...L1, openFile: at(L1.root, 'hello-mule'),
@@ -661,6 +715,23 @@ export const LABS: Lab[] = [
       { title: 'The same customer again answers already-exists, with no second row', check: (c) => deployedOr(c, () => { const r = post(c, '/customers', { id: 101, name: 'Meera' }); const b = json(r.body); const n = dbRows(c, 'customers').filter((x) => x.id === 101).length; return { ok: r.status === 200 && b?.status === 'already-exists' && n === 1, msg: `Got ${r.status} ${show(r.body)}, and the table has ${n} row(s) with id 101. Expected 200 with status already-exists and still one row.` } }) },
       { title: 'An existing customer is never overwritten', check: (c) => deployedOr(c, () => { const r = post(c, '/customers', { id: 100, name: 'Someone else' }); const b = json(r.body); const name = dbRows(c, 'customers').find((x) => x.id === 100)?.name; return { ok: b?.status === 'already-exists' && name === 'Asha', msg: `Got ${show(r.body)}, and customer 100 is now named ${show(name)}. It must stay Asha: this is insert-if-absent, not an update.` } }) },
       { title: 'With the database down the answer is an error, not already-exists', check: (c) => deployedOr(c, () => { c.rt.db.up = false; const r = post(c, '/customers', { id: 102, name: 'Dev' }); c.rt.db.up = true; const b = json(r.body); return { ok: r.status >= 500 && b?.status !== 'already-exists' && b?.status !== 'created', msg: `With the database stopped the answer was ${r.status} ${show(r.body)}. Only a customer that really exists may be answered already-exists.` } }) },
+    ],
+  },
+  {
+    id: 'csv-batch', title: 'Batch job: import a CSV and keep the rejects', level: 'Advanced', modules: [5, 8], ...L18, files: { ...L18.files, [`${HOME}/samples/orders-with-errors.csv`]: BAD_CSV }, openFile: at(L18.root, 'csv-batch'),
+    summary: 'A CSV with two bad rows makes the whole import fail. Process it record by record and keep the rows that failed.',
+    goal: 'Import the three good rows, write the two bad rows with their error to `rejects/rejects.csv`, and log `Imported 3, rejected 2` from the batch report.',
+    learn: ['A `batch:job` splits its input into **records** and runs each record through its `batch:step`s on its own, so one bad record does not sink the file. The job runs **after** the flow has finished with the message (the trace shows the instance after the listener).', '`maxFailedRecords` defaults to **0**: the first failed record stops the whole instance. `-1` keeps going whatever fails.', 'A step with `acceptPolicy="ONLY_FAILURES"` receives only the records that failed in an earlier step, and `Batch::getLastError().description` says why. The default policy, `NO_FAILURES`, skips them.', '`batch:on-complete` receives a **report** as its payload (`successfulRecords`, `failedRecords`, `totalRecords`, `batchJobInstanceId`). Changes made to variables while processing do not reach it, and attributes are not available inside the job at all.'],
+    hints: ['Open the Logs tab after the starter runs: the whole file fails on `abc`, and the good rows are never imported.', 'Put the `ee:transform` and the `http:request` inside `<batch:step name="createOrder">`, inside `<batch:process-records>`, inside `<batch:job jobName="csvOrdersJob" maxFailedRecords="-1">`.', 'Add a second step with `acceptPolicy="ONLY_FAILURES"` and a `file:write` with `mode="APPEND"` to `rejects/rejects.csv`, and a `batch:on-complete` with a `logger` that uses `payload.successfulRecords` and `payload.failedRecords`.'],
+    trace: 'Open the trace after a poll: the instance appears after the listener finished. Each step shows how many records it accepted, and the trace keeps only the first two records of a step.',
+    server: { '/srv/mule/.keep': '' }, serverDirs: ['/srv/mule/inbox', '/srv/mule/processed', '/srv/mule/rejects'],
+    solution: { [at(L18.root, 'csv-batch')]: muleBatch(BATCH_IMPORT(true), FILE_CFG + req('Orders', 8083)) },
+    steps: [
+      { title: 'A CSV with bad rows is processed without the whole file failing', check: (c) => deployedOr(c, () => { c.server.write('/srv/mule/inbox/orders-with-errors.csv', BAD_CSV); const runs = c.rt.poll(); return { ok: runs.length === 1 && runs[0].ok, msg: runs.length ? `The flow failed: ${runs[0].error?.type} ${runs[0].error?.description}` : 'The listener did not pick up the file. Check the directory attribute.' } }) },
+      { title: 'Every good row became one order (three orders, not five)', check: (c) => deployedOr(c, () => ({ ok: sys(c, 'orders-api').calls === 3, msg: `The Orders system received ${sys(c, 'orders-api').calls} call(s). The file has 3 good rows and 2 bad ones.${sys(c, 'orders-api').calls > 0 && sys(c, 'orders-api').calls < 3 ? ' If the good rows after the first bad one are missing, check maxFailedRecords: the default, 0, stops the job at the first failed record.' : ''}` })) },
+      { title: 'The bad rows are in rejects/rejects.csv and the good rows are not', check: (c) => deployedOr(c, () => { const t = c.server.read('/srv/mule/rejects/rejects.csv') ?? ''; const bad = ['C-1003', 'C-1005'].every((id) => t.includes(id)), good = ['C-1001', 'C-1002', 'C-1004'].some((id) => t.includes(id)); return { ok: bad && !good, msg: t ? `rejects.csv holds ${show(t)}. It must list C-1003 and C-1005 and none of the good rows.` : 'There is no rejects/rejects.csv yet. Write the failed rows with file:write in an ONLY_FAILURES step.' } }) },
+      { title: 'The log says how many rows were imported and rejected', check: (c) => deployedOr(c, () => { const lines = c.rt.logs.map((l) => l.msg); const hit = lines.some((m) => /imported\D*3/i.test(m) && /rejected\D*2/i.test(m)); return { ok: hit, msg: 'No log line says "Imported 3" and "rejected 2". Build it in batch:on-complete from payload.successfulRecords and payload.failedRecords, not from numbers you typed.' } }) },
+      { title: 'The file moved from inbox to processed', check: (c) => deployedOr(c, () => ({ ok: !c.server.exists('/srv/mule/inbox/orders-with-errors.csv') && c.server.exists('/srv/mule/processed/orders-with-errors.csv'), msg: 'The file must leave inbox and appear in processed. Keep moveToDirectory on the listener.' })) },
     ],
   },
 ]
