@@ -56,7 +56,8 @@ engine/             Framework-free simulator (no React)
   ci.ts             Stage 7: git history, pipeline runs, secrets, registry
   workflow.ts       the GitHub-Actions-style pipeline runner
   gitcmds.ts        git and gh
-  stage7world.ts    Stage 7 file texts (world builder in 7b)
+  stage7world.ts    enterStage7, Stage 7 file texts, the CI incident builders
+  cifacts.ts        derived facts for the CI lab rules
   stage6world.ts    enterStage6, the finished city builder, the cloud incident builders
   yaml.ts           YAML subset parser/dumper
   compose.ts        docker-compose loader, validator, config renderer, up/down
@@ -138,7 +139,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 6b (done):** `stage6world.ts` (`enterStage6`, `buildCity`, incidents `sgBlocked()`, `poolExhausted()`, `azFailure()`), in-instance shop tools (`shop-update`, `loadtest`, `journalctl`, Hikari metrics via `curl`), `s3 presign` / `head-object`, cloud badges and edges (`cloudBadges`, `cloudEdgeState`), Stage 6 derived facts. Verifier: 703 checks.
 - **Phase 6c (done, Stage 6 is live):** `data/stage6.ts` (labs 6.1 to 6.3, chaos 6.1 to 6.3, quiz, gate), `cloudVars` preloads ids into the terminal on incidents. Verifier: 806 checks.
 - **Phase 7a (done, engine only):** `ci.ts` (git history, runs, secrets, registry, `bugsOf`), `workflow.ts` (the pipeline runner with needs / skip / secrets masking / smoke test + rollback), `gitcmds.ts` (`git` and `gh`), registry images and `pull_policy` in `docker.ts` / `compose.ts`, block scalars in `yaml.ts`. Verifier: 843 checks.
-- **Next:** Phase 7b (`enterStage7` + incidents + derived facts + badges), then 7c (content). See HANDOFF section 4.
+- **Phase 7b (done):** `stage7world.ts` (`enterStage7`, incidents `missingSecrets()`, `staleLatest()`, `brokenRelease()`), `cifacts.ts`, CI badges and edges. Verifier: 875 checks.
+- **Next:** Phase 7c (content `data/stage7.ts`, playground, catalog `live: true`, Tracker walkthrough). See HANDOFF section 4.
 
 ## MuleSoft course (`content/mulesoft/`, `src/courses/mulesoft/`)
 
