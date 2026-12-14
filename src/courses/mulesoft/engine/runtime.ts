@@ -406,6 +406,12 @@ export class Runtime {
     try { return runDataWeave(script, this.bindings(ev, c)) }
     catch (e) { if (e instanceof DwError) throw new MuleErr('MULE:EXPRESSION', `${e.message}${e.line ? ` (script line ${e.line})` : ''}`); throw e }
   }
+  /**
+   * A DataWeave script in an ee: element may have no header at all: the APIkit scaffold writes `<ee:set-variable variableName="httpStatus">400</ee:set-variable>`
+   * (docs: APIkit error handling reference). The shared interpreter wants a header, so a script with no `%dw` line and no `---` line gets the default one.
+   * A script that has a header but no `---` still fails, as in DataWeave. The default output when no header is written (json here) is not in the docs read.
+   */
+  private eeScript(text: string): string { return /^\s*%dw\b/.test(text) || /^\s*---\s*$/m.test(text) ? text : `%dw 2.0\noutput application/json\n---\n${text}` }
   /** Attribute or text: `#[expression]` is evaluated, anything else is a literal. */
   private expr(raw: string | undefined, ev: Ev, c: Ctx, node: XNode): unknown {
     if (raw === undefined) return undefined
@@ -517,10 +523,10 @@ export class Runtime {
         const msg = n.children.find((x) => x.name === 'ee:message')
         const sp = msg?.children.find((x) => x.name === 'ee:set-payload')
         const out: { kind: string; name?: string; r: { value: unknown; mime: string; output: string } }[] = []
-        if (sp) out.push({ kind: 'payload', r: this.dw(sp.text.trim(), ev, c, sp) })
+        if (sp) out.push({ kind: 'payload', r: this.dw(this.eeScript(sp.text.trim()), ev, c, sp) })
         const sa = msg?.children.find((x) => x.name === 'ee:set-attributes')
-        if (sa) out.push({ kind: 'attributes', r: this.dw(sa.text.trim(), ev, c, sa) })
-        for (const v of n.children.find((x) => x.name === 'ee:variables')?.children ?? []) if (v.name === 'ee:set-variable') out.push({ kind: 'var', name: v.attrs.variableName, r: this.dw(v.text.trim(), ev, c, v) })
+        if (sa) out.push({ kind: 'attributes', r: this.dw(this.eeScript(sa.text.trim()), ev, c, sa) })
+        for (const v of n.children.find((x) => x.name === 'ee:variables')?.children ?? []) if (v.name === 'ee:set-variable') out.push({ kind: 'var', name: v.attrs.variableName, r: this.dw(this.eeScript(v.text.trim()), ev, c, v) })
         for (const o of out) {
           if (o.kind === 'payload') { if (/json/.test(o.r.mime)) { ev.payload = o.r.value; ev.mediaType = 'application/json' } else { ev.payload = o.r.output; ev.mediaType = o.r.mime } }
           else if (o.kind === 'attributes') ev.attributes = o.r.value

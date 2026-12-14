@@ -437,6 +437,21 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   ok(bp(f1('<batch:job jobName="J"><batch:process-records><batch:step name="s"/><batch:step name="s"/></batch:process-records></batch:job>')).some((m) => m.includes("Two batch steps are called 's'")), 'duplicate step names are a problem')
   ok(bp(f1('<batch:job jobName="J" maxFailedRecords="-5"><batch:process-records><batch:step name="s"/></batch:process-records></batch:job>')).some((m) => m.includes('maxFailedRecords must be')), 'maxFailedRecords below -1 is a problem')
 }
+// ---- 7j. ee:transform scripts without a header (docs: the APIkit scaffold writes <ee:set-variable variableName="httpStatus">400</ee:set-variable>)
+{
+  const { rt, d } = boot(wrap(`<flow name="hl"><http:listener config-ref="L" path="/hl"/>
+  <ee:transform><ee:message><ee:set-payload>payload.name ++ "!"</ee:set-payload></ee:message><ee:variables><ee:set-variable variableName="httpStatus">400</ee:set-variable></ee:variables></ee:transform>
+  <set-payload value="#[{ status: vars.httpStatus, kind: typeOf(vars.httpStatus), body: payload }]"/></flow>`))
+  ok(d.ok, 'header-less ee:transform app deploys: ' + JSON.stringify(d.problems))
+  const r = rt.request({ method: 'POST', path: '/hl', body: JSON.stringify({ name: 'Asha' }), headers: { 'content-type': 'application/json' } })
+  eq(JSON.parse(r.body || '{}'), { status: 400, kind: 'Number', body: 'Asha!' }, 'a script with no header works in ee:set-variable and ee:set-payload, and 400 is a number')
+  const bad = boot(wrap(`<flow name="h2"><http:listener config-ref="L" path="/h2"/><ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+payload]]></ee:set-payload></ee:message></ee:transform></flow>`))
+  const br = get(bad.rt, '/h2')
+  ok(br.status === 500 && br.error && br.error.type === 'MULE:EXPRESSION' && /--- line/.test(br.error.description), 'a script with a header but no --- line still fails, as in DataWeave: ' + JSON.stringify(br.error))
+}
+
 // ---- 7k. APIkit-lite router (docs: APIkit 4 scaffolding reference, error handling reference, module reference, apikit-workflow-convert-existing)
 {
   const RAML = `#%RAML 1.0
