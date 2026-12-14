@@ -2919,19 +2919,24 @@ The `env` property picks the file at start-up, and passwords come from `${secure
 
 ### 10.7 Anypoint CLI
 
+Anypoint CLI 4.x is a command-line tool you run in scripts and pipelines. Its command is `anypoint-cli-v4`, and a command is written as `anypoint-cli-v4 [command] [parameters] [flags]`. The words of a command can be separated by a colon or a space, so `runtime-mgr:application:list` and `runtime-mgr application list` are the same command.
+
 ```bash
-# configure once
-anypoint-cli-v4 conf set --clientId=$AP_CLIENT_ID --clientSecret=$AP_CLIENT_SECRET
+# authenticate once with a Connected App: one setting per command, saved in the CLI's credentials file
+anypoint-cli-v4 conf client_id $AP_CLIENT_ID
+anypoint-cli-v4 conf client_secret $AP_CLIENT_SECRET
+anypoint-cli-v4 conf organization $AP_ORG_ID     # optional: defaults to your main organization
 
-# deploy
-anypoint-cli-v4 runtime-mgr cloudhub2 application deploy \
-  --environment Sandbox orders-process-api-sandbox \
-  target/my-app-1.0.0-mule-application.jar
+# in a pipeline you can use environment variables instead of a file
+export ANYPOINT_CLIENT_ID=... ANYPOINT_CLIENT_SECRET=... ANYPOINT_ORG=... ANYPOINT_ENV=Sandbox
 
-# runtime ops
-anypoint-cli-v4 runtime-mgr cloudhub2 application list --environment Sandbox
-anypoint-cli-v4 runtime-mgr cloudhub2 application restart orders-process-api-sandbox
-anypoint-cli-v4 runtime-mgr cloudhub2 application logs orders-process-api-sandbox --follow
+# CloudHub 2.0 application commands (--environment picks the environment)
+anypoint-cli-v4 runtime-mgr:application:list --environment Sandbox
+anypoint-cli-v4 runtime-mgr:application:describe <appID> --environment Sandbox
+anypoint-cli-v4 runtime-mgr:application:deploy <appID> <deploymentTargetID> <runtimeVersion> <artifactID> --environment Sandbox
+anypoint-cli-v4 runtime-mgr:application:stop <appID> --environment Sandbox
+anypoint-cli-v4 runtime-mgr:application:start <appID> --environment Sandbox
+anypoint-cli-v4 runtime-mgr:application:logs <appID> <specID> --environment Sandbox
 ```
 
 > **Imagine:** A remote control for the platform. Instead of clicking through the console, you press the same buttons from a script, the same way every time.
@@ -2942,9 +2947,20 @@ anypoint-cli-v4 runtime-mgr cloudhub2 application logs orders-process-api-sandbo
 {"n":"S:Script or pipeline:0:1|C:Anypoint CLI with a Connected App:1:1|R:Runtime Manager: deploy:2:0|A:API Manager: manage instances:2:1|X:Exchange: publish assets:2:2","e":"S>C:|C>R:|C>A:|C>X:"}
 ```
 
-Authenticate with a Connected App so the pipeline survives staff changes.
+Authenticate with a Connected App so the pipeline survives staff changes. The CLI accepts a user name and password, a client ID and secret, or a bearer token (command line only), and MuleSoft's authentication page says the only way to use the CLI is through Connected Apps. Environment variables override the credentials file, and command-line flags override environment variables. If you name no environment, the default is production, so pass `--environment` (or `ANYPOINT_ENV`) on every pipeline command.
 
-CLI also manages API Manager instances, Exchange publishing, and MQ. Use Connected Apps (client credentials) — never user passwords in CI.
+What the CloudHub 2.0 commands do and do not do (CLI for Cloudhub 2.0 page):
+
+| You might expect | What the docs list |
+| --- | --- |
+| A command that takes your local JAR | `deploy` takes an `<artifactID>` **from Exchange**, so publish the application to Exchange first |
+| `application restart` | There is none: `stop` then `start`. Use `modify` to change settings of a deployed application |
+| `logs --follow` | `logs <appID> <specID>` tails the logs of a specification (get the `specID` from `describe`); `download-logs` saves them to a directory |
+| One size for every deployment | `--replicas` (default 1) and `--replicaSize` in vCores (default 0.1) set the size, and `--updateStrategy` is `rolling` (the default) or `recreate` |
+
+To deploy with a Connected App, give the app the CloudHub and Runtime Manager permissions. The `deploy` page prints its arguments in a positional form (above) and also lists `--name`, `--artifactId`, `--deploymentTargetId` and `--runtimeVersion` as flags; the page does not say how the two fit together, so run `anypoint-cli-v4 runtime-mgr:application:deploy --help` before you script it.
+
+The CLI also manages API Manager instances (`api-mgr:*`) and Exchange assets (`exchange:asset:*`). Use Connected Apps (client credentials), never user passwords in CI. In current releases the npm package is named `anypoint-cli-v4-public` (`npm i anypoint-cli-v4-public`); the command you run is still `anypoint-cli-v4`.
 
 ### 10.8 Reference CI/CD Pipeline (Jenkins/GitHub Actions-style stages)
 
