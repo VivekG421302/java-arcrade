@@ -437,6 +437,95 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   ok(bp(f1('<batch:job jobName="J"><batch:process-records><batch:step name="s"/><batch:step name="s"/></batch:process-records></batch:job>')).some((m) => m.includes("Two batch steps are called 's'")), 'duplicate step names are a problem')
   ok(bp(f1('<batch:job jobName="J" maxFailedRecords="-5"><batch:process-records><batch:step name="s"/></batch:process-records></batch:job>')).some((m) => m.includes('maxFailedRecords must be')), 'maxFailedRecords below -1 is a problem')
 }
+// ---- 7k. APIkit-lite router (docs: APIkit 4 scaffolding reference, error handling reference, module reference, apikit-workflow-convert-existing)
+{
+  const RAML = `#%RAML 1.0
+title: Orders
+version: v1
+/orders:
+  get:
+    queryParameters:
+      status:
+        required: true
+        type: string
+    responses:
+      200:
+        body:
+          application/json:
+            example: |
+              [ { "id": 1 } ]
+  post:
+    body:
+      application/json:
+    responses:
+      201:
+  /search:
+    get:
+/ping:
+  get:
+  put:
+`
+  const handlers = (extra = '') => `<error-handler>
+    <on-error-propagate type="APIKIT:BAD_REQUEST"><set-variable variableName="httpStatus" value="#[400]"/><set-payload value="#[{ message: 'Bad request' }]"/></on-error-propagate>
+    <on-error-propagate type="APIKIT:NOT_FOUND"><set-variable variableName="httpStatus" value="#[404]"/><set-payload value="#[{ message: 'Resource not found' }]"/></on-error-propagate>
+    <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED"><set-variable variableName="httpStatus" value="#[405]"/><set-payload value="#[{ message: 'Method not allowed' }]"/></on-error-propagate>
+    <on-error-propagate type="APIKIT:UNSUPPORTED_MEDIA_TYPE"><set-variable variableName="httpStatus" value="#[415]"/><set-payload value="#[{ message: 'Unsupported media type' }]"/></on-error-propagate>
+    <on-error-propagate type="APIKIT:NOT_IMPLEMENTED"><set-variable variableName="httpStatus" value="#[501]"/><set-payload value="#[{ message: 'Not implemented' }]"/></on-error-propagate>${extra}
+  </error-handler>`
+  const MAIN = (h) => `<flow name="api-main"><http:listener config-ref="L" path="/api/*"><http:response statusCode="#[vars.httpStatus default 200]"/><http:error-response statusCode="#[vars.httpStatus default 500]"><http:body>#[payload]</http:body></http:error-response></http:listener>
+  <apikit:router config-ref="api-config"/>${h}</flow>`
+  const IMPL = `<flow name="get:\\orders:api-config"><set-payload value="#[[{ id: 1 }, { id: 2 }]]"/></flow>
+  <flow name="post:\\orders:api-config"><set-payload value="#[{ created: payload.item }]"/></flow>
+  <flow name="get:\\ping:api-config"><set-payload value="pong"/></flow>`
+  const CFG = '<apikit:config name="api-config" api="api.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>'
+  const RES = { '/p/src/main/resources/api/api.raml': RAML }
+  const { rt, d } = boot(wrap(MAIN(handlers()) + IMPL, CFG), { res: RES })
+  ok(d.ok, 'apikit app deploys: ' + JSON.stringify(d.problems))
+  const good = get(rt, '/api/orders', { status: 'open' })
+  eq([good.status, good.body], [200, '[{"id":1},{"id":2}]'], 'a valid request reaches the implementation flow')
+  const rstep = good.steps.find((x) => x.kind === 'apikit:router')
+  ok(rstep && rstep.note.includes('GET /orders') && rstep.note.includes('get:\\orders:api-config'), 'the trace names the flow the router chose: ' + (rstep && rstep.note))
+  ok(good.steps.some((x) => x.flow === 'get:\\orders:api-config'), 'the implementation flow ran')
+  ok('outboundHeaders' in good.steps.find((x) => x.flow === 'get:\\orders:api-config').before.vars, 'the router creates the outbound headers variable (docs: it creates both variables)')
+  // each documented error type, through the main flow's handler (the router sets no status itself)
+  const bad = get(rt, '/api/orders')
+  eq([bad.status, bad.body], [400, '{"message":"Bad request"}'], 'missing required query parameter -> APIKIT:BAD_REQUEST -> 400 through the handler')
+  eq(bad.error && bad.error.type, 'APIKIT:BAD_REQUEST', 'the error type is APIKIT:BAD_REQUEST')
+  ok(!bad.steps.some((x) => x.flow === 'get:\\orders:api-config'), 'a rejected request never reaches the implementation flow')
+  ok(bad.logs.some((l) => l.msg.includes("required query parameter 'status'")), 'the router logs why it rejected the request')
+  eq(get(rt, '/api/nope').status, 404, 'unknown resource -> APIKIT:NOT_FOUND -> 404')
+  eq(rt.request({ method: 'DELETE', path: '/api/orders' }).status, 405, 'method not in the API -> APIKIT:METHOD_NOT_ALLOWED -> 405')
+  eq(post(rt, '/api/orders', 'item=1', { 'content-type': 'text/plain' }).status, 415, 'a body type the API does not list -> APIKIT:UNSUPPORTED_MEDIA_TYPE -> 415')
+  eq(post(rt, '/api/orders', { item: 'pen' }).body, '{"created":"pen"}', 'a JSON body is accepted for a method whose body is application/json')
+  const ni = get(rt, '/api/orders/search')
+  eq([ni.status, ni.body], [501, '{"message":"Not implemented"}'], 'a resource without a flow -> APIKIT:NOT_IMPLEMENTED -> 501')
+  ok(ni.logs.some((l) => l.msg.includes("looked for a flow named 'get:\\orders\\search:api-config'")), 'the log names the flow name the router looked for')
+  eq(get(rt, '/api').status, 404, 'the listener path itself is not a resource')
+  // the router raises errors, it does not choose statuses: with no handler the listener answers 500 with error.description
+  const none = boot(wrap(MAIN('') + IMPL, CFG), { res: RES })
+  const un = get(none.rt, '/api/orders')
+  eq([un.status, un.body], [500, ''], 'without an error handler a router error is a 500 and #[payload] is still empty (the handler is what makes it a 400)')
+  const plain = boot(wrap('<flow name="api-main"><http:listener config-ref="L" path="/api/*"/><apikit:router config-ref="api-config"/></flow>' + IMPL, CFG), { res: RES })
+  const pl = get(plain.rt, '/api/orders')
+  eq([pl.status, pl.body], [500, 'Bad request'], "with the listener's default error response the body is error.description (docs: error-handling)")
+  // spec drift: the config name is part of the flow name
+  const drift = boot(wrap(MAIN(handlers()) + IMPL.replace(/get:\\orders:api-config/, 'get:\\orders:orders-config'), CFG), { res: RES })
+  eq(get(drift.rt, '/api/orders', { status: 'open' }).status, 501, 'a flow named for a different config is not found: 501')
+  // flow-mappings override the naming convention (docs: apikit-workflow-convert-existing)
+  const mapped = boot(wrap(MAIN(handlers()) + IMPL + '<flow name="ping-update"><set-payload value="updated"/></flow>', '<apikit:config name="api-config" api="api.raml"><apikit:flow-mappings><apikit:flow-mapping resource="/ping" action="put" flow-ref="ping-update"/></apikit:flow-mappings></apikit:config>'), { res: RES })
+  ok(mapped.d.ok, 'flow-mappings app deploys: ' + JSON.stringify(mapped.d.problems))
+  eq(rt.request({ method: 'PUT', path: '/api/ping' }).status, 501, 'without a mapping a PUT with no flow is 501')
+  eq(mapped.rt.request({ method: 'PUT', path: '/api/ping' }).body, 'updated', 'an apikit:flow-mapping routes the resource and action to any flow')
+  // Studio-style problems
+  const problems = (xml, res) => boot(wrap(xml, CFG), { res }).d.problems.map((x) => x.message)
+  ok(problems(MAIN(handlers()) + IMPL, {}).some((m) => m.includes("Cannot find the API definition 'api.raml'")), 'a missing API file is a problem')
+  ok(problems(MAIN(handlers()) + IMPL, { '/p/src/main/resources/api/api.raml': '#%RAML 1.0\ntitle: t\n/orders/{id}:\n  get:\n' }).some((m) => m.includes('URI parameter')), 'a URI parameter in a resource is a problem (APIkit-lite: static paths only)')
+  ok(problems(MAIN(handlers()) + IMPL, { '/p/src/main/resources/api/api.raml': '#%RAML 1.0\ntitle: t\n/orders:\n  get:\n    queryParameters:\n      status:\n        type: string\n' }).some((m) => m.includes("'status' must say 'required: true'")), 'a query parameter must say whether it is required')
+  ok(problems(MAIN(handlers()) + IMPL, { '/p/src/main/resources/api/api.raml': '#%RAML 1.0\ntitle: t\ntraits:\n  paged:\n    description: x\n/orders:\n  get:\n' }).some((m) => m.includes("'traits'") && m.includes('not supported')), 'RAML that APIkit-lite does not read is reported, not ignored')
+  ok(problems(wrap('') && '<flow name="x"><http:listener config-ref="L" path="/x"/><apikit:router config-ref="nope"/></flow>', RES).some((m) => m.includes("no config named 'nope'")), 'an unknown apikit config-ref is a problem')
+  ok(problems('<flow name="x"><scheduler/><apikit:router config-ref="api-config"/></flow>', RES).some((m) => m.includes('must run in a flow that starts with an <http:listener>')), 'the router needs an HTTP listener in front of it')
+  ok(boot(wrap(MAIN(handlers()) + IMPL, '<apikit:config name="api-config" api="api.raml"><apikit:flow-mappings><apikit:flow-mapping resource="/ping" action="put" flow-ref="ghost"/></apikit:flow-mappings></apikit:config>'), { res: RES }).d.problems.some((x) => x.message.includes("no flow has that name")), 'a flow-mapping to a missing flow is a problem')
+}
 // ---- 8. foreach, flow-ref, async, until-successful, object store
 {
   const fe = boot(wrap(`<flow name="f"><http:listener config-ref="L" path="/f" allowedMethods="POST"/><foreach><set-variable variableName="last" value="#[payload.id]"/><logger message="#['item $(vars.counter): $(payload.id)']"/></foreach>

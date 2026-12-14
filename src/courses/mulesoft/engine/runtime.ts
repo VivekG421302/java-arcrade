@@ -7,6 +7,7 @@ import { Vfs, base, join, norm } from './vfs'
 import { defaultSystems, type HttpReq, type Service } from './systems'
 import { Apim } from './apim'
 import { Database, DbError, type DbRow } from './db'
+import { parseRaml, type RamlApi } from './raml'
 import { Broker, MqError, type MqMsg, type MqQueue, type QueueDef } from './mq'
 
 // ---------------------------------------------------------------- types
@@ -26,10 +27,15 @@ export interface MqRun extends RunResult { queue: string; messageId: string; del
 
 interface Conn { host: string; port: number; basePath: string }
 export interface FlowDef { name: string; kind: 'flow' | 'sub-flow'; node: XNode; source?: XNode; procs: XNode[]; handler?: XNode; file: string }
+/** One <apikit:config>: the parsed API definition, the two variable names and the explicit flow mappings. */
+export interface ApikitCfg {
+  name: string; api: RamlApi | null; apiFile: string; outName: string; statusName: string
+  mappings: { resource: string; action: string; contentType?: string; flowRef: string; file: string; line: number }[]; file: string; line: number
+}
 export interface App {
   name: string; root: string; flows: Map<string, FlowDef>
   listeners: Map<string, Conn>; requests: Map<string, Conn>; fileCfgs: Map<string, string>
-  props: Record<string, string>; globalHandlers: Map<string, XNode>; defaultHandler?: string; mqConfigs: Set<string>; dbConfigs: Set<string>
+  props: Record<string, string>; globalHandlers: Map<string, XNode>; defaultHandler?: string; mqConfigs: Set<string>; dbConfigs: Set<string>; apikit: Map<string, ApikitCfg>
   autodiscovery?: { apiId: string; flowRef: string; file: string; line: number }
   problems: Problem[]; files: string[]
 }
@@ -46,11 +52,12 @@ export const SUPPORTED = [
   'try', 'error-handler', 'on-error-continue', 'on-error-propagate', 'raise-error', 'async', 'until-successful', 'http:listener', 'http:request',
   'os:store', 'os:retrieve', 'os:contains', 'os:remove', 'anypoint-mq:subscriber', 'anypoint-mq:publish', 'anypoint-mq:ack', 'anypoint-mq:nack', 'file:listener', 'file:read', 'file:write', 'file:move', 'file:delete',
   'db:select', 'db:insert', 'db:update', 'db:delete', 'db:bulk-insert', 'db:bulk-update', 'db:bulk-delete',
-  'batch:job',
+  'batch:job', 'apikit:router',
 ]
 const CONTAINER_ONLY = ['when', 'otherwise', 'route', 'ee:message', 'ee:set-payload', 'ee:set-attributes', 'ee:variables', 'ee:set-variable', 'http:response', 'http:error-response',
   'http:body', 'http:headers', 'http:query-params', 'http:uri-params', 'http:listener-config', 'http:listen-connection', 'http:request-config', 'http:request-connection',
   'file:config', 'file:connection', 'file:content', 'anypoint-mq:config', 'anypoint-mq:connection', 'anypoint-mq:body', 'anypoint-mq:user-properties', 'os:value', 'os:default-value', 'os:config', 'configuration-properties', 'configuration', 'error-mapping', 'api-gateway:autodiscovery', 'db:config', 'db:sql', 'db:input-parameters', 'db:bulk-input-parameters',
+  'apikit:config', 'apikit:flow-mappings', 'apikit:flow-mapping',
   'batch:process-records', 'batch:step', 'batch:aggregator', 'batch:on-complete', 'batch:history', 'batch:expiration',
   'http:basic-authentication']
 const KNOWN = new Set([...SUPPORTED, ...CONTAINER_ONLY, 'mule'])
@@ -98,7 +105,7 @@ function loadProps(text: string, file: string): Record<string, string> {
 const isExpr = (s: string) => /^\s*#\[[\s\S]*\]\s*$/.test(s)
 
 export function compileApp(project: Vfs, root: string): App {
-  const app: App = { name: base(root), root, flows: new Map(), listeners: new Map(), requests: new Map(), fileCfgs: new Map(), props: {}, globalHandlers: new Map(), mqConfigs: new Set(), dbConfigs: new Set(), problems: [], files: [] }
+  const app: App = { name: base(root), root, flows: new Map(), listeners: new Map(), requests: new Map(), fileCfgs: new Map(), props: {}, globalHandlers: new Map(), mqConfigs: new Set(), dbConfigs: new Set(), apikit: new Map(), problems: [], files: [] }
   const problem = (file: string, line: number, message: string) => app.problems.push({ file, line, message })
   const pom = project.read(join(root, 'pom.xml'))
   if (pom) { const m = /<artifactId>([^<]+)<\/artifactId>/.exec(pom.replace(/<parent>[\s\S]*?<\/parent>/, '')); if (m) app.name = m[1].trim() }
@@ -141,6 +148,25 @@ export function compileApp(project: Vfs, root: string): App {
           else if (!cn) problem(file, c.line, `<anypoint-mq:config name="${c.attrs.name}"> needs an <anypoint-mq:connection> with url, clientId and clientSecret`)
           else if (!cn.attrs.clientId || !cn.attrs.clientSecret) problem(file, cn.line, '<anypoint-mq:connection> needs clientId and clientSecret (the Client App ID and secret from the Anypoint MQ console)')
           app.mqConfigs.add(c.attrs.name ?? ''); break
+        }
+        case 'apikit:config': {
+          const name = c.attrs.name, apiAttr = c.attrs.api ?? c.attrs.raml
+          if (!name) { problem(file, c.line, '<apikit:config> needs a name'); break }
+          if (!apiAttr) { problem(file, c.line, `<apikit:config name="${name}"> needs an api attribute: the API definition (RAML) file under src/main/resources/api`); break }
+          if (app.apikit.has(name)) { problem(file, c.line, `Two <apikit:config> elements are named '${name}'`); break }
+          // docs (APIkit module reference): api is a URL or the relative path of a file under src/main/resources/api
+          const apiFile = [join(root, 'src/main/resources/api', apiAttr), join(root, 'src/main/resources', apiAttr)].find((q) => project.read(q) !== null)
+          let api: RamlApi | null = null
+          if (!apiFile) problem(file, c.line, `Cannot find the API definition '${apiAttr}'. APIkit reads the api attribute as a path under src/main/resources/api.`)
+          else { api = parseRaml(project.read(apiFile) ?? ''); for (const rp of api.problems) problem(apiFile, rp.line, rp.message) }
+          const mappings: ApikitCfg['mappings'] = []
+          for (const fm of c.children.find((x) => x.name === 'apikit:flow-mappings')?.children ?? []) {
+            if (fm.name !== 'apikit:flow-mapping') { problem(file, fm.line, `<${fm.name}> is not valid inside <apikit:flow-mappings>`); continue }
+            if (!fm.attrs.resource || !fm.attrs.action || !fm.attrs['flow-ref']) { problem(file, fm.line, '<apikit:flow-mapping> needs resource, action and flow-ref'); continue }
+            mappings.push({ resource: fm.attrs.resource, action: fm.attrs.action.toLowerCase(), contentType: fm.attrs['content-type']?.toLowerCase(), flowRef: fm.attrs['flow-ref'], file, line: fm.line })
+          }
+          app.apikit.set(name, { name, api, apiFile: apiFile ?? apiAttr, outName: c.attrs.outboundHeadersMapName ?? 'outboundHeaders', statusName: c.attrs.httpStatusVarName ?? 'httpStatus', mappings, file, line: c.line })
+          break
         }
         case 'db:config': {
           // docs (database-insert-update-delete): <db:config name><db:my-sql-connection host port user password database/></db:config>. The simulator has one in-memory database, so any db:*-connection is accepted and its settings are not used.
@@ -199,6 +225,12 @@ export function compileApp(project: Vfs, root: string): App {
           const c = app.listeners.get(cr)!
           for (const m of (n.attrs.allowedMethods ?? '*').split(',')) { const key = `${c.port} ${m.trim().toUpperCase()} ${c.basePath}${n.attrs.path}`; if (seenListen.has(key)) where(`Another flow already listens on ${key}`); seenListen.set(key, flow) }
         }
+        break
+      }
+      case 'apikit:router': {
+        const cr = n.attrs['config-ref']
+        if (!cr || !app.apikit.has(cr)) where(`<apikit:router> needs a config-ref that matches an <apikit:config>${cr ? ` (no config named '${cr}')` : ''}`)
+        if (app.flows.get(flow)?.source?.name !== 'http:listener') where('<apikit:router> must run in a flow that starts with an <http:listener>: it routes by the request path')
         break
       }
       case 'file:listener': if (!n.attrs.directory) where('<file:listener> needs a directory'); break
@@ -260,6 +292,7 @@ export function compileApp(project: Vfs, root: string): App {
     n.children.forEach((c) => walk(c, file, flow))
   }
   for (const f of app.flows.values()) { walk(f.node, f.file, f.name); if (f.kind === 'flow' && !f.source && f.node.children.length === 0) problem(f.file, f.node.line, `The flow '${f.name}' is empty`) }
+  for (const k of app.apikit.values()) for (const m of k.mappings) if (!app.flows.has(m.flowRef)) problem(m.file, m.line, `<apikit:flow-mapping> points at flow '${m.flowRef}', but no flow has that name`)
   if (app.defaultHandler && !app.globalHandlers.has(app.defaultHandler)) problem(trees[0]?.file ?? muleDir, 1, `The default error handler '${app.defaultHandler}' does not exist`)
   for (const t of trees) for (const c of t.node.children) if (c.name === 'error-handler') walk(c, t.file, '(global)')
   return app
@@ -406,6 +439,7 @@ export class Runtime {
       case 'anypoint-mq:subscriber': return `anypoint-mq:subscriber ${a.destination} (${(a.acknowledgementMode ?? 'AUTO').toUpperCase()})`
       case 'anypoint-mq:publish': return `anypoint-mq:publish → ${short(a.destination ?? '')}`
       case 'anypoint-mq:ack': case 'anypoint-mq:nack': return `${n.name} ${short(a.ackToken ?? '')}`
+      case 'apikit:router': return `apikit:router ${a['config-ref']}`
       case 'batch:job': return `batch:job ${a.jobName ?? a.name ?? ''}`
       case 'db:select': case 'db:insert': case 'db:update': case 'db:delete': case 'db:bulk-insert': case 'db:bulk-update': case 'db:bulk-delete': return `${n.name} ${short((n.children.find((x) => x.name === 'db:sql')?.text ?? '').replace(/\s+/g, ' ').trim(), 40)}`
       default: return a['doc:name'] ?? n.name + (a.path ? ` ${a.path}` : '')
@@ -588,6 +622,7 @@ export class Runtime {
       }
       case 'db:select': case 'db:insert': case 'db:update': case 'db:delete': case 'db:bulk-insert': case 'db:bulk-update': case 'db:bulk-delete': this.dbOp(n, ev, c, st); break
       case 'batch:job': this.batchJob(n, ev, c, flow, depth, st); break
+      case 'apikit:router': this.apikitRoute(n, ev, c, flow, depth, st); break
       case 'anypoint-mq:publish': {
         const dest = ser(this.expr(a.destination, ev, c, n))
         const bn = n.children.find((x) => x.name === 'anypoint-mq:body'), pn = n.children.find((x) => x.name === 'anypoint-mq:user-properties')
@@ -760,6 +795,40 @@ export class Runtime {
    * Database connector. Docs (db-connector reference): select -> Array of Object; insert/update -> Statement Result {affectedRows, generatedKeys};
    * bulk operations take a list of maps in <db:bulk-input-parameters> and return an Array of Number; a bulk failure throws one error. `target` stores the output in a variable.
    */
+  /**
+   * APIkit router (docs, APIkit 4: scaffolding reference, error handling reference, module reference). It checks the request against the API
+   * definition BEFORE the implementation flow runs and sends it to the flow named `action:\resource:config-name` (or to an <apikit:flow-mapping>).
+   * Errors: APIKIT:NOT_FOUND, METHOD_NOT_ALLOWED, UNSUPPORTED_MEDIA_TYPE, BAD_REQUEST and, when no flow exists for the resource, NOT_IMPLEMENTED.
+   * The router raises the error; the HTTP status comes only from the main flow's error handler (the router sets none).
+   */
+  private apikitRoute(n: XNode, ev: Ev, c: Ctx, flow: FlowDef, depth: number, st: Step) {
+    const cfg = this.app!.apikit.get(n.attrs['config-ref'])!
+    if (!cfg.api) throw new MuleErr('MULE:UNKNOWN', `The API definition '${cfg.apiFile}' could not be loaded`)
+    const att = ev.attributes as { method: string; requestPath: string; queryParams: Record<string, string>; headers: Record<string, string> }
+    const lc = flow.source ? this.app!.listeners.get(flow.source.attrs['config-ref']) : undefined
+    const prefix = ((lc?.basePath ?? '') + (flow.source?.attrs.path ?? '')).replace(/\/\*$/, '').replace(/\/{2,}/g, '/').replace(/\/$/, '')
+    let rel = att.requestPath.replace(/\/{2,}/g, '/'); if (prefix && rel.startsWith(prefix)) rel = rel.slice(prefix.length)
+    const segs = rel.split('/').filter(Boolean); rel = '/' + segs.join('/')
+    const method = att.method.toLowerCase(), ct = (att.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()
+    const reject = (type: string, description: string, why: string): never => {
+      st.note = `rejected: ${why}`; this.log(c, ev, 'WARN', `APIkit router: ${why}`, n.path ?? ''); throw new MuleErr(type, description)
+    }
+    const res = cfg.api.resources.get(rel)
+    if (!res || res.methods.size === 0) reject('APIKIT:NOT_FOUND', 'Resource not found', `${rel} is not a resource of ${cfg.apiFile}`)
+    const m = res!.methods.get(method)
+    if (!m) reject('APIKIT:METHOD_NOT_ALLOWED', 'Method not allowed', `${method.toUpperCase()} ${rel} is not defined; the API defines ${[...res!.methods.keys()].map((x) => x.toUpperCase()).join(', ')}`)
+    if (m!.bodyTypes.length && ct && !m!.bodyTypes.includes(ct)) reject('APIKIT:UNSUPPORTED_MEDIA_TYPE', 'Unsupported media type', `${method.toUpperCase()} ${rel} accepts ${m!.bodyTypes.join(', ')}, not ${ct}`)
+    for (const q of m!.query) if (q.required && !(q.name in att.queryParams)) reject('APIKIT:BAD_REQUEST', 'Bad request', `the required query parameter '${q.name}' is missing`)
+    // the flow: an explicit mapping wins, then the naming convention action:\resource:config-name (docs: scaffolding reference)
+    const mapped = cfg.mappings.find((x) => x.resource === rel && x.action === method && (!x.contentType || x.contentType === ct))
+    const expected = `${method}:\\${segs.join('\\')}:${cfg.name}`
+    const target = mapped ? this.app!.flows.get(mapped.flowRef) : this.app!.flows.get(expected)
+    if (!target) reject('APIKIT:NOT_IMPLEMENTED', 'Not implemented', `no flow for ${method.toUpperCase()} ${rel}: looked for a flow named '${expected}'${cfg.mappings.length ? ' and an <apikit:flow-mapping>' : ''}`)
+    if (!(cfg.outName in ev.vars)) ev.vars[cfg.outName] = {} // docs: the router creates the outbound headers map and the status variable
+    st.note = `${method.toUpperCase()} ${rel} → flow ${target!.name}`
+    this.runFlowBody(target!, ev, c, depth + 1)
+  }
+
   private dbOp(n: XNode, ev: Ev, c: Ctx, st: Step) {
     const a = n.attrs, bulk = n.name.startsWith('db:bulk-'), isSelect = n.name === 'db:select'
     const sql = this.exprText(n.children.find((x) => x.name === 'db:sql'), ev, c)
