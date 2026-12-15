@@ -4,6 +4,7 @@ import type { Runtime } from './engine/runtime'
 import type { QueueDef } from './engine/mq'
 import type { Apim, ApimDef } from './engine/apim'
 import type { DbDef } from './engine/db'
+import type { CloudDef } from './engine/cloudhub'
 
 export interface CheckCtx { rt: Runtime; server: Vfs; project: Vfs; deployed: boolean }
 export interface LabStep { title: string; check: (c: CheckCtx) => { ok: boolean; msg: string } }
@@ -21,6 +22,10 @@ export interface Lab {
   solveApim?: (apim: Apim) => void
   /** The tables that exist in the lab's database at the start (and again after Reset data and for every lab check). */
   db?: DbDef
+  /** The Anypoint Platform organization behind anypoint-cli-v4: environments, deployment targets, Exchange assets and the apps that already run. */
+  cloud?: CloudDef
+  /** The commands that solve a lab whose work is done with anypoint-cli-v4. `run` types one command line into the terminal and returns what it printed. */
+  solveCli?: (run: (line: string) => string) => void
   steps: LabStep[]
 }
 

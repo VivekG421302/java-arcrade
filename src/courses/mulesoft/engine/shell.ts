@@ -33,15 +33,18 @@ const PRETTY = (body: string) => { try { return JSON.stringify(JSON.parse(body),
 export class Shell {
   cwd = `${HOME}/${'project'}`
   history: string[] = []
+  /** Shell variables set with `export NAME=value`; `$NAME` is replaced only for names that are set. anypoint-cli-v4 reads ANYPOINT_* from here. */
+  vars: Record<string, string> = {}
   constructor(private env: ShellEnv, cwd: string) { this.cwd = cwd }
   prompt() { return `dev@laptop:${this.cwd.startsWith(HOME) ? '~' + this.cwd.slice(HOME.length) : this.cwd}$` }
   private abs(p: string) { return norm(p.startsWith('~') ? HOME + p.slice(1) : p, this.cwd) }
   private projectRoot(): string | null { let d = this.cwd; for (;;) { if (this.env.local.isFile(join(d, 'pom.xml'))) return d; if (d === '/') return null; d = parentOf(d) } }
 
   run(line: string): ShellOut {
-    const text = line.trim()
-    if (!text) return { out: '' }
-    this.history.push(text)
+    const raw = line.trim()
+    if (!raw) return { out: '' }
+    this.history.push(raw)
+    const text = raw.replace(/\$(?:\{(\w+)\}|(\w+))/g, (m, a, b) => (this.vars[a ?? b] !== undefined ? this.vars[a ?? b] : m))
     // simple redirection: echo "x" > file, echo "x" >> file
     const redir = /^(.*?)\s*(>>|>)\s*(\S+)\s*$/.exec(text)
     if (redir && /^echo\b/.test(text)) {
@@ -106,6 +109,12 @@ export class Shell {
       case 'deploy': case 'run': { const r = this.env.deploy(); return { out: r.ok ? 'Application deployed. Send a request with curl or the Request tab.' : 'DEPLOYMENT FAILED\n' + r.problems.map((p) => `  ${base(p.file)}:${p.line}  ${p.message}`).join('\n') } }
       case 'stop': case 'undeploy': this.env.stop(); return { out: 'Application stopped.' }
       case 'logs': { const n = Number(args[args.indexOf('-n') + 1]) || 20; return { out: this.env.rt.logs.slice(-n).map((l) => `${l.level.padEnd(5)} [${l.thread}] ${l.where ? l.where + ': ' : ''}${l.msg}`).join('\n') || '(no logs yet)' } }
+      case 'export': { for (const t of args) { const k = t.indexOf('='); if (k < 1 || !/^\w+$/.test(t.slice(0, k))) return { out: `export: use NAME=value (got '${t}')` }; this.vars[t.slice(0, k)] = t.slice(k + 1) } return { out: '' } }
+      case 'anypoint-cli-v4': {
+        const cloud = this.env.rt.cloud
+        if (!cloud.def.credentials.clientId) return { out: 'anypoint-cli-v4: this lab has no Anypoint Platform organization to talk to.' }
+        const out = cloud.cli(args, { env: this.vars, fs: L, cwd: this.cwd }); this.env.changed(); return { out }
+      }
       case 'systems': return { out: this.systems(args) }
       case 'poll': { const runs = this.env.rt.poll(); this.env.changed(); if (runs.length) this.env.onRuns?.(runs); return { out: runs.length ? runs.map((r) => `${r.ok ? 'processed' : 'FAILED   '} ${r.file}${r.error ? '  ' + r.error.type : ''}`).join('\n') : 'No new files in the watched directories.' } }
       default: return { out: `${cmd}: command not found. Type 'help' to see what this lab terminal supports.` }
@@ -187,5 +196,6 @@ const HELP = `Files:   ls [-l]  cd  pwd  cat  head/tail -n N  grep [-n -i]  mkdi
 Build:   mvn clean test    mvn clean package    java -version
 Run:     deploy (start the app)   stop   logs [-n 30]   poll (check watched directories)
 Call:    curl [-i] [-X POST] [-H "Name: value"] [-d '{"json":1}'] http://localhost:8081/path
+Platform: anypoint-cli-v4 conf <client_id|client_secret|organization> <value> | runtime-mgr:application:list|describe|deploy|modify|start|stop|logs|download-logs|delete    export NAME=value   (labs with a platform)
 Systems: systems list | down <id> | up <id> | slow <id> | fail <id> <n> | reset      (ids: customers-api, orders-api, inventory-api, payments-api)
 This is a simulated Mule runtime for learning. Type any command above; 'clear' empties the screen.`

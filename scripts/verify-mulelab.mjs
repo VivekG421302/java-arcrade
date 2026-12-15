@@ -437,6 +437,87 @@ const ORD = '<http:request config-ref="O" method="GET" path="/orders"><http:quer
   ok(bp(f1('<batch:job jobName="J"><batch:process-records><batch:step name="s"/><batch:step name="s"/></batch:process-records></batch:job>')).some((m) => m.includes("Two batch steps are called 's'")), 'duplicate step names are a problem')
   ok(bp(f1('<batch:job jobName="J" maxFailedRecords="-5"><batch:process-records><batch:step name="s"/></batch:process-records></batch:job>')).some((m) => m.includes('maxFailedRecords must be')), 'maxFailedRecords below -1 is a problem')
 }
+// ---- 7l. CloudHub 2.0 / Runtime Manager and anypoint-cli-v4 (docs: Anypoint CLI 4.x CLI for Cloudhub 2.0, Authentication; CloudHub 2.0 Updating Apps)
+{
+  const DEF = { credentials: { clientId: 'ci', clientSecret: 'sec' }, environments: ['Sandbox', 'Production'], targets: [{ id: 't1', runtimeVersions: ['4.6.0', '4.9.0'] }],
+    assets: [{ artifactId: 'orders', versions: [{ version: '1.0.0', requires: ['db'] }, { version: '1.1.0', requires: ['db'] }, { version: '1.2.0', requires: ['db', 'batch'] }] }],
+    apps: [{ name: 'orders', env: 'Sandbox', target: 't1', runtimeVersion: '4.6.0', artifactId: 'orders', assetVersion: '1.1.0', replicas: 2, updateStrategy: 'recreate', properties: { db: 'x' } },
+           { name: 'orders', env: 'Production', target: 't1', runtimeVersion: '4.6.0', artifactId: 'orders', assetVersion: '1.0.0', replicas: 1, properties: { db: 'p' } }] }
+  const mk = (env = {}) => { const fs = new Vfs({ '/h/a.properties': '# sandbox\ndb: x\nbatch: 5\n' }); fs.mkdirp('/h/logs'); const c = new E.CloudHub(DEF); const sh = (...a) => c.cli(a, { env, fs, cwd: '/h' }); return { c, fs, sh } }
+  const login = (sh) => { sh('conf', 'client_id', 'ci'); sh('conf', 'client_secret', 'sec') }
+  const has = (s, re, msg) => ok(re.test(s), msg + ' | got: ' + s.slice(0, 160).replace(/\n/g, ' / '))
+  // credentials: flags beat environment variables, which beat the credentials file (docs: Authentication)
+  { const { sh } = mk(); has(sh('runtime-mgr:application:list'), /not logged in/, 'no credentials is an error')
+    sh('conf', 'client_id', 'ci'); sh('conf', 'client_secret', 'nope'); has(sh('runtime-mgr:application:list'), /Unauthorized/, 'wrong secret is rejected')
+    has(sh('conf', 'client_secret'), /\*{4}/, 'the secret is not printed'); has(sh('conf', 'colour', 'red'), /not a setting/, 'conf knows only the documented keys')
+    sh('conf', 'client_secret', 'sec'); has(sh('runtime-mgr:application:list'), /orders/, 'right credentials from conf work') }
+  { const { sh } = mk({ ANYPOINT_CLIENT_ID: 'ci', ANYPOINT_CLIENT_SECRET: 'bad' }); sh('conf', 'client_id', 'ci'); sh('conf', 'client_secret', 'sec')
+    has(sh('runtime-mgr:application:list'), /Unauthorized/, 'environment variables override the credentials file')
+    has(sh('runtime-mgr:application:list', '--client_id', 'ci', '--client_secret', 'sec'), /orders/, 'command-line flags override environment variables') }
+  // default environment is Production (docs); both command spellings (colon or space) are the same command
+  { const { sh } = mk(); login(sh)
+    const prod = sh('runtime-mgr:application:list'), sbx = sh('runtime-mgr', 'application', 'list', '--environment', 'Sandbox')
+    has(prod, /orders\s+Running\s+t1\s+4\.6\.0\s+1 x 0\.1/, 'with no --environment the CLI reads Production'); has(sbx, /orders\s+Running\s+t1\s+4\.6\.0\s+2 x 0\.1/, 'a space separates command words as well as a colon')
+    has(sh('runtime-mgr:application:list', '--environment', 'Nowhere'), /no environment named 'Nowhere'/, 'an unknown environment is an error')
+    has(sh('runtime-mgr:application:describe', 'orders', '--environment', 'Sandbox', '--bogus', '1'), /Nonexistent flag: --bogus/, 'an unknown flag fails loudly')
+    has(sh('runtime-mgr:application:explode'), /not a command this simulator knows/, 'an unknown command fails loudly') }
+  // deploy: positional and flag forms, defaults and the documented rules
+  { const { c, sh } = mk(); login(sh)
+    has(sh('runtime-mgr:application:deploy', 'n1', 't1', '4.6.0', 'orders', '--assetVersion', '1.1.0', '--property', 'db:1'), /configuration \w+ applied \(rolling\)/, 'positional deploy works and defaults to rolling')
+    const a = c.get('n1', 'Production'); eq([a.configs[0].replicas, a.configs[0].replicaSize], [1, 0.1], 'defaults: 1 replica of 0.1 vCores (docs)')
+    has(sh('runtime-mgr:application:deploy', '--name', 'n2', '--deploymentTargetId', 't1', '--runtimeVersion', '4.6.0', '--artifactId', 'orders', '--assetVersion', '1.1.0', '--property', 'db:1', '--environment', 'Sandbox'), /applied/, 'the same four values as flags work')
+    const d = (...x) => sh('runtime-mgr:application:deploy', 'z', 't1', '4.6.0', 'orders', '--assetVersion', '1.1.0', '--property', 'db:1', '--environment', 'Sandbox', ...x)
+    has(d('--replicas', '0'), /above 0/, '--replicas must be above 0 (docs)'); has(d('--clustered'), /at least two replicas/, '--clustered needs two replicas (docs)')
+    has(d('--clustered', '--replicas', '2'), /applied/, 'clustered with two replicas is fine'); has(sh('runtime-mgr:application:deploy', 'z2', 't1', '4.6.0', 'orders', '--assetVersion', '1.1.0', '--property', 'db:1', '--replicaSize', '5', '--environment', 'Sandbox'), /four vCores/, 'a replica is at most 4 vCores (docs)')
+    const bad = (target, rv, art, ver) => sh('runtime-mgr:application:deploy', 'q', target, rv, art, '--assetVersion', ver, '--environment', 'Sandbox')
+    has(bad('t9', '4.6.0', 'orders', '1.1.0'), /no deployment target 't9'/, 'unknown target'); has(bad('t1', '3.9.0', 'orders', '1.1.0'), /Mule 3\.9\.0 is not available/, 'unknown runtime version')
+    has(bad('t1', '4.6.0', 'ghost', '1.1.0'), /no asset 'ghost'/, 'unknown Exchange asset'); has(bad('t1', '4.6.0', 'orders', '9.9.9'), /no version '9\.9\.9'/, 'unknown asset version')
+    has(sh('runtime-mgr:application:deploy', 'n1', 't1', '4.6.0', 'orders', '--assetVersion', '1.1.0'), /already exists/, 'deploying an existing name points at modify')
+    has(sh('runtime-mgr:application:deploy', 'y', 't1', '4.6.0', 'orders', '--property', 'db:1', '--environment', 'Sandbox'), /No --assetVersion given: using the latest/, 'a missing --assetVersion uses the latest and says so')
+    has(sh('runtime-mgr:application:deploy', 'x', 't1', '4.6.0', 'orders', '--assetVersion', '1.1.0', '--javaVersion', '11'), /8 or 17/, '--javaVersion is 8 or 17 (docs)')
+    has(sh('runtime-mgr:application:deploy', 'x', 't1', '4.6.0', 'orders', '--assetVersion', '1.1.0', '--releaseChannel', 'BETA'), /NONE, EDGE or LTS/, '--releaseChannel is NONE, EDGE or LTS (docs)') }
+  // modify: a failing update rolls back; --property replaces ALL properties (docs); rolling keeps the app running, recreate does not
+  { const { c, fs, sh } = mk(); login(sh); const M = (...x) => sh('runtime-mgr:application:modify', 'orders', '--environment', 'Sandbox', ...x)
+    const before = c.get('orders', 'Sandbox').current
+    const f = M('--assetVersion', '1.2.0'); has(f, /FAILED.*'Update failed'.*Rolled back to \w+/, 'a version that cannot start is Update failed and rolled back')
+    const sb = c.get('orders', 'Sandbox'); eq([sb.current, c.status(sb), sb.configs[0].status], [before, 'Running', 'Update failed'], 'after the rollback the old configuration still runs and the failed one is kept in the history')
+    const failedSpec = sb.configs[0].hash; has(sh('runtime-mgr:application:logs', 'orders', failedSpec, '--environment', 'Sandbox'), /property 'batch' is not set/, 'the failed configuration log says what is missing')
+    has(M('--assetVersion', '1.2.0', '--property', 'batch:5'), /FAILED/, '--property alone replaces every existing property, so db is gone and the update fails')
+    has(sh('runtime-mgr:application:logs', 'orders', c.get('orders', 'Sandbox').configs[0].hash, '--environment', 'Sandbox'), /property 'db' is not set/, '...and the log names the property that was wiped')
+    has(M('--assetVersion', '1.2.0', '--propertiesFile', '/h/a.properties'), /applied \(recreate\)/, '--propertiesFile replaces them with the file (name: value lines) and a modify keeps the old strategy')
+    const rc = c.get('orders', 'Sandbox').configs[0]; ok(rc.rollout.some((s) => s.appStatus === 'Not running'), 'recreate stops the app during the update'); eq(Object.keys(rc.properties).sort(), ['batch', 'db'], 'the file gave both properties')
+    has(M('--assetVersion', '1.1.0', '--updateStrategy', 'rolling'), /applied \(rolling\)/, 'the strategy can be changed'); const rl = c.get('orders', 'Sandbox').configs[0]
+    ok(rl.rollout.every((s) => s.appStatus === 'Running'), 'a rolling update keeps the app running at every step'); ok(rl.rollout.some((s) => s.replicas.some((r) => r.includes('1.2.0 -> 1.1.0'))), 'two versions run side by side during a rolling update (docs)')
+    has(M('--replicas', '3', '--updateStrategy', 'oops'), /rolling or recreate/, 'a bad strategy is refused'); has(M('extra'), /certificateName/, 'the docs\' stray <certificateName> argument is explained, not silently accepted')
+    ok(c.get('orders', 'Sandbox').configs.length <= 10, 'only the last 10 configurations are kept (docs)')
+    // logs saved into a project folder
+    const spec = c.get('orders', 'Sandbox').current; has(sh('runtime-mgr:application:download-logs', 'orders', '/h/logs', spec, '--environment', 'Sandbox'), /Saved \/h\/logs\/orders-\w+\.log/, 'download-logs writes a file'); ok(fs.read('/h/logs/orders-' + spec + '.log').includes('Application started'), 'the file holds the log')
+    has(sh('runtime-mgr:application:download:logs', 'orders', '/h/logs', spec, '--environment', 'Sandbox'), /Saved/, 'the docs table spells it download:logs, and that works too')
+    has(sh('runtime-mgr:application:logs', 'orders', 'ffffff', '--environment', 'Sandbox'), /no specification 'ffffff'/, 'a wrong spec ID is explained') }
+  // first deployment that fails stays failed; stop / start / delete
+  { const { c, sh } = mk(); login(sh)
+    has(sh('runtime-mgr:application:deploy', 'f1', 't1', '4.6.0', 'orders', '--assetVersion', '1.2.0', '--property', 'db:1', '--environment', 'Sandbox'), /stays failed/, 'a failed first deployment has nothing to roll back to (docs)')
+    eq(c.status(c.get('f1', 'Sandbox')), 'Not running', 'a failed first deployment is Not running'); has(sh('runtime-mgr:application:start', 'f1', '--environment', 'Sandbox'), /no successfully deployed configuration/, 'it cannot be started')
+    has(sh('runtime-mgr:application:stop', 'orders', '--environment', 'Sandbox'), /Status: Not running/, 'stop: Not running'); has(sh('runtime-mgr:application:start', 'orders', '--environment', 'Sandbox'), /Status: Running/, 'start: Running')
+    has(sh('runtime-mgr:application:stop', 'orders'), /Not running/, 'stop acts on Production when no environment is named')
+    eq(c.status(c.get('orders', 'Sandbox')), 'Running', '...and leaves Sandbox alone')
+    has(sh('runtime-mgr:application:delete', 'orders', '--environment', 'Sandbox'), /Deleted orders/, 'delete does not ask for confirmation (docs)'); has(sh('runtime-mgr:application:describe', 'orders', '--environment', 'Sandbox'), /no application named 'orders'.*Production/, 'a deleted app is gone and the other environment is mentioned') }
+  // --output json (docs: list and describe) and describe's content
+  { const { sh } = mk(); login(sh)
+    const l = JSON.parse(sh('runtime-mgr:application:list', '--output', 'json', '--environment', 'Sandbox')); eq([l.length, l[0].name, l[0].status], [1, 'orders', 'Running'], 'list --output json')
+    const d = JSON.parse(sh('runtime-mgr:application:describe', 'orders', '--output', 'json', '--environment', 'Sandbox')); eq([d.replicas, d.updateStrategy, d.properties], [2, 'recreate', ['db']], 'describe --output json shows property names, never values')
+    has(sh('runtime-mgr:application:describe', 'orders', '--environment', 'Sandbox'), /Update strategy:\s+recreate[\s\S]*Applied spec ID:\s+\w+[\s\S]*Last rollout/, 'describe (table) shows the strategy, the spec ID and the last rollout')
+    has(sh('runtime-mgr:application:list', '--output', 'xml'), /table or json/, 'only table and json are accepted') }
+  // the shell: export, $VARIABLE, and ANYPOINT_* variables
+  { const rt = new Runtime(undefined, undefined, undefined, new E.CloudHub(DEF)), fs = new Vfs({ '/h/x': '' })
+    const sh = new E.Shell({ local: fs, server: new Vfs({}), rt, openEditor() {}, deploy: () => ({ ok: true, problems: [] }), stop() {}, changed() {} }, '/h')
+    eq(sh.run('echo $ANYPOINT_ENV').out, '$ANYPOINT_ENV', 'a variable that is not set is left alone')
+    sh.run('export ANYPOINT_CLIENT_ID=ci ANYPOINT_CLIENT_SECRET=sec ANYPOINT_ENV=Sandbox'); eq(sh.run('echo $ANYPOINT_ENV and ${ANYPOINT_CLIENT_ID}').out, 'Sandbox and ci', 'export sets variables and $NAME / ${NAME} expand')
+    has(sh.run('anypoint-cli-v4 runtime-mgr:application:list').out, /orders\s+Running\s+t1\s+4\.6\.0\s+2 x 0\.1/, 'the CLI reads ANYPOINT_CLIENT_ID, ANYPOINT_CLIENT_SECRET and ANYPOINT_ENV from the shell')
+    has(sh.run('export oops').out, /use NAME=value/, 'export needs NAME=value')
+    const none = new E.Shell({ local: fs, server: new Vfs({}), rt: new Runtime(), openEditor() {}, deploy: () => ({ ok: true, problems: [] }), stop() {}, changed() {} }, '/h')
+    has(none.run('anypoint-cli-v4 conf client_id x').out, /no Anypoint Platform organization/, 'a lab without a platform says so') }
+}
 // ---- 7j. ee:transform scripts without a header (docs: the APIkit scaffold writes <ee:set-variable variableName="httpStatus">400</ee:set-variable>)
 {
   const { rt, d } = boot(wrap(`<flow name="hl"><http:listener config-ref="L" path="/hl"/>
@@ -597,8 +678,9 @@ if (E.LABS) {
     labCount++
     const run = async (files, server, solved) => {
       const apim = new E.Apim(lab.apim); if (solved) lab.solveApim?.(apim)
-      const rt = new Runtime(lab.queues, apim, new E.Database(new E.Database(lab.db ?? {}).snapshot())); const p = new Vfs(files); const s = server ? server.clone() : E.makeServer(lab)
+      const rt = new Runtime(lab.queues, apim, new E.Database(new E.Database(lab.db ?? {}).snapshot()), new E.CloudHub(lab.cloud)); const p = new Vfs(files); const s = server ? server.clone() : E.makeServer(lab)
       const d = rt.deploy(p, lab.root, s)
+      if (solved && lab.solveCli) { const sh = new E.Shell({ local: p, server: s, rt, openEditor() {}, deploy: () => ({ ok: true, problems: [] }), stop() {}, changed() {} }, lab.root); lab.solveCli((line) => sh.run(line).out) }
       return { rt, d, p, s }
     }
     const sol = await run({ ...lab.files, ...lab.solution }, undefined, true)

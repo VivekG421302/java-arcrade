@@ -1,4 +1,4 @@
-import { Apim, compileApp, Database, Runtime, Shell, Vfs, type App, type FileRun, type HttpResult, type MqRun, type Problem, makeProject, makeServer } from '../engine'
+import { Apim, CloudHub, compileApp, Database, type CloudState, Runtime, Shell, Vfs, type App, type FileRun, type HttpResult, type MqRun, type Problem, makeProject, makeServer } from '../engine'
 import { HOME, type Lab } from '../labs'
 
 export interface CheckResult { ok: boolean; msg: string }
@@ -23,7 +23,7 @@ export interface Session {
 const KEY = (id: string) => `mulelab:v1:${id}`
 
 export function createSession(lab: Lab, notify: () => void): Session {
-  let local: Vfs, server: Vfs, checks: (CheckResult | null)[] = lab.steps.map(() => null), saved: { active?: string; open?: string[]; apim?: ConstructorParameters<typeof Apim>[0]; db?: ConstructorParameters<typeof Database>[0] } = {}
+  let local: Vfs, server: Vfs, checks: (CheckResult | null)[] = lab.steps.map(() => null), saved: { active?: string; open?: string[]; apim?: ConstructorParameters<typeof Apim>[0]; db?: ConstructorParameters<typeof Database>[0]; cloud?: CloudState } = {}
   try {
     const raw = localStorage.getItem(KEY(lab.id))
     if (raw) { const j = JSON.parse(raw); local = Vfs.fromJSON(j.local); server = Vfs.fromJSON(j.server); checks = j.checks ?? checks; saved = j }
@@ -31,7 +31,7 @@ export function createSession(lab: Lab, notify: () => void): Session {
   local ??= makeProject(lab); server ??= makeServer(lab)
   const apim = new Apim(saved.apim ?? lab.apim)
   const db = new Database(saved.db ?? cloneDb(lab))
-  const rt = new Runtime(lab.queues, apim, db)
+  const rt = new Runtime(lab.queues, apim, db, new CloudHub(lab.cloud, saved.cloud))
   const s = {
     lab, local, server, rt, apim, db, term: [{ t: 'out', s: `Lab terminal for "${lab.title}". Type help to see the commands.` }], transfer: [], last: null, checks,
     app: null, problems: [], open: saved.open?.filter((f) => local.exists(f)) ?? [lab.openFile], active: saved.active && local.exists(saved.active) ? saved.active : lab.openFile, goto: null, hintsShown: 0, tx: { l: `${HOME}/samples`, r: '/srv/mule', ls: null, rs: null },
@@ -55,19 +55,23 @@ export function resetDb(s: Session) { s.db.tables = cloneDb(s.lab); s.db.log = [
 export function refresh(s: Session) { s.app = compileApp(s.local, s.lab.root); s.problems = s.app.problems }
 export function deploy(s: Session) { const r = s.rt.deploy(s.local, s.lab.root, s.server); refresh(s); return r }
 export function save(s: Session) {
-  try { localStorage.setItem(KEY(s.lab.id), JSON.stringify({ local: s.local.toJSON(), server: s.server.toJSON(), checks: s.checks, open: s.open, active: s.active, apim: s.apim.snapshot(), db: s.lab.db ? s.db.snapshot() : undefined })) } catch { /* storage full or blocked */ }
+  try { localStorage.setItem(KEY(s.lab.id), JSON.stringify({ local: s.local.toJSON(), server: s.server.toJSON(), checks: s.checks, open: s.open, active: s.active, apim: s.apim.snapshot(), db: s.lab.db ? s.db.snapshot() : undefined, cloud: s.lab.cloud ? s.rt.cloud.snapshot() : undefined })) } catch { /* storage full or blocked */ }
 }
 export function resetLab(labId: string) { try { localStorage.removeItem(KEY(labId)) } catch { /* ignore */ } }
 
 /** Runs every step of the lab on a fresh runtime with the learner's current project, so the learner's own session is not disturbed. */
 export function runChecks(s: Session): CheckResult[] {
-  const rt = new Runtime(s.lab.queues, s.apim.clone(), new Database(cloneDb(s.lab))), project = s.local.clone(), server = makeServer(s.lab)
+  const rt = new Runtime(s.lab.queues, s.apim.clone(), new Database(cloneDb(s.lab)), s.rt.cloud.clone()), project = s.local.clone(), server = makeServer(s.lab)
   const d = rt.deploy(project, s.lab.root, server)
   return s.lab.steps.map((st) => { try { return st.check({ rt, server, project, deployed: d.ok }) } catch (e) { return { ok: false, msg: `The check could not run: ${(e as Error).message}` } } })
 }
 export function applySolution(s: Session) {
   for (const [p, c] of Object.entries(s.lab.solution)) s.local.write(p, c)
   s.lab.solveApim?.(s.apim)
+  if (s.lab.solveCli) { // start the platform from the lab's own state, then type the solution commands into the terminal
+    const fresh = new CloudHub(s.lab.cloud); s.rt.cloud.apps = fresh.apps; s.rt.cloud.conf = {}; s.rt.cloud.clock = fresh.clock
+    s.lab.solveCli((line) => { const out = s.shell.run(line).out; s.term.push({ t: 'in', s: line }, { t: 'out', s: out }); return out })
+  }
   refresh(s); save(s)
 }
 export const projectFiles = (s: Session) => s.local.allFiles(s.lab.root).filter((f) => !f.includes('/target/'))

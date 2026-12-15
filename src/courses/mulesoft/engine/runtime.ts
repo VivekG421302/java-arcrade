@@ -8,6 +8,7 @@ import { defaultSystems, type HttpReq, type Service } from './systems'
 import { Apim } from './apim'
 import { Database, DbError, type DbRow } from './db'
 import { parseRaml, type RamlApi } from './raml'
+import { CloudHub } from './cloudhub'
 import { Broker, MqError, type MqMsg, type MqQueue, type QueueDef } from './mq'
 
 // ---------------------------------------------------------------- types
@@ -329,12 +330,14 @@ export class Runtime {
   apim: Apim
   /** The in-memory database behind every <db:config>. It belongs to the session, so it survives a redeploy like a real database does. */
   db: Database
+  /** CloudHub 2.0 / Runtime Manager and the anypoint-cli-v4 commands (a model of the platform, not of a Mule app). */
+  cloud: CloudHub
   /** instance ids already used, per job: the docs say a repeated jobInstanceId is an error */
   private batchIds = new Set<string>()
   private batchSeq = 0
   /** The API Manager instance this app is paired with through autodiscovery, or null. */
   pairedApi: string | null = null
-  constructor(queues: QueueDef[] = [], apim: Apim = new Apim(), db: Database = new Database()) { this.broker = new Broker(queues); this.apim = apim; this.db = db }
+  constructor(queues: QueueDef[] = [], apim: Apim = new Apim(), db: Database = new Database(), cloud: CloudHub = new CloudHub()) { this.broker = new Broker(queues); this.apim = apim; this.db = db; this.cloud = cloud }
   private clock = 0
 
   // ---- lifecycle
