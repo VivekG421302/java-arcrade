@@ -465,6 +465,70 @@ payload map { customerId: $.customerId, total: $.total as Number }]]></ee:set-pa
   </flow>`
 const L18 = project('csv-batch', muleBatch(BATCH_IMPORT(false), FILE_CFG + req('Orders', 8083)))
 
+// ================================================================= 19. APIkit: the contract guards the door
+const APIKIT_NS = 'xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"' // checked: APIkit for REST module reference, "Namespace and Schema"
+const muleApikit = (body: string) => mule(body).replace('xmlns:file=', `${APIKIT_NS} xmlns:file=`)
+const ORDERS_RAML = `#%RAML 1.0
+title: Orders API
+version: v1
+mediaType: application/json
+
+/orders:
+  get:
+    description: The orders of one status.
+    queryParameters:
+      status:
+        required: true
+        type: string
+        description: open or closed
+  post:
+    description: Create an order.
+    body:
+      application/json:
+
+/refunds:
+  get:
+    description: Promised by the contract, not built yet.
+`
+const apikitHandler = (type: string, status: number, message: string) => `
+      <on-error-propagate type="APIKIT:${type}">
+        <ee:transform>
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "${message}"}]]></ee:set-payload>
+          </ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="httpStatus">${status}</ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </on-error-propagate>`
+const APIKIT_APP = (solved: boolean) => `
+  <apikit:config name="orders-config" api="orders.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>
+  <flow name="orders-main">
+    <http:listener config-ref="HTTP_Listener_config" path="/api/*">
+      <http:response statusCode="#[vars.httpStatus default 200]">
+        <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body>#[payload]</http:body>
+        <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+      </http:error-response>
+    </http:listener>
+    <apikit:router config-ref="orders-config"/>${solved ? `
+    <error-handler>${apikitHandler('BAD_REQUEST', 400, 'Bad request')}${apikitHandler('NOT_FOUND', 404, 'Resource not found')}${apikitHandler('METHOD_NOT_ALLOWED', 405, 'Method not allowed')}${apikitHandler('NOT_ACCEPTABLE', 406, 'Not acceptable')}${apikitHandler('UNSUPPORTED_MEDIA_TYPE', 415, 'Unsupported media type')}${apikitHandler('NOT_IMPLEMENTED', 501, 'Not implemented')}
+    </error-handler>` : ''}
+  </flow>
+  <flow name="get:\\orders:${solved ? 'orders-config' : 'orders-api-config'}">
+    <set-payload value="#[[{ id: 'O-1', status: 'open' }, { id: 'O-2', status: 'closed' }, { id: 'O-3', status: 'open' }] filter ((o) -> o.status == attributes.queryParams.status)]"/>
+  </flow>
+  <flow name="post:\\orders:${solved ? 'orders-config' : 'orders-api-config'}">
+    <set-payload value="#[{ created: payload.item }]"/>
+  </flow>`
+const L19 = project('orders-api', muleApikit(APIKIT_APP(false)), { [`${HOME}/orders-api/src/main/resources/api/orders.raml`]: ORDERS_RAML })
+const apikitMsg = (r: { status: number; body: string }, want: number, type: string) => `Got ${r.status} ${show(r.body)}. Expected ${want} and a JSON body with a message.${r.status === 500 ? ` A 500 means nothing turned the router's APIKIT:${type} error into a status: add an on-error-propagate for it in the error handler of orders-main.` : ''}`
+
 export const LABS: Lab[] = [
   {
     id: 'hello-mule', title: 'Hello Mule', level: 'Beginner', modules: [3, 5], ...L1, openFile: at(L1.root, 'hello-mule'),
@@ -732,6 +796,24 @@ export const LABS: Lab[] = [
       { title: 'The bad rows are in rejects/rejects.csv and the good rows are not', check: (c) => deployedOr(c, () => { const t = c.server.read('/srv/mule/rejects/rejects.csv') ?? ''; const bad = ['C-1003', 'C-1005'].every((id) => t.includes(id)), good = ['C-1001', 'C-1002', 'C-1004'].some((id) => t.includes(id)); return { ok: bad && !good, msg: t ? `rejects.csv holds ${show(t)}. It must list C-1003 and C-1005 and none of the good rows.` : 'There is no rejects/rejects.csv yet. Write the failed rows with file:write in an ONLY_FAILURES step.' } }) },
       { title: 'The log says how many rows were imported and rejected', check: (c) => deployedOr(c, () => { const lines = c.rt.logs.map((l) => l.msg); const hit = lines.some((m) => /imported\D*3/i.test(m) && /rejected\D*2/i.test(m)); return { ok: hit, msg: 'No log line says "Imported 3" and "rejected 2". Build it in batch:on-complete from payload.successfulRecords and payload.failedRecords, not from numbers you typed.' } }) },
       { title: 'The file moved from inbox to processed', check: (c) => deployedOr(c, () => ({ ok: !c.server.exists('/srv/mule/inbox/orders-with-errors.csv') && c.server.exists('/srv/mule/processed/orders-with-errors.csv'), msg: 'The file must leave inbox and appear in processed. Keep moveToDirectory on the listener.' })) },
+    ],
+  },
+  {
+    id: 'apikit-contract', title: 'APIkit: let the API contract guard the door', level: 'Intermediate', modules: [4], ...L19, openFile: at(L19.root, 'orders-api'),
+    summary: 'The router rejects calls the contract forbids, but every rejection comes back as a 500, and the valid calls find no flow either.',
+    goal: 'Make valid calls reach the flows, and answer every call that breaks the contract with the right status and a JSON `{ "message": ... }`: 400 for a missing `status`, 404 for an unknown resource, 405 for a method the API does not define, 415 for a body that is not JSON, and 501 for `GET /api/refunds`, which the contract defines but nobody has built.',
+    learn: ['APIkit reads your API definition (here `orders.raml` under `src/main/resources/api`) and its **router** checks every request against it **before** your flow runs. A request the contract does not allow never reaches your code.', 'A valid request goes to the flow named `action:\\resource:config-name`, for example `get:\\orders:orders-config`. The **config name is part of the flow name**: rename the `apikit:config` and every flow name has to follow. An `apikit:flow-mapping` can send a resource and action to a flow with any name instead.', 'When the request breaks the contract the router **raises an error**: `APIKIT:BAD_REQUEST` (400), `APIKIT:NOT_FOUND` (404), `APIKIT:METHOD_NOT_ALLOWED` (405), `APIKIT:NOT_ACCEPTABLE` (406), `APIKIT:UNSUPPORTED_MEDIA_TYPE` (415) and `APIKIT:NOT_IMPLEMENTED` (501). The numbers are what the scaffolded error handler sets; the router itself sets no status.', 'The scaffolded listener answers with `vars.httpStatus default 200` (and `default 500` for errors), so an `on-error-propagate` that sets the `httpStatus` variable and the payload decides what the client sees. Without one, every router error is a 500.', 'A resource that is in the API but has no flow is `NOT_IMPLEMENTED`: the contract promises it and nobody has built it yet.'],
+    hints: ['Call `GET /api/orders?status=open` from the Request tab and open the trace. Select the red apikit:router step (on a phone, tap it): its note says which flow name it looked for.', 'The router looks for `get:\\orders:orders-config`, but the two flows are named after an older config. Rename both so the part after the second colon matches the name of the `apikit:config`.', 'Add an `error-handler` to `orders-main` with one `on-error-propagate` per APIkit type. Each one uses an `ee:transform` that sets the payload to `{message: "..."}` and the variable `httpStatus` (400, 404, 405, 415, 501).'],
+    trace: 'Open the trace after a rejected request and select the red apikit:router step (on a phone, tap it): its note says why, and no implementation flow ran. After a valid request the note names the flow the router chose.',
+    solution: { [at(L19.root, 'orders-api')]: muleApikit(APIKIT_APP(true)) },
+    steps: [
+      { title: 'A valid GET reaches the orders flow and filters by status', check: (c) => deployedOr(c, () => { const r = get(c, '/api/orders', { status: 'open' }); const b = json(r.body); return { ok: r.status === 200 && Array.isArray(b) && b.length === 2 && b.every((o: any) => o.status === 'open'), msg: `Got ${r.status} ${show(r.body)}. Expected 200 and the two open orders.${r.status === 501 || r.status === 500 ? ' The router found no flow for it: compare the flow name with the name of the apikit:config (the trace shows the name it looked for).' : ''}` } }) },
+      { title: 'A valid POST reaches its flow too', check: (c) => deployedOr(c, () => { const r = post(c, '/api/orders', { item: 'pen' }); return { ok: r.status === 200 && json(r.body)?.created === 'pen', msg: `Got ${r.status} ${show(r.body)}. Expected 200 and {"created":"pen"}. Both flows carry the config name.` } }) },
+      { title: 'A missing required query parameter is a 400, and the flow never runs', check: (c) => deployedOr(c, () => { const r = get(c, '/api/orders'); const ran = r.steps.some((x: any) => x.flow !== 'orders-main'); return { ok: r.status === 400 && typeof json(r.body)?.message === 'string' && !ran, msg: apikitMsg(r, 400, 'BAD_REQUEST') + (ran ? ' The orders flow ran, so the router did not reject the request.' : '') } }) },
+      { title: 'An unknown resource is a 404', check: (c) => deployedOr(c, () => { const r = get(c, '/api/customers'); return { ok: r.status === 404 && typeof json(r.body)?.message === 'string', msg: apikitMsg(r, 404, 'NOT_FOUND') } }) },
+      { title: 'A method the API does not define is a 405', check: (c) => deployedOr(c, () => { const r = c.rt.request({ method: 'DELETE', path: '/api/orders' }); return { ok: r.status === 405 && typeof json(r.body)?.message === 'string', msg: apikitMsg(r, 405, 'METHOD_NOT_ALLOWED') } }) },
+      { title: 'A body that is not JSON is a 415', check: (c) => deployedOr(c, () => { const r = c.rt.request({ method: 'POST', path: '/api/orders', body: 'item=pen', headers: { 'content-type': 'text/plain' } }); return { ok: r.status === 415 && typeof json(r.body)?.message === 'string', msg: apikitMsg(r, 415, 'UNSUPPORTED_MEDIA_TYPE') } }) },
+      { title: 'A resource in the API with no flow is a 501', check: (c) => deployedOr(c, () => { const r = get(c, '/api/refunds'); return { ok: r.status === 501 && typeof json(r.body)?.message === 'string', msg: apikitMsg(r, 501, 'NOT_IMPLEMENTED') } }) },
     ],
   },
 ]
