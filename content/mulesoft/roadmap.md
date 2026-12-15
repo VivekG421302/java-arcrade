@@ -934,23 +934,24 @@ The API spec points at the fragment by path and version, so a new fragment versi
 
 ### 4.7 APIKit Scaffolding
 
-Import the published API (or local RAML) in Studio → right-click → **Mule > Generate Flows from Local REST API**. APIKit generates:
+Import the published API (or a local RAML file) in Studio, then scaffold it: in **Package Explorer** right-click the API file and choose **Mule > Generate flows from Local REST API**, or select **Scaffold Flows From These API Specifications** in the New Mule Project wizard. APIKit generates:
 
-- One flow per method/resource (e.g., `get:\orders:orders-process-api-config`).
-- An `api-console` (API Console) flow serving interactive docs at `/console`.
-- An `api-error-handler` mapping APIKit validation errors (400/404/405/406/415…) to consistent JSON errors.
+- A **main flow**: an HTTP listener (`/api/*`), the APIKit Router and an `error-handler`.
+- One flow per action, resource and content type, named `action:\resource:config-name` (e.g., `get:\orders:orders-process-api-config`; a nested resource continues with backslashes, as in `get:\users\userbyid:api-config`). Each has no source and a mock implementation that you replace with your logic.
+- An `api-console` flow that serves interactive docs, with its own listener on `/console/*`.
+- The main flow's **error handler**: one `on-error-propagate` for each of `APIKIT:BAD_REQUEST`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE`, `UNSUPPORTED_MEDIA_TYPE` and `NOT_IMPLEMENTED`. Each sets a JSON `message` and the `httpStatus` variable (400, 404, 405, 406, 415, 501), and the listener answers with `vars.httpStatus` (default 200, and 500 for errors).
 
 > **Imagine:** A club doorman with a written list of rules: age, ID, dress code. Anyone who fails is turned away at the door with a clear reason, and the staff inside never have to deal with them.
 
 #### The picture: contract enforcement at the edge
 
 ```sequence
-{"p":"C:Client|R:APIKit router|F:Your flow","m":"C>R:POST /orders with a bad body|R>C:~400 error defined by the spec|C>R:POST /orders with a valid body|R>F:validated request|F>R:~result|R>C:~201 Created"}
+{"p":"C:Client|R:APIKit router|F:Your flow","m":"C>R:POST /orders with a bad body|R>C:~400 Bad request|C>R:POST /orders with a valid body|R>F:validated request|F>R:~result|R>C:~201 Created (your flow sets it)"}
 ```
 
-Messages 1 and 2 never reach your flow. Messages 3 to 6 do, and your flow can assume the input already matches the spec.
+Messages 1 and 2 never reach your flow. Messages 3 to 6 do, and your flow can assume the request has passed those checks.
 
-Runtime behavior: **APIKit validates** URI params, query params, headers, and body against the spec *before* your flow runs — rejecting malformed input with spec-defined errors. This is contract enforcement at the edge.
+Runtime behavior: **APIKit validates** the request payload, headers, query parameters and URI parameters against the spec *before* your flow runs, and rejects a bad request with an `APIKIT:` error that your error handler turns into the response. It does not validate every element of the spec, and it does not check security: API gateway policies do that, before the request reaches the router. If no flow exists for the requested resource, the router answers *not implemented* (`APIKIT:NOT_IMPLEMENTED`). This is contract enforcement at the edge.
 
 ### 4.8 Common Pitfalls
 
@@ -958,7 +959,7 @@ Runtime behavior: **APIKit validates** URI params, query params, headers, and bo
 
 | Mistake | Why it hurts | Fix |
 | --- | --- | --- |
-| Spec drift | Hand-editing the signature of APIKit-scaffolded flows breaks the match with the spec (`get:\orders:...` names must match) | Regenerate the flows after spec changes |
+| Spec drift | Renaming an APIKit flow, or the `apikit:config` that its name ends with, breaks the match: the router looks for `action:\resource:config-name` and answers 501 (`APIKIT:NOT_IMPLEMENTED`) when no flow has that name | Keep the flow names in step with the spec and the config name, or map a resource and action to any flow with `apikit:flow-mapping` |
 | Missing examples | Mocks without `examples` return empty bodies and block consumer development | Add `examples:` on types or `body: example:` |
 | Over-constraining with patterns | Production data violates a strict pattern, such as an over-strict `orderId` | Validate patterns against real data samples early |
 | Chaining versions in one asset | A breaking change edited in place breaks existing consumers | Publish `v2` as a separate Exchange version |
