@@ -517,7 +517,7 @@ const APIKIT_APP = (solved: boolean) => `
       </http:error-response>
     </http:listener>
     <apikit:router config-ref="orders-config"/>${solved ? `
-    <error-handler>${apikitHandler('BAD_REQUEST', 400, 'Bad request')}${apikitHandler('NOT_FOUND', 404, 'Resource not found')}${apikitHandler('METHOD_NOT_ALLOWED', 405, 'Method not allowed')}${apikitHandler('NOT_ACCEPTABLE', 406, 'Not acceptable')}${apikitHandler('UNSUPPORTED_MEDIA_TYPE', 415, 'Unsupported media type')}${apikitHandler('NOT_IMPLEMENTED', 501, 'Not implemented')}
+    <error-handler>${apikitHandler('BAD_REQUEST', 400, 'Bad request')}${apikitHandler('NOT_FOUND', 404, 'Resource not found')}${apikitHandler('METHOD_NOT_ALLOWED', 405, 'Method not allowed')}${apikitHandler('NOT_ACCEPTABLE', 406, 'Not acceptable')}${apikitHandler('UNSUPPORTED_MEDIA_TYPE', 415, 'Unsupported media type')}${apikitHandler('NOT_IMPLEMENTED', 501, 'Not Implemented')}
     </error-handler>` : ''}
   </flow>
   <flow name="get:\\orders:${solved ? 'orders-config' : 'orders-api-config'}">
