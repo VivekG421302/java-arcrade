@@ -73,7 +73,43 @@ export function cloudEdgeState(w: World, from: string, to: string): 'live' | 'br
   }
 }
 
+/** From Stage 7 on the interesting health is the delivery line: the pipeline's last run, the registry, and what production runs. */
+function prodApp(w: World) {
+  const c = w.x.docker?.containers.find((x) => x.labels?.['com.docker.compose.service'] === 'app')
+  const img = c ? w.x.docker?.images.find((i) => `${i.repo}:${i.tag}` === c.image) : undefined
+  const healthy = !!c && c.status === 'running' && !(img?.bugs ?? []).some((b) => b === 'health503' || b === 'npe')
+  return { c, img, healthy }
+}
+function ciBadges(w: World): Badges {
+  const s = w.x.ci!
+  const { c, healthy } = prodApp(w)
+  const last = s.runs[s.runs.length - 1]
+  const db = w.x.docker?.containers.find((x) => x.labels?.['com.docker.compose.service'] === 'db')
+  return {
+    customer: healthy ? 'RUNNING' : c ? 'CRASHED' : 'PENDING', laptop: 'RUNNING', vps: 'RUNNING',
+    app: !c ? 'PENDING' : healthy ? 'RUNNING' : 'CRASHED',
+    db: db ? (db.status === 'running' ? 'RUNNING' : 'CRASHED') : 'PENDING',
+    nginx: Object.keys(s.registry).length ? 'RUNNING' : 'PENDING',
+    systemd: !last ? 'PENDING' : last.conclusion === 'success' ? 'RUNNING' : 'CRASHED',
+  }
+}
+
+/** A line on the map in a CI world (null: not a CI world). */
+export function ciEdgeState(w: World, from: string, to: string): 'live' | 'broken' | 'idle' | null {
+  if (!(w.state.stage >= 7 && w.x.ci)) return null
+  const s = w.x.ci, last = s.runs[s.runs.length - 1]
+  const { c, healthy } = prodApp(w)
+  switch (`${from}>${to}`) {
+    case 'laptop>systemd': return last ? 'live' : 'idle'
+    case 'systemd>nginx': return !last ? 'idle' : last.conclusion === 'success' ? 'live' : 'broken'
+    case 'nginx>app': return !c ? 'idle' : c.status === 'running' ? 'live' : 'broken'
+    case 'customer>app': return !c ? 'idle' : healthy ? 'live' : 'broken'
+    default: return null
+  }
+}
+
 export function deriveBadges(w: World): Badges {
+  if (w.state.stage >= 7 && w.x.ci) return ciBadges(w)
   if (w.state.stage >= 6 && w.x.cloud?.vpcs.length) return cloudBadges(w)
   if (w.state.stage >= 6 && w.x.cloud) return { customer: 'PENDING', laptop: 'RUNNING', vps: 'RUNNING', app: 'PENDING', db: 'PENDING', nginx: 'PENDING', systemd: 'PENDING' }
   if (w.state.stage >= 4 && w.x.docker) return dockerBadges(w)

@@ -2,6 +2,7 @@
 // and Restart=on-failure really loops (one attempt per RestartSec of simulated time). Everything it does lands in the journal.
 import { startApp } from './app'
 import { settleDocker } from './docker'
+import { deriveCi } from './cifacts'
 import { natState, subnetIsPublic, instanceState, dbReachable, targetHealth, rdsState, routeTableOf } from './cloud'
 import { deriveCompose } from './composefacts'
 import { mkdirp, realpath, resolveLink, resolvePath, writeFile } from './fs'
@@ -275,6 +276,7 @@ function derive(w: World) {
   const bkt = cld?.buckets[0]
   d.bucketTlsOnly = !!bkt?.policy && /aws:SecureTransport/.test(bkt.policy)
   d.bucketObjects = bkt ? Object.keys(bkt.objects).length : 0
+  deriveCi(w)
   if (w.x.cron) w.state.releases = { current: d.currentTarget || null, versions: rels.map((p) => p.split('/').pop()!).sort(), brokenSymlink: !!d.currentBroken }
 }
 

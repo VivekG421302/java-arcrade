@@ -2,7 +2,7 @@
 // images and containers on the model in docker.ts. Start-up order follows depends_on; `condition: service_healthy` really waits (simulated seconds).
 import { parseYaml, dumpYaml, type Y } from './yaml'
 import { base, join, mkdirp, resolvePath } from './fs'
-import { buildImage, dk, findImage, healthOf, nextId, parseMem, pullImage, settleDocker, startContainer, type DContainer, type DMount } from './docker'
+import { buildImage, dockerListeners, dk, findImage, healthOf, nextId, parseMem, pullImage, settleDocker, startContainer, type DContainer, type DMount } from './docker'
 import type { CmdCtx } from './shellTypes'
 import type { World } from './world'
 
@@ -208,7 +208,7 @@ export function composeUp(c: CmdCtx, p: CProject, o: { build: boolean; force: bo
     let ct = serviceContainer(w, p, n)
     const wanted = findImage(w, s.image ?? `${p.name}-${n}`)
     // compose recreates a container whose image changed (a new pull under the same tag, or a new tag)
-    if (ct && (o.force || (wanted && ct.imageId && ct.imageId !== wanted.id))) { d.containers = d.containers.filter((x) => x !== ct); ev(e, 'Container', ct.name, 'Recreate'); ct = undefined }
+    if (ct && (o.force || (wanted && ct.imageId && ct.imageId !== wanted.id))) { d.containers = d.containers.filter((x) => x !== ct); ev(e, 'Container', ct.name, 'Recreate'); ct = undefined; dockerListeners(w) }
     if (ct && ct.status === 'running') { ev(e, 'Container', ct.name, 'Running'); continue }
     // a dependency may need to be healthy first
     for (const dep of s.deps) {

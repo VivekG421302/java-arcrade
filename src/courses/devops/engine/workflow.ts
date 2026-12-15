@@ -63,6 +63,8 @@ async function smoke(ctx: Ctx, script: string): Promise<{ ok: boolean; log: stri
     log.push(`curl: (22) The requested URL returned error: ${r.kind === 'ok' ? r.status : 'connection failed'} (attempt ${i}/5)`)
   }
   log.push('SMOKE TEST FAILED — rolling back')
+  const diag = await onServer(ctx, ['docker compose logs app --tail 20'], {})
+  log.push(...diag.log)
   if (ctx.prevTag) {
     const back = await onServer(ctx, ['docker compose up -d app'], { IMAGE_TAG: ctx.prevTag })
     log.push(`ssh deploy@*** "docker compose up -d app  # points at previous tag ${ctx.prevTag}"`, ...back.log)

@@ -12,6 +12,8 @@ import { emptyDocker } from './docker'
 import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
 import { enterStage6 } from './stage6world'
 import { ci as ciOf, head, makeCommit, shortSha, workTree } from './ci'
+import { enterStage7, PROD_COMPOSE_PINNED } from './stage7world'
+import { ciEdgeState } from './badges'
 import { DEPLOY_YML, DEPLOY_YML_LATEST, DOCKERFILE_CI, HEALTH_BROKEN, HEALTH_OK, PROMO_OK, TEST_FAIL, TEST_OK } from './stage7world'
 import { PLAYGROUND_STAGE6, STAGE_6 } from '../data/stage6'
 import { cloudEdgeState } from './badges'
@@ -1372,6 +1374,67 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   // an unknown tag in the registry
   o = await srv('export IMAGE_TAG=9.9.9-nope && docker compose up -d app'); void o
   o = await srv('docker pull registry.example.com/shop:9.9.9-nope'); ok(/pull access denied|manifest unknown|not found/.test(o), 'pulling a tag that was never pushed fails', () => o)
+}
+
+// =====================================================================================================================
+// STAGE 7 WORLD (Phase 7b): the starting shop, derived facts, CI badges and the three incidents with their fixes.
+// =====================================================================================================================
+{
+  const mk7 = (key: string, inject?: string) => {
+    const s = new Simulator(PLAYGROUND_STAGE5, { stage: 7, key: `devops:v1:sim:stage-7w-${key}`, init: enterStage7 })
+    if (inject) s.inject(inject)
+    const L = s.current.shell.id
+    const run = async (line: string) => { await s.run(L, line); const ls = s.tab(L)!.lines; const i = [...ls].reverse().findIndex((q) => q.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((q) => q.s).join('\n')) }
+    return { s, run }
+  }
+  const edit7 = (s: Simulator, path: string, content: string) => { s.world.fs.local[`/home/learner/shop-app/${path}`] = { type: 'file', mode: '644', owner: 'learner', size: content.length, content, mtime: s.world.clock } }
+  {
+    const { s, run } = mk7('start')
+    const d = () => s.world.x.d
+    ok(s.world.state.stage === 7 && !!s.world.x.ci && ciOf(s.world).commits.length === 1, 'stage 7 start: a repo with one commit and a ci state')
+    ok(d().workflowOk === false && d().secretCount === 0 && d().runCount === 0 && d().lastRun === 'none' && d().testFails === false && d().healthBroken === false, 'stage 7 start: no pipeline, no secrets, no runs, healthy code', () => JSON.stringify(d()))
+    ok(d().prodTag === '1.0.0-baseline' && d().prodMatchesHead === false && d().composePinned === true, 'stage 7 start: production runs the baseline image', () => d().prodTag ?? '')
+    let o = await run('curl -s http://shop.example.com/actuator/info'); ok(/"sha":"a1b2c3d"/.test(o), 'stage 7 start: actuator/info shows the baseline sha', () => o)
+    const b = deriveBadges(s.world); ok(b.app === 'RUNNING' && b.systemd === 'PENDING' && b.nginx === 'RUNNING' && b.laptop === 'RUNNING', 'stage 7 start: the pipeline badge is pending, production is green', () => JSON.stringify(b))
+    ok(ciEdgeState(s.world, 'customer', 'app') === 'live' && ciEdgeState(s.world, 'laptop', 'systemd') === 'idle', 'stage 7 start: map edges')
+    edit7(s, '.github/workflows/deploy.yml', DEPLOY_YML); await run('gh secret set REGISTRY_USER --body u')
+    ok(d().workflowOk === true && d().workflowPinned === true && d().secretCount === 1 && d().secretsOk === false, 'derived facts follow the workflow file and the secrets', () => JSON.stringify({ a: d().workflowOk, b: d().workflowPinned, c: d().secretCount }))
+    edit7(s, 'src/test/java/com/shop/OrderServiceTest.java', TEST_FAIL); edit7(s, 'src/main/java/com/shop/web/HealthController.java', HEALTH_BROKEN); await run('git status')
+    ok(d().testFails === true && d().healthBroken === true, 'derived facts see a failing test and a broken endpoint')
+  }
+  {
+    const { s, run } = mk7('secrets', 'missingSecrets()')
+    let o = await run('gh run list'); ok(/X\s+ci: add pipeline/.test(o), 'chaos 7.1: the first run is red', () => o)
+    o = await run('gh run view 1 --log-failed'); ok(/Username and password required/.test(o), 'chaos 7.1: the log says the registry login has no credentials', () => o)
+    o = await run('gh secret list'); ok(!/REGISTRY/.test(o) && s.world.x.d.secretCount === 0, 'chaos 7.1: no secrets exist', () => o)
+    ok(deriveBadges(s.world).systemd === 'CRASHED' && ciEdgeState(s.world, 'systemd', 'nginx') === 'broken', 'chaos 7.1: the pipeline badge is red and the line to the registry is broken')
+    for (const [n, v] of [['REGISTRY_USER', 'ci-bot'], ['REGISTRY_TOKEN', 'tok-s3cr3t-value'], ['PROD_HOST', '203.0.113.10'], ['PROD_SSH_KEY', '-----BEGIN KEY-----']]) await run(`gh secret set ${n} --body ${v}`)
+    ok(s.world.x.d.secretsOk === true, 'chaos 7.1: all four secrets set')
+    o = await run('gh run rerun 1'); ok(/run #2 completed/.test(o), 'chaos 7.1: the rerun is green', () => o)
+    ok(s.world.x.d.prodMatchesHead === true && s.world.x.d.prodTagIsSha === true && deriveBadges(s.world).systemd === 'RUNNING', 'chaos 7.1 fixed: production runs the pushed commit under a sha tag')
+  }
+  {
+    const { s, run } = mk7('latest', 'staleLatest()')
+    let o = await run('gh run list'); ok(!/X\s/.test(o), 'chaos 7.2: every run is green', () => o)
+    o = await run('git log --oneline'); ok(/New promo code/.test(o), 'chaos 7.2: the promo commit is pushed', () => o)
+    ok(s.world.x.d.prodLatest === true && s.world.x.d.prodMatchesHead === false && s.world.x.d.pullPolicyAlways === false, 'chaos 7.2: production runs :latest and is not on the newest commit')
+    o = await run('curl -s http://shop.example.com/actuator/info'); ok(/a1b2c3d/.test(o), 'chaos 7.2: production still shows the OLD sha', () => o)
+    s.world.fs.remote['/home/ubuntu/shop-app/docker-compose.yml'] = { type: 'file', mode: '644', owner: 'ubuntu', size: 10, content: PROD_COMPOSE_PINNED, mtime: s.world.clock }
+    edit7(s, '.github/workflows/deploy.yml', DEPLOY_YML)
+    await run('git add . && git commit -m "Pin image tags to the commit"'); o = await run('git push'); ok(/completed/.test(o), 'chaos 7.2 fixed: the pipeline with sha tags is green', () => o)
+    ok(s.world.x.d.prodMatchesHead === true && s.world.x.d.prodTagIsSha === true && s.world.x.d.composePinned === true && s.world.x.d.pullPolicyAlways === true, 'chaos 7.2 fixed: production runs the pushed commit', () => JSON.stringify({ a: s.world.x.d.prodTag, b: s.world.x.d.prodMatchesHead }))
+  }
+  {
+    const { s, run } = mk7('broken', 'brokenRelease()')
+    let o = await run('gh run list'); ok(/X\s+Add promo banner/.test(o), 'chaos 7.3: the last run is red', () => o)
+    o = await run('gh run view 2 --log-failed'); ok(/SMOKE TEST FAILED — rolling back/.test(o) && /NullPointerException/.test(o) && /PromoController\.java:27/.test(o), 'chaos 7.3: the log names the NPE in PromoController.java:27', () => o)
+    ok(s.world.x.d.npeBug === true && s.world.x.d.prodMatchesHead === false, 'chaos 7.3: the code has the bug and production is not on it')
+    o = await run('curl -s http://shop.example.com/api/health'); ok(/UP/.test(o), 'chaos 7.3: production is healthy thanks to the rollback', () => o)
+    const prev = (await run('curl -s http://shop.example.com/actuator/info')).trim(); ok(/"sha"/.test(prev), 'chaos 7.3: production serves the previous good commit', () => prev)
+    edit7(s, 'src/main/java/com/shop/web/PromoController.java', PROMO_OK)
+    await run('git add . && git commit -m "Fix promo NPE"'); o = await run('git push'); ok(/completed/.test(o), 'chaos 7.3 fixed: the corrected push is green', () => o)
+    ok(s.world.x.d.npeBug === false && s.world.x.d.prodMatchesHead === true && deriveBadges(s.world).systemd === 'RUNNING', 'chaos 7.3 fixed: production runs the fix')
+  }
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

@@ -8,6 +8,7 @@ import { fullyHardened } from './stage2world'
 import { chaos31, chaos32, chaos33 } from './stage3world'
 import { chaos41, chaos42, chaos43 } from './stage4world'
 import { chaos61, chaos62, chaos63, cloudVars } from './stage6world'
+import { chaos71, chaos72, chaos73 } from './stage7world'
 import { chaos51, chaos52, chaos53 } from './stage5world'
 import { nginxReload } from './nginx'
 import { startUnit, stopUnit } from './systemd'
@@ -101,6 +102,21 @@ const INJECTIONS: Record<string, Injection> = {
   droppedOrders(w) {
     chaos33(w)
     return '💥 A trainee ran DROP TABLE orders on the production database. Last night\'s backup is in the backups folder.'
+  },
+  /** Chaos 7.1: the pipeline exists, the repository secrets do not. */
+  missingSecrets(w) {
+    chaos71(w)
+    return '💥 You pushed the pipeline and it went red at once: the build job cannot even log in to the image registry.'
+  },
+  /** Chaos 7.2: a moving `latest` tag that nothing on the server ever re-pulls. */
+  staleLatest(w) {
+    chaos72(w)
+    return '💥 The pipeline is green and you pushed a new promo code, but customers still see the old one.'
+  },
+  /** Chaos 7.3: a bad release was caught by the smoke test and rolled back. */
+  brokenRelease(w) {
+    chaos73(w)
+    return '💥 The latest push went red at the very last step. Production is still alive, but your change is not live.'
   },
   /** Chaos 6.1: the database's security group does not admit the app's group. */
   sgBlocked(w, shells) {
