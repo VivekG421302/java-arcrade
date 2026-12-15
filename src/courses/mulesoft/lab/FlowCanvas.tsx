@@ -5,12 +5,12 @@ const CONTAINERS = new Set(['choice', 'when', 'otherwise', 'foreach', 'scatter-g
 const SHOWN = new Set(['flow-ref', 'set-payload', 'set-variable', 'remove-variable', 'logger', 'ee:transform', 'choice', 'when', 'otherwise', 'foreach', 'scatter-gather', 'first-successful', 'route', 'try', 'async',
   'until-successful', 'error-handler', 'on-error-continue', 'on-error-propagate', 'raise-error', 'http:request', 'http:listener', 'file:listener', 'file:read', 'file:write', 'file:move', 'file:delete', 'os:store', 'os:retrieve', 'os:contains', 'os:remove',
   'db:select', 'db:insert', 'db:update', 'db:delete', 'db:bulk-insert', 'db:bulk-update', 'db:bulk-delete',
-  'batch:job', 'batch:process-records', 'batch:step', 'batch:aggregator', 'batch:on-complete'])
+  'batch:job', 'batch:process-records', 'batch:step', 'batch:aggregator', 'batch:on-complete', 'apikit:router'])
 const COLOR: Record<string, string> = {
   'http:listener': 'border-emerald-500', 'file:listener': 'border-emerald-500', 'http:request': 'border-sky-500', choice: 'border-violet-500', when: 'border-violet-400', otherwise: 'border-violet-400', 'raise-error': 'border-red-500',
   'on-error-continue': 'border-amber-500', 'on-error-propagate': 'border-amber-500', 'error-handler': 'border-amber-500', try: 'border-amber-500', 'ee:transform': 'border-fuchsia-500',
   'db:select': 'border-teal-500', 'db:insert': 'border-teal-500', 'db:update': 'border-teal-500', 'db:delete': 'border-teal-500', 'db:bulk-insert': 'border-teal-500', 'db:bulk-update': 'border-teal-500', 'db:bulk-delete': 'border-teal-500',
-  'batch:job': 'border-orange-500', 'batch:process-records': 'border-orange-400', 'batch:step': 'border-orange-400', 'batch:aggregator': 'border-orange-300', 'batch:on-complete': 'border-orange-400',
+  'apikit:router': 'border-indigo-500', 'batch:job': 'border-orange-500', 'batch:process-records': 'border-orange-400', 'batch:step': 'border-orange-400', 'batch:aggregator': 'border-orange-300', 'batch:on-complete': 'border-orange-400',
 }
 const short = (s: string, n = 44) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 export function describe(n: XNode): string {
@@ -30,6 +30,7 @@ export function describe(n: XNode): string {
     case 'file:listener': return `File listener  ${a.directory}`
     case 'on-error-continue': case 'on-error-propagate': return `${n.name}  ${a.type ?? 'ANY'}`
     case 'route': return 'route'
+    case 'apikit:router': return `APIkit Router  ${a['config-ref'] ?? ''}`
     case 'batch:job': return `Batch Job  ${a.jobName ?? a.name ?? ''}${a.maxFailedRecords !== undefined ? `  (max failed ${a.maxFailedRecords})` : ''}`
     case 'batch:process-records': return 'Process records'
     case 'batch:step': return `Batch Step  ${a.name ?? ''}${a.acceptPolicy ? `  ${a.acceptPolicy}` : ''}${a.acceptExpression ? '  + filter' : ''}`
