@@ -86,7 +86,7 @@ export default function LabPage() {
         {(show('code') || show('terminal')) && (
           <section aria-label="Code and terminal" className="grid min-h-0 grid-rows-[1fr] gap-2 p-2 lg:grid-rows-[minmax(0,1.5fr)_minmax(0,1fr)]">
             {show('code') && (
-              <div className="flex min-h-0 flex-col gap-1.5">
+              <div className="flex min-h-0 min-w-0 flex-col gap-1.5">
                 <div className="flex items-center gap-1 overflow-x-auto">
                   {s.open.map((p) => (
                     <span key={p} className={`flex shrink-0 items-center rounded-md border text-xs ${p === s.active ? 'border-sky-500 bg-sky-500/10' : 'border-slate-300 dark:border-white/15'}`}>
@@ -94,7 +94,7 @@ export default function LabPage() {
                       {s.open.length > 1 && <button type="button" onClick={() => closeFile(p)} aria-label={`Close ${p.split('/').pop()}`} className="grid min-h-[44px] min-w-[44px] place-items-center text-slate-400 hover:text-slate-700"><X size={12} aria-hidden /></button>}
                     </span>
                   ))}
-                  <select aria-label="Open another file" value="" onChange={(e) => e.target.value && openFile(e.target.value)} className="min-h-[44px] shrink-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-white/15 dark:bg-[#12151b]">
+                  <select aria-label="Open another file" value="" onChange={(e) => e.target.value && openFile(e.target.value)} className="min-h-[44px] max-w-[7rem] shrink-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-white/15 dark:bg-[#12151b]">
                     <option value="">Open file…</option>{projectFiles(s).map((f) => <option key={f} value={f}>{f.slice(s.lab.root.length + 1)}</option>)}
                   </select>
                 </div>
