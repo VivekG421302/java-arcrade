@@ -26,6 +26,7 @@ export const PRESETS: Record<string, Preset[]> = {
   ],
   'csv-importer': [],
   'csv-batch': [],
+  'cloudhub-cli': [],
   'apikit-contract': [
     { name: 'Open orders (valid)', method: 'GET', path: '/api/orders', query: 'status=open' },
     { name: 'Create an order (valid)', method: 'POST', path: '/api/orders', headers: J, body: '{ "item": "pen" }' },

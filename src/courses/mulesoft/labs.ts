@@ -534,6 +534,34 @@ const APIKIT_APP = (solved: boolean) => `
 const L19 = project('orders-api', muleApikit(APIKIT_APP(false)), { [`${HOME}/orders-api/src/main/resources/api/orders.raml`]: ORDERS_RAML })
 const apikitMsg = (r: { status: number; body: string }, want: number, type: string) => `Got ${r.status} ${show(r.body)}. Expected ${want} and a JSON body with a message.${r.status === 500 ? ` A 500 means nothing turned the router's APIKIT:${type} error into a status: add an on-error-propagate for it in the error handler of orders-main.` : ''}`
 
+// ================================================================= 20. Ship a new version with the Anypoint CLI (CloudHub 2.0)
+const CLOUD_PROPS = `# Properties of orders-sync in Sandbox, one "name: value" per line (the format --propertiesFile reads)
+db.host: db.sandbox.internal
+db.password: sandbox-secret
+sync.batchSize: 500
+`
+const CLOUD_CREDS = `Connected App of the delivery pipeline (made-up values for this lab)
+client_id:     ci-orders-pipeline
+client_secret: s3cr3t-ci-value
+`
+const CLOUD: import('./engine/cloudhub').CloudDef = {
+  credentials: { clientId: 'ci-orders-pipeline', clientSecret: 's3cr3t-ci-value' },
+  environments: ['Sandbox', 'Production'],
+  targets: [{ id: 'cloudhub-us-east-2', runtimeVersions: ['4.6.0', '4.9.0'] }],
+  assets: [{ artifactId: 'orders-sync', versions: [
+    { version: '1.0.0', requires: ['db.host', 'db.password'] }, { version: '1.1.0', requires: ['db.host', 'db.password'] },
+    { version: '1.2.0', requires: ['db.host', 'db.password', 'sync.batchSize'] }] }],
+  apps: [
+    { name: 'orders-sync', env: 'Sandbox', target: 'cloudhub-us-east-2', runtimeVersion: '4.6.0', artifactId: 'orders-sync', assetVersion: '1.1.0', replicas: 1, updateStrategy: 'recreate', properties: { 'db.host': 'db.sandbox.internal', 'db.password': 'sandbox-secret' } },
+    { name: 'orders-sync', env: 'Production', target: 'cloudhub-us-east-2', runtimeVersion: '4.6.0', artifactId: 'orders-sync', assetVersion: '1.0.0', replicas: 2, updateStrategy: 'rolling', properties: { 'db.host': 'db.prod.internal', 'db.password': 'prod-secret' } },
+  ],
+}
+const L20 = project('cloud-orders', mule('<flow name="health"><http:listener config-ref="HTTP_Listener_config" path="/health"/><set-payload value="ok"/></flow>'), {
+  [`${HOME}/cloud-orders/src/main/resources/sandbox.properties`]: CLOUD_PROPS, [`${HOME}/cloud-orders/ci-credentials.txt`]: CLOUD_CREDS, [`${HOME}/cloud-orders/logs/.gitkeep`]: '',
+})
+const sandboxApp = (c: CheckCtx) => c.rt.cloud.get('orders-sync', 'Sandbox')
+const prodApp = (c: CheckCtx) => c.rt.cloud.get('orders-sync', 'Production')
+
 export const LABS: Lab[] = [
   {
     id: 'hello-mule', title: 'Hello Mule', level: 'Beginner', modules: [3, 5], ...L1, openFile: at(L1.root, 'hello-mule'),
@@ -819,6 +847,31 @@ export const LABS: Lab[] = [
       { title: 'A method the API does not define is a 405', check: (c) => deployedOr(c, () => { const r = c.rt.request({ method: 'DELETE', path: '/api/orders' }); return { ok: r.status === 405 && typeof json(r.body)?.message === 'string', msg: apikitMsg(r, 405, 'METHOD_NOT_ALLOWED') } }) },
       { title: 'A body that is not JSON is a 415', check: (c) => deployedOr(c, () => { const r = c.rt.request({ method: 'POST', path: '/api/orders', body: 'item=pen', headers: { 'content-type': 'text/plain' } }); return { ok: r.status === 415 && typeof json(r.body)?.message === 'string', msg: apikitMsg(r, 415, 'UNSUPPORTED_MEDIA_TYPE') } }) },
       { title: 'A resource in the API with no flow is a 501', check: (c) => deployedOr(c, () => { const r = get(c, '/api/refunds'); return { ok: r.status === 501 && typeof json(r.body)?.message === 'string', msg: apikitMsg(r, 501, 'NOT_IMPLEMENTED') } }) },
+    ],
+  },
+  {
+    id: 'cloudhub-cli', title: 'Ship a new version with the Anypoint CLI', level: 'Intermediate', modules: [10, 11], ...L20, openFile: `${L20.root}/src/main/resources/sandbox.properties`,
+    summary: 'Your delivery pipeline must update a CloudHub 2.0 app in Sandbox without downtime, without losing its settings and without touching Production.',
+    goal: 'In the **Sandbox** environment, update `orders-sync` to version `1.2.0` on **two replicas** with a **rolling** update, keep its database properties and add the new one, then save the logs of the configuration that is running into the `logs` folder. Production must stay exactly as it is. The Connected App credentials are in `ci-credentials.txt` and the property values in `src/main/resources/sandbox.properties`. Work in the terminal with `anypoint-cli-v4`.',
+    learn: ['The command is `anypoint-cli-v4`. Authenticate once with a Connected App: `conf client_id ...` and `conf client_secret ...`, one setting per command. A pipeline would use the `ANYPOINT_CLIENT_ID` and `ANYPOINT_CLIENT_SECRET` environment variables instead (`export NAME=value` works here too); command-line flags override environment variables, which override the saved credentials.', '**If you do not name an environment, the CLI uses Production.** Add `--environment Sandbox` to every command. Run `runtime-mgr:application:list` without it once, to see what a forgotten flag would have touched.', 'Every deployment or update creates a **configuration** (its ID is the *spec ID* in `describe`). `describe` shows the update strategy, the replicas, the property names and the last rollout step by step. A **rolling** update keeps the app running while replicas are replaced, so two versions run side by side; **recreate** terminates the replicas first, so the app is Not running for a moment.', '`modify` keeps the settings you do not mention, including the update strategy. `--property` and `--propertiesFile` **replace all existing properties** with what you give them, so passing one property wipes the others.', 'When a new configuration cannot start, the update is marked `Update failed` and CloudHub 2.0 rolls back to the last good configuration, so the old version keeps running. `logs <app> <specID>` and `download-logs <app> <directory> <specID>` show why.'],
+    hints: ['Run `anypoint-cli-v4 runtime-mgr:application:describe orders-sync --environment Sandbox` and note the update strategy and the property names. Then try the update with only `--assetVersion 1.2.0 --replicas 2` and read what happens.', 'The failed update names the property that is missing. Do not pass it alone: `--property` replaces everything. Pass all three with `--propertiesFile src/main/resources/sandbox.properties`.', 'The update strategy is inherited from the last configuration, which is `recreate`: add `--updateStrategy rolling`. The spec ID for `download-logs` is the "Applied spec ID" in `describe`.'],
+    trace: 'There is no HTTP trace in this lab: `describe` is your trace. Its "Last rollout" lists every step, the status of the app at that step and the version each replica runs.',
+    solution: {},
+    solveCli: (run) => {
+      run('anypoint-cli-v4 conf client_id ci-orders-pipeline'); run('anypoint-cli-v4 conf client_secret s3cr3t-ci-value')
+      run('anypoint-cli-v4 runtime-mgr:application:describe orders-sync --environment Sandbox')
+      run('anypoint-cli-v4 runtime-mgr:application:modify orders-sync --environment Sandbox --assetVersion 1.2.0 --replicas 2 --updateStrategy rolling --propertiesFile src/main/resources/sandbox.properties')
+      const spec = /Applied spec ID:\s+(\w+)/.exec(run('anypoint-cli-v4 runtime-mgr:application:describe orders-sync --environment Sandbox'))?.[1] ?? ''
+      run(`anypoint-cli-v4 runtime-mgr:application:download-logs orders-sync logs ${spec} --environment Sandbox`)
+    },
+    cloud: CLOUD,
+    steps: [
+      { title: 'Log in with the pipeline\'s Connected App', check: (c) => { const k = c.rt.cloud.conf; return { ok: k.client_id === 'ci-orders-pipeline' && k.client_secret === 's3cr3t-ci-value', msg: 'Save both values from ci-credentials.txt: anypoint-cli-v4 conf client_id <id> and anypoint-cli-v4 conf client_secret <secret>.' } } },
+      { title: 'orders-sync in Sandbox runs version 1.2.0 on 2 replicas', check: (c) => { const a = sandboxApp(c), cur = a && c.rt.cloud.applied(a); return { ok: !!cur && cur.assetVersion === '1.2.0' && cur.replicas === 2, msg: cur ? `Sandbox runs ${cur.assetVersion} on ${cur.replicas} replica(s).${a!.configs[0].status === 'Update failed' ? ' The last update FAILED and was rolled back: read its logs.' : ''}` : 'orders-sync is not running in Sandbox.' } } },
+      { title: 'It kept its database properties and gained sync.batchSize', check: (c) => { const a = sandboxApp(c), cur = a && c.rt.cloud.applied(a), keys = Object.keys(cur?.properties ?? {}).sort(); return { ok: ['db.host', 'db.password', 'sync.batchSize'].every((k) => keys.includes(k)), msg: `The running configuration has the properties: ${keys.join(', ') || '(none)'}. --property and --propertiesFile replace all existing properties.` } } },
+      { title: 'The update was rolling: the app never stopped', check: (c) => { const a = sandboxApp(c), cur = a && c.rt.cloud.applied(a); return { ok: !!cur && cur.updateStrategy === 'rolling' && cur.rollout.every((x) => x.appStatus === 'Running'), msg: cur ? `The running configuration used "${cur.updateStrategy}"${cur.rollout.some((x) => x.appStatus === 'Not running') ? ' and the app was Not running during the update' : ''}. modify keeps the old strategy unless you give --updateStrategy.` : 'No configuration is running.' } } },
+      { title: 'The logs of the running configuration are in the logs folder', check: (c) => { const a = sandboxApp(c), f = a?.current ? `${L20.root}/logs/orders-sync-${a.current}.log` : ''; return { ok: !!f && c.project.exists(f), msg: 'Run describe for the "Applied spec ID", then: anypoint-cli-v4 runtime-mgr:application:download-logs orders-sync logs <specID> --environment Sandbox.' } } },
+      { title: 'Production is untouched', check: (c) => { const a = prodApp(c), cur = a && c.rt.cloud.applied(a); return { ok: !!a && a.configs.length === 1 && cur?.assetVersion === '1.0.0' && cur.replicas === 2, msg: `Production now has ${a?.configs.length ?? 0} configuration(s) and runs ${cur?.assetVersion ?? 'nothing'} on ${cur?.replicas ?? 0} replica(s). Without --environment the CLI works on Production.` } } },
     ],
   },
 ]
