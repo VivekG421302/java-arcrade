@@ -140,7 +140,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 6c (done, Stage 6 is live):** `data/stage6.ts` (labs 6.1 to 6.3, chaos 6.1 to 6.3, quiz, gate), `cloudVars` preloads ids into the terminal on incidents. Verifier: 806 checks.
 - **Phase 7a (done, engine only):** `ci.ts` (git history, runs, secrets, registry, `bugsOf`), `workflow.ts` (the pipeline runner with needs / skip / secrets masking / smoke test + rollback), `gitcmds.ts` (`git` and `gh`), registry images and `pull_policy` in `docker.ts` / `compose.ts`, block scalars in `yaml.ts`. Verifier: 843 checks.
 - **Phase 7b (done):** `stage7world.ts` (`enterStage7`, incidents `missingSecrets()`, `staleLatest()`, `brokenRelease()`), `cifacts.ts`, CI badges and edges. Verifier: 875 checks.
-- **Next:** Phase 7c (content `data/stage7.ts`, playground, catalog `live: true`, Tracker walkthrough). See HANDOFF section 4.
+- **Phase 7c (done, Stage 7 is live):** `data/stage7.ts` (lab 7.1, chaos 7.1 to 7.3, quiz, gate). Verifier: 946 checks.
+- **Next:** Phase 8 (Stage 8, Kubernetes): engine, then world and incidents, then content. See HANDOFF section 4.
 
 ## MuleSoft course (`content/mulesoft/`, `src/courses/mulesoft/`)
 

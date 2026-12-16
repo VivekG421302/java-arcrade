@@ -13,6 +13,7 @@ import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
 import { enterStage6 } from './stage6world'
 import { ci as ciOf, head, makeCommit, shortSha, workTree } from './ci'
 import { enterStage7, PROD_COMPOSE_PINNED } from './stage7world'
+import { PLAYGROUND_STAGE7, STAGE_7 } from '../data/stage7'
 import { ciEdgeState } from './badges'
 import { DEPLOY_YML, DEPLOY_YML_LATEST, DOCKERFILE_CI, HEALTH_BROKEN, HEALTH_OK, PROMO_OK, TEST_FAIL, TEST_OK } from './stage7world'
 import { PLAYGROUND_STAGE6, STAGE_6 } from '../data/stage6'
@@ -1435,6 +1436,55 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
     await run('git add . && git commit -m "Fix promo NPE"'); o = await run('git push'); ok(/completed/.test(o), 'chaos 7.3 fixed: the corrected push is green', () => o)
     ok(s.world.x.d.npeBug === false && s.world.x.d.prodMatchesHead === true && deriveBadges(s.world).systemd === 'RUNNING', 'chaos 7.3 fixed: production runs the fix')
   }
+}
+
+// =====================================================================================================================
+// STAGE 7 WALKTHROUGH (Phase 7c): every lab and chaos step from data/stage7.ts, through the real Simulator and Tracker.
+// =====================================================================================================================
+{
+  const sim7 = new Simulator(PLAYGROUND_STAGE7, { stage: 7, key: 'devops:v1:sim:stage-7', init: enterStage7 })
+  const tr7 = new Tracker(STAGE_7, sim7)
+  const text7 = (id: number, n = 14) => stripAnsi(sim7.tab(id)!.lines.slice(-n).map((l) => (l.t === 'cmd' ? `${l.prompt}${l.s}` : l.s)).join('\n'))
+  const where7 = () => { const c = tr7.current(); return c ? `   at ${c.ref.id} step ${c.index + 1}/${c.total}: ${c.step.instruction}\n   last output:\n${text7(sim7.current.shell.id, 18)}` : '   (no active step)' }
+  ok(sim7.world.state.stage === 7 && !!sim7.world.x.ci, 'stage 7 world starts with a repo and no pipeline')
+
+  async function play7(tab: number, st: { command?: string; snippet?: { text: string }; instruction: string }, label: string, at = -1) {
+    const before = tr7.current(); const idx = before?.index
+    const skipped = at >= 0 && !!before && before.index > at
+    if (st.snippet) {
+      await sim7.run(tab, st.command!)
+      ok(!!sim7.tab(tab)!.edit, `[s7] ${label}: ${st.command} opens the editor`, where7)
+      const r = sim7.saveEditor(tab, st.snippet.text); ok(r.ok, `[s7] ${label}: saving works`, () => r.msg); sim7.closeEditor(tab)
+    } else {
+      for (const line of st.command!.split('\n')) await sim7.run(tab, line)
+      if (sim7.tab(tab)?.hold) sim7.interrupt(tab)
+    }
+    if (before && !skipped) { const after = tr7.current(); ok(!after || after.ref.id !== before.ref.id || after.index > idx!, `[s7] ${label}: "${st.command!.split('\n')[0]}" should complete the step`, where7) }
+  }
+
+  for (const lab of STAGE_7.labs) {
+    tr7.focus({ kind: 'lab', id: lab.id })
+    for (let i = 0; i < lab.steps.length; i++) await play7(sim7.current.shell.id, lab.steps[i], `${lab.id} step ${i + 1}`, i)
+    ok(tr7.labDone(lab.id), `${lab.id} done`, where7)
+  }
+  let b7 = deriveBadges(sim7.world)
+  ok(b7.systemd === 'RUNNING' && b7.app === 'RUNNING' && b7.nginx === 'RUNNING', 'all-green delivery line after the lab', () => JSON.stringify(b7))
+  ok(ciEdgeState(sim7.world, 'laptop', 'systemd') === 'live' && ciEdgeState(sim7.world, 'systemd', 'nginx') === 'live' && ciEdgeState(sim7.world, 'nginx', 'app') === 'live', 'all lines live after the lab')
+
+  for (const inc of STAGE_7.chaosLabs) {
+    tr7.inject(inc.id)
+    b7 = deriveBadges(sim7.world)
+    if (inc.id === 'chaos-7-1') ok(b7.systemd === 'CRASHED', 'chaos 7.1: the pipeline badge is red', () => JSON.stringify(b7))
+    const steps = [...inc.diagnosticTrail, ...inc.exactFix]
+    for (let i = 0; i < steps.length; i++) await play7(sim7.current.shell.id, steps[i], `${inc.id} step ${i + 1}`, i)
+    ok(tr7.chaosDone(inc.id), `${inc.id} done`, where7)
+  }
+  await sim7.run(sim7.current.shell.id, 'gh run list'); ok(tr7.p.gate['gate-green'] === true, 'gate: a green run in the history', () => text7(sim7.current.shell.id, 8))
+  await sim7.run(sim7.current.shell.id, 'curl -s http://shop.example.com/actuator/info'); ok(tr7.p.gate['gate-sha'] === true, 'gate: production shows its sha', () => text7(sim7.current.shell.id, 4))
+  ok(!tr7.isComplete(), 'stage 7 incomplete before the quiz')
+  ok(!tr7.submitQuiz([0, 0, 0, 0, 0]).passed, 'stage 7 wrong answers fail')
+  ok(tr7.submitQuiz(STAGE_7.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 7 right answers pass')
+  ok(tr7.isComplete() && tr7.p.stageComplete, 'stage 7 complete', () => JSON.stringify(tr7.gateItems().filter((i) => !i.done)))
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)
