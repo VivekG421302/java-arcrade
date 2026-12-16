@@ -3161,14 +3161,15 @@ Sizing is a trade between memory, concurrency and availability.
 #### The picture: availability during a deploy
 
 ```diagram
-{"n":"L:Load:0:1|A:One 1 vCore worker: down during a deploy:1:0|B:Two 0.5 vCore replicas: one is always serving:1:1","e":"L>A:|L>B:"}
+{"n":"L:Load:0:1|A:One replica with recreate: down during a deploy:1:0|B:Two replicas with rolling: one is always serving:1:1","e":"L>A:|L>B:"}
 ```
 
-Replicas also make rolling updates possible on CloudHub 2.0.
+On CloudHub 2.0 the update strategy decides whether a deploy stops the app: a **rolling** update replaces the replicas incrementally with no downtime, while **recreate** terminates them first. More than one replica gives a rolling update something to keep serving with.
 
-- **1 vCore** ≈ 1 GB total heap region guidance; 0.1/0.2 vCore options for dev/low traffic (Studio/CloudHub 2 sizing differs — check current docs; the rule of thumb: more vCores → more heap and more scheduler pool capacity).
+- **Size and memory (CloudHub 2.0 docs):** a 1 vCore replica has 4 GB of total memory and 2 GB of heap; a 0.2 vCore replica has 2 GB and 1 GB. Sizes run from 0.05 and 0.1 vCores up to 4 vCores per replica, and under usage-based pricing they are named offerings: `mule.nano` (0.05), `mule.micro` (0.1), `mule.small` (0.2), `mule.medium` (0.5), `mule.large` (1), `mule.xlarge` (2) and `mule.2xlarge` (4), where the `.mem` variants give the same compute with more memory. The docs' pages disagree on the memory of the smallest sizes, so read the current table before you size.
+- **Performance consistency:** replicas with 1 vCore or more give consistent performance; below that an app can burst when its node has spare capacity, but bursting is not guaranteed. So 0.1 and 0.2 vCores suit development and light traffic, and anything with a latency target needs 1 vCore or more.
 - Heap drivers: payload size × concurrent requests (streaming lowers this sharply), DataWeave complexity, MUnit not relevant at runtime.
-- Workers vs replicas: CloudHub = workers (vertical), CloudHub 2 = replicas × vCores (horizontal). Two 0.5-vCore replicas beat one 1-vCore worker for availability during deploys.
+- Workers vs replicas: CloudHub 1.0 runs your app on workers and CloudHub 2.0 on replicas. Both scale vertically (a bigger size) and horizontally (more of them). With a rolling update and more than one replica, the others keep serving while one is replaced; with one replica, or with recreate, the app stops during the deploy.
 - CPU light pool sizing is automatic per vCore; custom pools (`scheduler-pools`) only when a blocking library forces work onto specific threads.
 
 JVM flags (customer-hosted) tune via wrapper.conf; on CloudHub, rely on vCore scaling rather than flags.
@@ -3249,14 +3250,14 @@ Reliability comes from how you deploy as much as from how you build.
 #### The picture: deploying without downtime
 
 ```diagram
-{"n":"U:Rolling update on CloudHub 2.0:0:0|R:Replicas replaced one at a time:1:0|N:N plus 1 capacity keeps serving:2:0|Q:!Queue-based load leveling and edge rate limits absorb bursts:2:1","e":"U>R:one at a time|R>N:capacity stays|N>Q:and for bursts"}
+{"n":"U:Rolling update on CloudHub 2.0:0:0|R:Replicas replaced incrementally:1:0|N:The other replicas keep serving:2:0|Q:!Queue-based load leveling and edge rate limits absorb bursts:2:1","e":"U>R:incrementally|R>N:capacity stays|N>Q:and for bursts"}
 ```
 
-Practise the failure before production depends on it: kill a worker in Sandbox and watch failover and the DLQ.
+Practise the failure before production depends on it: break something on purpose in Sandbox and watch failover and the DLQ.
 
-- **Zero-downtime:** CloudHub 2 rolling updates across replicas; keep N+1 capacity.
+- **Zero-downtime:** CloudHub 2.0 rolling updates replace the replicas incrementally and keep the app running, with two versions side by side until the update finishes; **recreate** terminates the replicas first. A failed update is marked *Update failed* and rolls back to the last good configuration, so watch the update status and read the logs.
 - **Backpressure:** rate limiting at the edge (policy) + queue-based load leveling for downstreams that can't burst.
-- **Chaos drills:** kill a worker in Sandbox; verify failover and DLQ behavior before production depends on it.
+- **Chaos drills:** break something on purpose in Sandbox (a replica, a dependency); verify failover and DLQ behavior before production depends on it.
 
 ### 11.9 Common Pitfalls
 
