@@ -105,7 +105,7 @@ export default function LabPage() {
                 </div>
               </div>
             )}
-            {show('terminal') && <div className="min-h-[200px]"><Terminal s={s} bump={bump} /></div>}
+            {show('terminal') && <div className="min-h-[200px] min-w-0"><Terminal s={s} bump={bump} /></div>}
           </section>
         )}
 

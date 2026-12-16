@@ -26,10 +26,10 @@ export default function Terminal({ s, bump }: { s: Session; bump: () => void }) 
         {s.term.map((l, i) => <pre key={i} className={`m-0 whitespace-pre-wrap break-words ${l.t === 'in' ? 'text-emerald-400' : 'text-slate-300'}`}>{l.s}</pre>)}
         <div ref={end} />
       </div>
-      <div className="flex items-center gap-2 border-t border-white/10 px-2.5 py-1.5">
-        <span className="shrink-0 text-emerald-400">{s.shell.prompt()}</span>
+      <div className="flex flex-wrap items-center gap-x-2 border-t border-white/10 px-2.5 py-1.5">
+        <span className="max-w-full shrink-0 break-all text-emerald-400">{s.shell.prompt()}</span>
         <input ref={input} value={line} onChange={(e) => setLine(e.target.value)} onKeyDown={onKey} aria-label="Terminal command" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          className="min-h-[44px] min-w-0 flex-1 bg-transparent text-slate-100 outline-none placeholder:text-slate-600" placeholder="help" />
+          className="min-h-[44px] min-w-[8rem] flex-1 bg-transparent text-slate-100 outline-none placeholder:text-slate-600" placeholder="help" />
       </div>
     </div>
   )
