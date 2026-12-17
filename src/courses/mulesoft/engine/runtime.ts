@@ -216,6 +216,7 @@ export function compileApp(project: Vfs, root: string): App {
         const cr = n.attrs['config-ref']
         if (!cr && !n.attrs.url) where('<http:request> needs a config-ref or a url')
         else if (cr && !app.requests.has(cr)) where(`<http:request> uses config-ref '${cr}', but there is no <http:request-config name="${cr}">`)
+        if (n.attrs.responseTimeout !== undefined && !(Number(n.attrs.responseTimeout) > 0)) where(`<http:request> responseTimeout must be a number of milliseconds above 0, not '${n.attrs.responseTimeout}'`)
         break
       }
       case 'http:listener': {
@@ -702,7 +703,9 @@ export class Runtime {
     const svc = this.systems.find((s) => s.host === host && s.port === port)
     const fail = (e: MuleErr, status = 0, ms = 1): never => { c.net.push({ system: svc?.id ?? `${host}:${port}`, method, url, status, ms }); throw mapErr(e) }
     if (!svc || !svc.up) fail(new MuleErr('HTTP:CONNECTIVITY', `HTTP ${method} on resource '${url}' failed: Connection refused (${svc ? `${svc.name} is down` : `nothing is listening on ${host}:${port}`}).`), 0, 1)
-    if (svc!.slow) { c.ms += 5000; fail(new MuleErr('HTTP:TIMEOUT', `HTTP ${method} on resource '${url}' failed: Response timeout of 5000 ms exceeded.`), 0, 5000) }
+    // docs (HTTP connector reference, Response Timeout): how long the request waits for the response; if it is not set the connector uses defaultResponseTimeout, 10000 ms unless the global configuration sets another value (the simulator has no global configuration and no responseTimeout on <http:request-config>)
+    const waitMs = a.responseTimeout !== undefined ? Number(a.responseTimeout) : 10000
+    if (svc!.slow) { c.ms += waitMs; fail(new MuleErr('HTTP:TIMEOUT', `HTTP ${method} on resource '${url}' failed: Response timeout of ${waitMs} ms exceeded.`), 0, waitMs) }
     svc!.calls++
     let res: { status: number; body: unknown; headers?: Record<string, string> }
     if (svc!.failNext > 0) { svc!.failNext--; res = { status: 503, body: { message: 'Service temporarily unavailable' } } }

@@ -79,7 +79,15 @@ const CUST = (handlers) => wrap(`<flow name="profile"><http:listener config-ref=
   rt.systems.find((s) => s.id === 'customers-api').up = false
   ok(get(rt, '/customers/C-1001').steps.some((s) => s.error?.type === 'HTTP:CONNECTIVITY'), 'a system that is down raises HTTP:CONNECTIVITY')
   rt.systems.find((s) => s.id === 'customers-api').up = true; rt.systems.find((s) => s.id === 'customers-api').slow = true
-  const sl = get(rt, '/customers/C-1001'); ok(sl.steps.some((s) => s.error?.type === 'HTTP:TIMEOUT'), 'a slow system raises HTTP:TIMEOUT'); ok(sl.ms >= 5000, 'a timeout costs simulated time')
+  const sl = get(rt, '/customers/C-1001'); ok(sl.steps.some((s) => s.error?.type === 'HTTP:TIMEOUT'), 'a slow system raises HTTP:TIMEOUT'); ok(sl.ms >= 10000, 'a timeout costs simulated time (the documented default response timeout is 10000 ms)')
+}
+// ---- 4c. http:request responseTimeout (docs: HTTP connector reference, Response Timeout; default 10000 ms)
+{
+  const T = (attrs) => wrap(`<flow name="t"><http:listener config-ref="L" path="/t"/><http:request config-ref="C" method="GET" path="/customers/C-1001" ${attrs}/></flow>`, REQ('C', 8082))
+  const slow = (attrs) => { const { rt, d } = boot(T(attrs)); ok(d.ok, 'responseTimeout app deploys: ' + JSON.stringify(d.problems)); rt.systems.find((x) => x.id === 'customers-api').slow = true; return get(rt, '/t') }
+  const dflt = slow(''); ok(dflt.body.includes('Response timeout of 10000 ms exceeded') && dflt.ms >= 10000 && dflt.ms < 10100, 'a slow system times out after the default 10000 ms')
+  const own = slow('responseTimeout="3000"'); ok(own.body.includes('Response timeout of 3000 ms exceeded') && own.ms >= 3000 && own.ms < 3100, 'responseTimeout changes how long the request waits')
+  for (const bad of ['soon', '0', '-5']) { const { d } = boot(T(`responseTimeout="${bad}"`)); ok(!d.ok && d.problems.some((q) => q.message.includes('responseTimeout must be a number of milliseconds')), `responseTimeout="${bad}" is a deploy problem, not silently ignored`) }
 }
 // ---- 4b. http:request target variable (docs: Enrich Data with Target Variables)
 {
