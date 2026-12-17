@@ -75,7 +75,7 @@ const CUST = (handlers) => wrap(`<flow name="profile"><http:listener config-ref=
   const { rt, d } = boot(CUST('')); ok(d.ok, 'customer flow deploys: ' + JSON.stringify(d.problems))
   const r = get(rt, '/customers/C-1001'); eq(JSON.parse(r.body), { id: 'C-1001', name: 'Ada Lovelace', tier: 'gold' }, 'profile through the Customers System API')
   eq(r.net.length, 1, 'one network call recorded'); eq(r.steps[1].after.attributes.statusCode, 200, 'response attributes carry the status code')
-  const nf = get(rt, '/customers/C-9'); eq(nf.status, 500, '404 from the system is an error, unhandled -> 500'); ok(nf.steps.some((s) => s.error?.type === 'HTTP:NOT_FOUND'), 'HTTP:NOT_FOUND raised')
+  const nf = get(rt, '/customers/C-9'); eq(nf.status, 500, '404 from the system is an error, unhandled -> 500'); ok(nf.steps.some((s) => s.error?.type === 'HTTP:NOT_FOUND'), 'HTTP:NOT_FOUND raised'); eq(nf.net.map((n) => n.status), [404], 'a call that the system answers with an error status is recorded once in the network list')
   rt.systems.find((s) => s.id === 'customers-api').up = false
   ok(get(rt, '/customers/C-1001').steps.some((s) => s.error?.type === 'HTTP:CONNECTIVITY'), 'a system that is down raises HTTP:CONNECTIVITY')
   rt.systems.find((s) => s.id === 'customers-api').up = true; rt.systems.find((s) => s.id === 'customers-api').slow = true
