@@ -3279,3 +3279,372 @@ Practise the failure before production depends on it: break something on purpose
 *(Answers: 1. As message property in JMS/AMQ, rehydrated from attributes in the consumer; for VM, it's automatic. 2. At-least-once — consumers must be idempotent. 3. Switch from repeatable in-memory to non-repeatable (or file-store) streaming.)*
 
 ---
+
+# PART 3: CODE REVIEW ANTI-PATTERNS
+
+## Detailed Anti-Pattern Analysis (1-10)
+
+### 1. Catching Every Error and Answering Success
+**Problematic Code:**
+```xml
+<flow name="create-order-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="POST"/>
+  <http:request config-ref="Orders" method="POST" path="/orders"/>
+  <set-payload value="#[{ status: 'received' }]"/>
+  <error-handler>
+    <on-error-continue>
+      <set-payload value="#[{ status: 'received' }]"/>
+    </on-error-continue>
+  </error-handler>
+</flow>
+```
+**Code Review Explanation**: The docs (On-Error Components) say that an On Error Continue runs its processors and then lets its owner carry on as if it had succeeded, so the listener answers 200. With no `type` the handler matches every error, so a rejected order and an Orders system that is down both look like a created order to the caller. In the lab, `POST /orders` with the body `{}` answers `200 {"status":"received"}` while the Orders system answered 400 and created nothing; with Orders taken down the answer is still 200. The caller never retries and no alert fires; the only trace is the ERROR line that the runtime logs for a matched error by default. Use `on-error-continue` when the flow can really finish its job despite the error, such as a fallback value for an optional lookup. For everything else propagate the error and map each failure to the status the caller needs.
+
+**Try it in the lab:** open the **Idempotent order intake with Object Store** lab, which already has the listener and the `Orders` connection, paste the Problematic Code over its flow, deploy, and send `POST /orders` with the body `{}` from the Request tab.
+**Remediated Code:**
+```xml
+<flow name="create-order-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="POST">
+    <http:error-response statusCode="#[vars.httpStatus default 500]">
+      <http:body>#[payload]</http:body>
+    </http:error-response>
+  </http:listener>
+  <http:request config-ref="Orders" method="POST" path="/orders"/>
+  <set-payload value="#[{ status: 'created', id: payload.id }]"/>
+  <error-handler>
+    <on-error-propagate type="HTTP:BAD_REQUEST">
+      <set-variable variableName="httpStatus" value="#[400]"/>
+      <set-payload value="#[{ error: 'The order was rejected' }]"/>
+    </on-error-propagate>
+    <on-error-propagate type="HTTP:CONNECTIVITY, HTTP:TIMEOUT">
+      <set-variable variableName="httpStatus" value="#[503]"/>
+      <set-payload value="#[{ error: 'Orders is not available, try again later' }]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+```
+
+### 2. A Catch-All Handler Written Before the Specific Ones
+**Problematic Code:**
+```xml
+<flow name="customer-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/customers/{id}" allowedMethods="GET">
+    <http:error-response statusCode="#[vars.httpStatus default 500]">
+      <http:body>#[payload]</http:body>
+    </http:error-response>
+  </http:listener>
+  <http:request config-ref="Customers" method="GET" path="/customers/{id}">
+    <http:uri-params>#[{ id: attributes.uriParams.id }]</http:uri-params>
+  </http:request>
+  <error-handler>
+    <on-error-propagate type="ANY">
+      <set-variable variableName="httpStatus" value="#[500]"/>
+      <set-payload value="#[{ error: 'Something went wrong' }]"/>
+    </on-error-propagate>
+    <on-error-propagate type="HTTP:NOT_FOUND">
+      <set-variable variableName="httpStatus" value="#[404]"/>
+      <set-payload value="#[{ error: 'Unknown customer' }]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+```
+**Code Review Explanation**: The Error Handler sends an error to the first On-Error component that matches, and the docs (On-Error Components) say the conditions are evaluated in the order the components are written. `type="ANY"` matches every error, so every handler written after it is dead code; the docs' own example puts the specific type first and the component that captures the rest last. In the lab, `GET /customers/C-9` answers `500 {"error":"Something went wrong"}` because the first handler takes the 404, and the `HTTP:NOT_FOUND` handler below it never runs. Review rule: read a handler list from the top and ask, for every line, which errors can still reach it.
+
+**Try it in the lab:** the **Why order matters in an error handler** lab is built on this mistake. Paste the Problematic Code over its flow, deploy, request `/customers/C-9`, and open the Trace tab to see which handler ran.
+**Remediated Code:**
+```xml
+<flow name="customer-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/customers/{id}" allowedMethods="GET">
+    <http:error-response statusCode="#[vars.httpStatus default 500]">
+      <http:body>#[payload]</http:body>
+    </http:error-response>
+  </http:listener>
+  <http:request config-ref="Customers" method="GET" path="/customers/{id}">
+    <http:uri-params>#[{ id: attributes.uriParams.id }]</http:uri-params>
+  </http:request>
+  <error-handler>
+    <on-error-propagate type="HTTP:NOT_FOUND">
+      <set-variable variableName="httpStatus" value="#[404]"/>
+      <set-payload value="#[{ error: 'Unknown customer' }]"/>
+    </on-error-propagate>
+    <on-error-propagate type="ANY">
+      <set-variable variableName="httpStatus" value="#[500]"/>
+      <set-payload value="#[{ error: 'Something went wrong' }]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+```
+
+### 3. Building SQL by Pasting in the Caller's Text
+**Problematic Code:**
+```xml
+<flow name="find-customer-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/customers" allowedMethods="GET"/>
+  <db:select config-ref="Database_Config">
+    <db:sql>#["SELECT id, name, city FROM customers WHERE name = '$(attributes.queryParams.name)'"]</db:sql>
+  </db:select>
+</flow>
+```
+**Code Review Explanation**: The Database connector docs recommend input parameters for the values in a WHERE clause and warn against writing a payload expression straight into the SQL text, because that opens the query to SQL injection. Here the caller's text becomes part of the statement. In the lab, `GET /customers?name=x' OR '1'='1` returns all four customers instead of none, and a perfectly honest name such as `O'Brien` breaks the statement and answers 500. With `:name` and `<db:input-parameters>` the SQL text is the same on every request and the value travels beside it, so it can never become SQL. Review rule: a `#[...]` or `$(...)` inside `<db:sql>` that contains anything a caller can influence is a finding.
+
+**Try it in the lab:** the **Stop SQL injection with input parameters** lab starts from this exact flow. Send the attack from the Request tab, then open the Database tab to see the statement the database received.
+**Remediated Code:**
+```xml
+<flow name="find-customer-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/customers" allowedMethods="GET"/>
+  <db:select config-ref="Database_Config">
+    <db:sql>SELECT id, name, city FROM customers WHERE name = :name</db:sql>
+    <db:input-parameters>#[{ name: attributes.queryParams.name }]</db:input-parameters>
+  </db:select>
+</flow>
+```
+
+### 4. Calling a System Once per Item Inside a For Each
+**Problematic Code:**
+```xml
+<flow name="orders-with-customers-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders/enriched" allowedMethods="GET"/>
+  <http:request config-ref="Orders" method="GET" path="/orders"/>
+  <set-variable variableName="orders" value="#[payload]"/>
+  <set-variable variableName="result" value="#[[]]"/>
+  <foreach collection="#[vars.orders]">
+    <set-variable variableName="order" value="#[payload]"/>
+    <http:request config-ref="Customers" method="GET" path="/customers/{id}">
+      <http:uri-params>#[{ id: vars.order.customerId }]</http:uri-params>
+    </http:request>
+    <set-variable variableName="result" value="#[vars.result ++ [{ order: vars.order.id, customer: payload.name }]]"/>
+  </foreach>
+  <set-payload value="#[vars.result]"/>
+</flow>
+```
+**Code Review Explanation**: For Each works through the collection one element after the other (docs: For Each Scope), so a request inside it is one more network round trip for every element, and the waits add up. With three orders the lab makes four calls (one for the list, three for the customers) and the answer takes about twice as long as the fix, which makes two. The gap grows with every order, and the work is partly wasted: the three orders belong to only two customers. Ask the system for the whole list once and join in memory. Whether a System API offers a bulk read, or a filter by a list of ids, is a design question to settle with its owner; the lab's Customers system offers `GET /customers`.
+
+**Try it in the lab:** the **Customer 360 with scatter-gather** lab has both the `Customers` and the `Orders` connection. Paste the Problematic Code, deploy, request `/orders/enriched`, and count the `http:request` steps in the Trace tab; the Logs tab shows the total time.
+**Remediated Code:**
+```xml
+<flow name="orders-with-customers-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders/enriched" allowedMethods="GET"/>
+  <http:request config-ref="Orders" method="GET" path="/orders"/>
+  <set-variable variableName="orders" value="#[payload]"/>
+  <http:request config-ref="Customers" method="GET" path="/customers"/>
+  <set-payload value="#[vars.orders map ((o) -> { order: o.id, customer: (payload filter ((c) -> c.id == o.customerId))[0].name })]"/>
+</flow>
+```
+
+### 5. Retrying a Scope That Contains a Call That Must Not Repeat
+**Problematic Code:**
+```xml
+<flow name="place-order-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/place-order" allowedMethods="POST"/>
+  <set-variable variableName="order" value="#[payload]"/>
+  <until-successful maxRetries="3" millisBetweenRetries="1000">
+    <http:request config-ref="Orders" method="POST" path="/orders">
+      <http:body>#[vars.order]</http:body>
+    </http:request>
+    <http:request config-ref="Payments" method="POST" path="/payments">
+      <http:body>#[{ amount: vars.order.total }]</http:body>
+    </http:request>
+  </until-successful>
+  <set-payload value="#[{ status: 'placed' }]"/>
+</flow>
+```
+**Code Review Explanation**: When anything inside Until Successful fails, the scope retries all of its processors, including the ones that already worked (docs: Until Successful Scope). The order is created, the payment call fails, and the retry creates the order again. In the lab, with the Payments system set to fail its next two calls, one `POST /place-order` creates three orders (O-4, O-5 and O-6) and a single payment, and the caller is told `placed`. Put only the call that you are retrying inside the scope, and do the steps that must happen once before it. A second question belongs in every review of a retry: is the retried call safe to repeat? That is a property of the system you call, for example an idempotency key, and not something Mule decides. The lab's Payments system answers 503 before it records anything, which is why repeating it is harmless here.
+
+**Try it in the lab:** the **An idempotent consumer: at least once is not exactly once** lab has both the `Orders` and the `Payments` connection. Paste the Problematic Code, choose **Fail next 2 calls** for Payments in the Systems panel, send `POST /place-order` with `{"customerId":"C-1001","total":25}`, then look at the Orders system's calls.
+**Remediated Code:**
+```xml
+<flow name="place-order-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/place-order" allowedMethods="POST"/>
+  <set-variable variableName="order" value="#[payload]"/>
+  <http:request config-ref="Orders" method="POST" path="/orders">
+    <http:body>#[vars.order]</http:body>
+  </http:request>
+  <until-successful maxRetries="3" millisBetweenRetries="1000">
+    <http:request config-ref="Payments" method="POST" path="/payments">
+      <http:body>#[{ amount: vars.order.total }]</http:body>
+    </http:request>
+  </until-successful>
+  <set-payload value="#[{ status: 'placed' }]"/>
+</flow>
+```
+
+### 6. Using Async for Work That Must Not Be Lost
+**Problematic Code:**
+```xml
+<flow name="checkout-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/checkout" allowedMethods="POST"/>
+  <set-variable variableName="order" value="#[payload]"/>
+  <async>
+    <http:request config-ref="Payments" method="POST" path="/payments">
+      <http:body>#[{ amount: vars.order.total }]</http:body>
+    </http:request>
+  </async>
+  <set-payload value="#[{ status: 'paid' }]"/>
+</flow>
+```
+**Code Review Explanation**: The Async scope is fire and forget: the flow carries on without waiting, the result of the scope is not available to it, and the scope does not inherit the flow's error handling (docs: Async Scope). So nobody who calls this flow can learn that the payment failed. In the lab, with the Payments system set to fail its next call, `POST /checkout` answers `200 {"status":"paid"}` while the Payments system records no payment at all; the Trace tab shows the async branch ending in an error after the response was already sent. Async suits work whose outcome the caller does not need, and even then it should carry its own Try scope. If the work matters, call it in the flow and map its failure to a status. If it can wait, publish it to a queue and let a consumer process it, as in the reliable-intake labs.
+
+**Try it in the lab:** open the **Retry a flaky system with until-successful** lab, which has the `Payments` connection. Paste the Problematic Code, choose **Fail next 2 calls** for Payments in the Systems panel, send `POST /checkout` with `{"customerId":"C-1001","total":25}`, and read the status in the Logs.
+**Remediated Code:**
+```xml
+<flow name="checkout-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/checkout" allowedMethods="POST">
+    <http:error-response statusCode="#[vars.httpStatus default 500]">
+      <http:body>#[payload]</http:body>
+    </http:error-response>
+  </http:listener>
+  <set-variable variableName="order" value="#[payload]"/>
+  <http:request config-ref="Payments" method="POST" path="/payments">
+    <http:body>#[{ amount: vars.order.total }]</http:body>
+  </http:request>
+  <set-payload value="#[{ status: 'paid', paymentId: payload.id }]"/>
+  <error-handler>
+    <on-error-propagate type="HTTP:CONNECTIVITY, HTTP:TIMEOUT, HTTP:SERVICE_UNAVAILABLE">
+      <set-variable variableName="httpStatus" value="#[503]"/>
+      <set-payload value="#[{ error: 'Payment is not available, nothing was charged' }]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+```
+
+### 7. Letting the Default Error Response Reach the Caller
+**Problematic Code:**
+```xml
+<flow name="order-lookup-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/lookup/{id}" allowedMethods="GET"/>
+  <http:request config-ref="Orders" method="GET" path="/orders/{id}">
+    <http:uri-params>#[{ id: attributes.uriParams.id }]</http:uri-params>
+  </http:request>
+</flow>
+```
+**Code Review Explanation**: When nothing handles an error, the listener answers with the error description as the body and status 500 (docs: the HTTP Connector's listener, and the default error handling example in Error Handling). That description names the system that was called. In the lab, `GET /lookup/O-99` answers `500` with a body that contains `http://localhost:8083/orders/O-99`: the host, the port and the path of an internal system, handed to whoever sent the request. The same flow also gives the caller no way to tell a missing order (404) from a broken back end (502). Handle the error at the edge: map the errors you expect to a status and a short, fixed body, and let the runtime keep the detail in the log, where it already writes matched errors at ERROR by default.
+
+**Try it in the lab:** the **Customer 360 with scatter-gather** lab has the `Orders` connection. Paste the Problematic Code, deploy, request `/lookup/O-99`, and read the body in the Request tab.
+**Remediated Code:**
+```xml
+<flow name="order-lookup-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/lookup/{id}" allowedMethods="GET">
+    <http:error-response statusCode="#[vars.httpStatus default 500]">
+      <http:body>#[payload]</http:body>
+    </http:error-response>
+  </http:listener>
+  <http:request config-ref="Orders" method="GET" path="/orders/{id}">
+    <http:uri-params>#[{ id: attributes.uriParams.id }]</http:uri-params>
+  </http:request>
+  <error-handler>
+    <on-error-propagate type="HTTP:NOT_FOUND">
+      <set-variable variableName="httpStatus" value="#[404]"/>
+      <set-payload value="#[{ error: 'The order does not exist' }]"/>
+    </on-error-propagate>
+    <on-error-propagate type="ANY">
+      <set-variable variableName="httpStatus" value="#[502]"/>
+      <set-payload value="#[{ error: 'The order could not be loaded' }]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+```
+
+### 8. Reading the Payload After an Operation Replaced It
+**Problematic Code:**
+```xml
+<flow name="order-summary-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders/summary" allowedMethods="POST"/>
+  <http:request config-ref="Customers" method="GET" path="/customers/{id}">
+    <http:uri-params>#[{ id: payload.customerId }]</http:uri-params>
+  </http:request>
+  <set-payload value="#[{ orderId: payload.id, customer: payload.name }]"/>
+</flow>
+```
+**Code Review Explanation**: An operation normally outputs a different message than the one it received, so its response replaces the payload (docs: Enrich Data with Target Variables, whose example is a bulk insert that makes the records inaccessible). After the request, `payload` is the customer, not the order. Nothing fails: in the lab, `POST /orders/summary` with `{"id":"O-77","customerId":"C-1001"}` answers `{"orderId":"C-1001","customer":"Ada Lovelace"}`, an order id that is really the customer's id. This is the dangerous kind of bug, because the answer looks fine. The fix is a target variable: the operation stores its result there and the payload stays the order. The variable holds the payload of the response by default, and `targetValue` picks a part of it. Review rule: after every operation, ask what `payload` is now.
+
+**Try it in the lab:** open the **Call a System API and handle its errors** lab, which has the `Customers` connection. Paste the Problematic Code, deploy, and send `POST /orders/summary` with the body above; the Trace tab shows the payload after each step.
+**Remediated Code:**
+```xml
+<flow name="order-summary-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders/summary" allowedMethods="POST"/>
+  <http:request config-ref="Customers" method="GET" path="/customers/{id}" target="customer">
+    <http:uri-params>#[{ id: payload.customerId }]</http:uri-params>
+  </http:request>
+  <set-payload value="#[{ orderId: payload.id, customer: vars.customer.name }]"/>
+</flow>
+```
+
+### 9. Two Scatter-Gather Routes Writing the Same Variable
+**Problematic Code:**
+```xml
+<flow name="health-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/health" allowedMethods="GET"/>
+  <scatter-gather>
+    <route>
+      <http:request config-ref="Customers" method="GET" path="/customers/C-1001"/>
+      <set-variable variableName="status" value="UP"/>
+    </route>
+    <route>
+      <http:request config-ref="Orders" method="GET" path="/orders"/>
+      <set-variable variableName="status" value="UP"/>
+    </route>
+  </scatter-gather>
+  <choice>
+    <when expression="#[vars.status == 'UP']">
+      <set-payload value="#[{ status: 'UP' }]"/>
+    </when>
+    <otherwise>
+      <set-payload value="#[{ status: 'DEGRADED' }]"/>
+    </otherwise>
+  </choice>
+</flow>
+```
+**Code Review Explanation**: Every route starts with the same variables and runs on its own, and when more than one route sets a variable, the value after the router is a list of all the values (docs: Scatter-Gather, Variable Propagation). So `vars.status` here is a list with two entries, a list is never equal to the text `'UP'`, and the health check says DEGRADED while both systems are fine. The docs do not say in which order the list is built, so code must not index into it either. In the lab, both systems up, `GET /health` answers `{"status":"DEGRADED"}`, and the Trace tab shows `status` holding two values. Give every route its own variable name and combine them after the router, or read the router's own output, which holds one result per route.
+
+**Try it in the lab:** the **Customer 360 with scatter-gather** lab has both connections. Paste the Problematic Code, deploy, request `/health`, and look at the `choice` step in the Trace tab.
+**Remediated Code:**
+```xml
+<flow name="health-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/health" allowedMethods="GET"/>
+  <scatter-gather>
+    <route>
+      <http:request config-ref="Customers" method="GET" path="/customers/C-1001"/>
+      <set-variable variableName="customersStatus" value="UP"/>
+    </route>
+    <route>
+      <http:request config-ref="Orders" method="GET" path="/orders"/>
+      <set-variable variableName="ordersStatus" value="UP"/>
+    </route>
+  </scatter-gather>
+  <choice>
+    <when expression="#[vars.customersStatus == 'UP' and vars.ordersStatus == 'UP']">
+      <set-payload value="#[{ status: 'UP' }]"/>
+    </when>
+    <otherwise>
+      <set-payload value="#[{ status: 'DEGRADED' }]"/>
+    </otherwise>
+  </choice>
+</flow>
+```
+
+### 10. Logging the Whole Payload
+**Problematic Code:**
+```xml
+<flow name="payment-intake-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/pay" allowedMethods="POST"/>
+  <logger level="INFO" message="#[payload]"/>
+  <http:request config-ref="Payments" method="POST" path="/payments">
+    <http:body>#[{ amount: payload.amount }]</http:body>
+  </http:request>
+  <set-payload value="#[{ status: 'approved' }]"/>
+</flow>
+```
+**Code Review Explanation**: The docs (Tuning Logging) tell you to be careful with logging the payload, because it bypasses streaming and causes a lot of disk I/O for large payloads. There is a second reason that the docs do not cover: a log line lives much longer than the request and is read by many more people. In the lab, `POST /pay` with a card number in the body writes the card number and the security code into the INFO log, because the logger writes whatever its expression returns. The second point is a security and compliance rule, not a Mule fact. Log identifiers and outcomes (the order id, the amount, the status), never whole bodies, and decide per field what may reach a log.
+
+**Try it in the lab:** the **Retry a flaky system with until-successful** lab has the `Payments` connection. Paste the Problematic Code, deploy, send `POST /pay` with `{"orderId":"O-7","amount":25,"cardNumber":"4111111111111111","cvv":"123"}`, and read the Logs tab.
+**Remediated Code:**
+```xml
+<flow name="payment-intake-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/pay" allowedMethods="POST"/>
+  <logger level="INFO" message="#['Payment request for order ' ++ payload.orderId ++ ', amount ' ++ payload.amount]"/>
+  <http:request config-ref="Payments" method="POST" path="/payments">
+    <http:body>#[{ amount: payload.amount }]</http:body>
+  </http:request>
+  <set-payload value="#[{ status: 'approved' }]"/>
+</flow>
+```

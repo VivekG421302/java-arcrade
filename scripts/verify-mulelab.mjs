@@ -727,5 +727,118 @@ if (E.LABS) {
   db.up = false; fails('SELECT * FROM users', 'DB:CONNECTIVITY')
 }
 
+// ---- 12. Part 3 of the course (code review anti-patterns): every block is deployed and what the text claims is run
+{
+  const fs = await import('node:fs')
+  const part3 = fs.readFileSync('content/mulesoft/roadmap.md', 'utf8').split(/^# PART 3:.*$/m)[1] ?? ''
+  const items = part3.split(/^### (?=\d+\. )/m).slice(1).map((blk) => ({
+    n: +blk.match(/^(\d+)\./)[1], title: blk.match(/^\d+\. (.*)$/m)[1],
+    bad: blk.match(/\*\*Problematic Code:\*\*\s*```xml\n([\s\S]*?)```/)?.[1], good: blk.match(/\*\*Remediated Code:\*\*\s*```xml\n([\s\S]*?)```/)?.[1],
+    lab: blk.match(/\*\*Try it in the lab:\*\*[^*]*\*\*([^*]+)\*\*/)?.[1],
+  }))
+  eq(items.map((i) => i.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'part 3 has the detailed anti-patterns 1 to 10')
+  const P3CFG = `<http:listener-config name="HTTP_Listener_config"><http:listen-connection host="0.0.0.0" port="8081"/></http:listener-config>${REQ('Customers', 8082)}${REQ('Orders', 8083)}${REQ('Payments', 8085)}<db:config name="Database_Config"><db:my-sql-connection host="localhost" port="3306" user="root" password="root" database="dev"/></db:config>`
+  const p3wrap = (code) => wrap(code, P3CFG).replace(LISTEN, '')
+  const CUSTOMERS_DB = () => new E.Database(JSON.parse(JSON.stringify(E.LABS.find((l) => l.id === 'sql-injection').db)))
+  const sysOf = (rt, id) => rt.systems.find((s) => s.id === id)
+  const refs = (code) => [...code.matchAll(/config-ref="([^"]+)"/g)].map((m) => m[1])
+  const declared = (lab) => new Set([...Object.values(lab.files).join('\n').matchAll(/<(?:http:listener-config|http:request-config|db:config)[^>]*name="([^"]+)"/g)].map((m) => m[1]))
+
+  for (const it of items) {
+    const tag = `part 3 #${it.n}`
+    ok(it.bad && it.good, `${tag} has a Problematic Code and a Remediated Code block in xml`)
+    const lab = E.LABS.find((l) => l.title === it.lab)
+    ok(!!lab, `${tag}: "Try it in the lab" names a lab that exists (${it.lab})`)
+    if (lab) { const have = declared(lab); for (const r of new Set([...refs(it.bad ?? ''), ...refs(it.good ?? '')])) ok(have.has(r), `${tag}: the lab "${lab.title}" already has the ${r} configuration that the code uses`) }
+    for (const [k, code] of [['bad', it.bad], ['good', it.good]]) if (code) { const { d } = boot(p3wrap(code), { db: CUSTOMERS_DB() }); ok(d.ok, `${tag} ${k} code deploys without problems: ${JSON.stringify(d.problems)}`) }
+  }
+  const by = Object.fromEntries(items.map((i) => [i.n, i]))
+  const run = (n, which, fn) => { const { rt, d } = boot(p3wrap(by[n][which]), { db: CUSTOMERS_DB() }); if (!d.ok) return; fn(rt) }
+  const pair = (n, fn) => { for (const which of ['bad', 'good']) run(n, which, (rt) => fn(rt, which)) }
+  const body = (r) => { try { return JSON.parse(r.body) } catch { return r.body } }
+
+  // 1. a catch-all on-error-continue turns every failure into a success
+  pair(1, (rt, w) => {
+    const rej = post(rt, '/orders', {}); const made = () => (sysOf(rt, 'orders-api').state.orders ?? []).length
+    eq(made(), 3, `#1 ${w}: a rejected order creates nothing`)
+    if (w === 'bad') { eq([rej.status, body(rej)], [200, { status: 'received' }], '#1 bad: the caller is told 200 received for an order that was rejected'); ok(rej.logs.some((l) => l.level === 'ERROR'), '#1 bad: the only trace is an ERROR log line') }
+    else eq([rej.status, body(rej)], [400, { error: 'The order was rejected' }], '#1 good: a rejected order is a 400')
+    eq(body(post(rt, '/orders', { customerId: 'C-1001' })).id ?? null, w === 'good' ? 'O-4' : null, `#1 ${w}: an accepted order`)
+    sysOf(rt, 'orders-api').up = false; const down = post(rt, '/orders', { customerId: 'C-1001' })
+    eq(down.status, w === 'bad' ? 200 : 503, `#1 ${w}: with the Orders system down the answer is ${w === 'bad' ? '200' : '503'}`)
+  })
+  // 2. ANY first makes every later handler dead code
+  pair(2, (rt, w) => {
+    eq(get(rt, '/customers/C-9').status, w === 'bad' ? 500 : 404, `#2 ${w}: an unknown customer answers ${w === 'bad' ? '500, the NOT_FOUND handler never runs' : '404'}`)
+    eq(get(rt, '/customers/C-1001').status, 200, `#2 ${w}: a known customer is 200`)
+  })
+  // 3. SQL pasted together from the caller's text
+  pair(3, (rt, w) => {
+    const q = (name) => get(rt, '/customers', { name })
+    eq(body(q('Asha')).map((r) => r.id), [1], `#3 ${w}: a normal name finds one customer`)
+    if (w === 'bad') { eq(body(q("x' OR '1'='1")).length, 4, '#3 bad: the attack returns all four customers'); eq(q("O'Brien").status, 500, "#3 bad: an honest name with an apostrophe breaks the statement") }
+    else { eq(body(q("x' OR '1'='1")), [], '#3 good: the attack finds nothing'); eq(body(q("O'Brien")).map((r) => r.id), [4], "#3 good: O'Brien is found") }
+  })
+  // 4. one call per item inside for-each
+  const calls = {}
+  pair(4, (rt, w) => {
+    const r = get(rt, '/orders/enriched'); calls[w] = r
+    eq(body(r).map((x) => [x.order, x.customer]), [['O-1', 'Ada Lovelace'], ['O-2', 'Ada Lovelace'], ['O-3', 'Bo Chen']], `#4 ${w}: the answer`)
+    eq(r.net.length, w === 'bad' ? 4 : 2, `#4 ${w}: ${w === 'bad' ? 'four' : 'two'} network calls`)
+    if (w === 'bad') { const u = r.net.filter((n) => n.system === 'customers-api').map((n) => n.url); eq([u.length, new Set(u).size], [3, 2], '#4 bad: three customer calls for only two different customers') }
+  })
+  ok(calls.bad && calls.good && calls.bad.ms > calls.good.ms * 1.8, `#4: the for-each version takes about twice as long (${calls.bad?.ms} ms against ${calls.good?.ms} ms)`)
+  // 5. until-successful re-runs a call that already worked
+  pair(5, (rt, w) => {
+    sysOf(rt, 'payments-api').failNext = 2
+    const r = post(rt, '/place-order', { customerId: 'C-1001', total: 25 })
+    eq([r.status, body(r)], [200, { status: 'placed' }], `#5 ${w}: the caller is told placed`)
+    eq((sysOf(rt, 'orders-api').state.orders).map((o) => o.id).slice(3), w === 'bad' ? ['O-4', 'O-5', 'O-6'] : ['O-4'], `#5 ${w}: ${w === 'bad' ? 'three orders were created for one request' : 'one order was created'}`)
+    eq(sysOf(rt, 'payments-api').state.n, 1, `#5 ${w}: one payment was recorded`)
+  })
+  // 6. async hides the failure of the work that matters
+  pair(6, (rt, w) => {
+    sysOf(rt, 'payments-api').failNext = 2
+    const r = post(rt, '/checkout', { customerId: 'C-1001', total: 25 })
+    eq(sysOf(rt, 'payments-api').state.n ?? 0, 0, `#6 ${w}: no payment was recorded`)
+    if (w === 'bad') {
+      eq([r.status, body(r)], [200, { status: 'paid' }], '#6 bad: the caller is told paid')
+      const last = (kind) => r.steps.map((s) => s.kind).lastIndexOf(kind)
+      ok(r.steps.some((s) => s.kind === 'async-run' && s.error) && last('async-run') > last('set-payload'), '#6 bad: the async branch ends in an error after the answer was prepared')
+    } else eq([r.status, body(r)], [503, { error: 'Payment is not available, nothing was charged' }], '#6 good: the failure reaches the caller')
+  })
+  // 7. the default error response hands the internals to the caller
+  pair(7, (rt, w) => {
+    const nf = get(rt, '/lookup/O-99')
+    if (w === 'bad') { eq(nf.status, 500, '#7 bad: an unhandled error is a 500'); ok(nf.body.includes('http://localhost:8083/orders/O-99'), '#7 bad: the body names the internal host, port and path') }
+    else { eq([nf.status, body(nf)], [404, { error: 'The order does not exist' }], '#7 good: a missing order is a 404 with a fixed body'); ok(!/localhost|8083/.test(nf.body), '#7 good: nothing internal in the body') }
+    eq(get(rt, '/lookup/O-1').status, 200, `#7 ${w}: a known order is 200`)
+    sysOf(rt, 'orders-api').up = false; const down = get(rt, '/lookup/O-1')
+    if (w === 'good') { eq([down.status, body(down)], [502, { error: 'The order could not be loaded' }], '#7 good: a broken back end is a 502'); ok(!/localhost|8083/.test(down.body), '#7 good: and still nothing internal in the body'); ok(down.logs.some((l) => l.level === 'ERROR' && l.msg.includes('localhost:8083')), '#7 good: the detail is in the log') }
+    else ok(down.body.includes('Connection refused'), '#7 bad: a back end that is down is explained to the caller too')
+  })
+  // 8. the payload after an operation is the operation's output
+  pair(8, (rt, w) => {
+    const r = post(rt, '/orders/summary', { id: 'O-77', customerId: 'C-1001' })
+    eq(body(r), w === 'bad' ? { orderId: 'C-1001', customer: 'Ada Lovelace' } : { orderId: 'O-77', customer: 'Ada Lovelace' }, `#8 ${w}: ${w === 'bad' ? 'the order id is the customer id, and nothing failed' : 'the order id stays the order id'}`)
+    eq(r.status, 200, `#8 ${w}: no error is raised either way`)
+  })
+  // 9. two routes setting one variable give a list
+  pair(9, (rt, w) => {
+    const r = get(rt, '/health'); const vars = r.steps.find((s) => s.kind === 'choice').before.vars
+    eq(body(r), w === 'bad' ? { status: 'DEGRADED' } : { status: 'UP' }, `#9 ${w}: with both systems up the health is ${w === 'bad' ? 'DEGRADED' : 'UP'}`)
+    if (w === 'bad') eq(vars.status, ['UP', 'UP'], '#9 bad: the variable holds the values of both routes as a list')
+    else eq([vars.customersStatus, vars.ordersStatus, 'status' in vars], ['UP', 'UP', false], '#9 good: one variable per route')
+  })
+  // 10. a logger that writes the whole payload
+  pair(10, (rt, w) => {
+    const r = post(rt, '/pay', { orderId: 'O-7', amount: 25, cardNumber: '4111111111111111', cvv: '123' })
+    eq(body(r), { status: 'approved' }, `#10 ${w}: the payment is approved`)
+    const text = r.logs.map((l) => l.msg).join('\n')
+    if (w === 'bad') ok(text.includes('4111111111111111') && text.includes('"cvv"'), '#10 bad: the card number and the security code are in the log')
+    else ok(!text.includes('4111111111111111') && !text.includes('cvv') && text.includes('Payment request for order O-7, amount 25'), '#10 good: the log has the order id and the amount, and no card data')
+  })
+}
+
 console.log(`${bad ? 'FAILED' : 'All'} ${checks} checks ${bad ? `(${bad} failed)` : 'passed ✓'}${labCount ? ` (${labCount} labs)` : ''}`)
 process.exit(bad ? 1 : 0)
