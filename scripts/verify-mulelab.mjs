@@ -81,6 +81,22 @@ const CUST = (handlers) => wrap(`<flow name="profile"><http:listener config-ref=
   rt.systems.find((s) => s.id === 'customers-api').up = true; rt.systems.find((s) => s.id === 'customers-api').slow = true
   const sl = get(rt, '/customers/C-1001'); ok(sl.steps.some((s) => s.error?.type === 'HTTP:TIMEOUT'), 'a slow system raises HTTP:TIMEOUT'); ok(sl.ms >= 5000, 'a timeout costs simulated time')
 }
+// ---- 4b. http:request target variable (docs: Enrich Data with Target Variables)
+{
+  const T = (attrs) => wrap(`<flow name="t"><http:listener config-ref="L" path="/t" allowedMethods="POST"/>
+  <http:request config-ref="C" method="GET" path="/customers/{id}" ${attrs}><http:uri-params>#[{ id: payload.customerId }]</http:uri-params></http:request>
+  <set-payload value="#[{ payload: payload, vars: vars }]"/></flow>`, REQ('C', 8082))
+  const out = (attrs, body = { id: 'O-1', customerId: 'C-1001' }) => { const { rt, d } = boot(T(attrs)); ok(d.ok, 'target app deploys: ' + JSON.stringify(d.problems)); return post(rt, '/t', body) }
+  const plain = JSON.parse(out('').body); eq(plain.payload.id, 'C-1001', 'without target the response replaces the payload')
+  const byDefault = JSON.parse(out('target="customer"').body)
+  eq(byDefault.payload, { id: 'O-1', customerId: 'C-1001' }, 'with a target variable the payload stays what it was')
+  eq(byDefault.vars.customer, { id: 'C-1001', name: 'Ada Lovelace', email: 'ada@example.com', tier: 'gold' }, 'the target variable holds the payload of the response by default')
+  eq(JSON.parse(out('target="name" targetValue="#[payload.name]"').body).vars.name, 'Ada Lovelace', 'targetValue stores only what its expression returns')
+  const msg = JSON.parse(out('target="m" targetValue="#[message]"').body).vars.m
+  eq([msg.payload.name, msg.attributes.statusCode], ['Ada Lovelace', 200], 'targetValue #[message] keeps the payload and the attributes')
+  const failed = out('target="customer"', { id: 'O-1', customerId: 'C-9' })
+  ok(failed.status === 500 && failed.steps.some((s) => s.error?.type === 'HTTP:NOT_FOUND') && !failed.steps.some((s) => s.kind === 'set-payload'), 'when the operation fails the flow stops at it, so the target variable is never set or read')
+}
 // ---- 5. handler order and the real error chain
 {
   eq(chain('HTTP:UNAUTHORIZED'), ['HTTP:UNAUTHORIZED', 'MULE:CLIENT_SECURITY', 'MULE:SECURITY', 'ANY'], 'real parent chain of HTTP:UNAUTHORIZED')

@@ -716,7 +716,7 @@ export class Runtime {
     }
     c.net.push({ system: svc!.id, method, url, status: res.status, ms: 40 })
     const resp: Ev = { ...ev, payload: res.body, mediaType: 'application/json', attributes: { statusCode: res.status, reasonPhrase: REASON[res.status] ?? '', headers: { 'content-type': 'application/json', ...(res.headers ?? {}) } }, vars: ev.vars }
-    if (a.target) ev.vars[a.target] = a.targetValue ? this.expr(a.targetValue, resp, c, n) : { payload: res.body, attributes: resp.attributes }
+    if (a.target) ev.vars[a.target] = a.targetValue ? this.expr(a.targetValue, resp, c, n) : res.body // docs (Enrich Data with Target Variables): targetValue defaults to the payload; #[message] keeps the attributes too
     else { ev.payload = res.body; ev.mediaType = 'application/json'; ev.attributes = resp.attributes }
   }
 

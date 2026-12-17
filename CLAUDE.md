@@ -158,7 +158,7 @@ Course: "MuleSoft Anypoint Platform & Mule 4 Mastery" (11 modules, 104 sections)
 | **Mule Lab** | `src/courses/mulesoft/` | simulated Mule runtime, 20 labs, terminal, FileZilla-style transfer pane, trace, flow canvas, Queues / API Manager / Database tabs |
 | Empty parts | question bank, anti-patterns, scenarios | not written (the sidebar hides empty parts) |
 
-Verifiers (all must pass before every push): `npm run build`, `npm run verify:devops` (other module, never break it), `npm run verify:dw` (88 checks), `npm run verify:mule` (372 checks, 20 labs), `npm run verify:diagrams` (every diagram/sequence in every roadmap).
+Verifiers (all must pass before every push): `npm run build`, `npm run verify:devops` (other module, never break it), `npm run verify:dw` (88 checks), `npm run verify:mule` (384 checks, 20 labs), `npm run verify:diagrams` (every diagram/sequence in every roadmap).
 
 ### Layout of the Mule Lab
 
@@ -293,6 +293,7 @@ Goal: make the remaining "how MuleSoft works" pieces hands-on, and finish the em
 - `# PART 4: PRODUCTION SCENARIOS`: `### Scenario N: Title`, `**Question**:`, `**Detailed Remediation & Triage**:` (numbered steps), 10 detailed + a matrix 11-30 `| **N** | Symptom / Alert | Root cause | Immediate remediation |`. Use real Mule symptoms (listener returns 500 with partial payload, `HTTP:TIMEOUT` storms, heap and GC on large payloads, duplicate orders after retry, DLQ filling, wrong `apiId`).
 - The LeetCode-style Part 2 does not fit MuleSoft. Instead extend the DataWeave problem set only if the owner asks (it needs a parser change: today `(LC #n)` is required).
 - Every claim in these parts follows rule 5 (docs first).
+- **2.6 progress (update as you go):** the owner decided to skip the optional Runtime Manager tab. Engine fixes found while building 2.6, each its own commit: (1) a 4xx or 5xx answer from a system was recorded **twice** in the run result's `net` list (the UI does not read it; only checks do); (2) `http:request` with `target` and no `targetValue` stored `{payload, attributes}`, but the docs (Enrich Data with Target Variables) say the default is the payload and `#[message]` is how to keep the attributes too; both fixed, with checks in `verify:mule` (section 4b). **Lab fidelity gap found, not fixed:** `ee:transform` with `output application/json` and a **String** result sends the raw text, but the docs (JSON Format: values map one-to-one, a DataWeave String is a JSON String) mean real DataWeave writes a quoted and escaped JSON string, so "build JSON by string concatenation" cannot be shown faithfully; it is a matrix row, not a detailed anti-pattern. Ask the owner whether the lab should write strings as JSON string literals when the output is `application/json` (the payload would then have to carry its media type).
 
 **Definition of done for the whole task:** all sub-phases pushed, the gate green, README and this section updated (status table, decisions, verifier counts, the unverified list shortened to what is still unverified), and a final honest report to the owner.
 
