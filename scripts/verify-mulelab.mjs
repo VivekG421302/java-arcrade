@@ -848,5 +848,33 @@ if (E.LABS) {
   })
 }
 
+// ---- 12b. Part 3 matrix (rows 11-50): the table is well formed, and the rows that the lab can show are run
+{
+  const fs = await import('node:fs')
+  const part3 = fs.readFileSync('content/mulesoft/roadmap.md', 'utf8').split(/^# PART 3:.*$/m)[1] ?? ''
+  const rows = part3.split('\n').filter((l) => /^\| \*\*\d+\*\*/.test(l)).map((l) => l.split('|').slice(1, -1).map((c) => c.trim()))
+  eq(rows.map((r) => +r[0].replace(/\*/g, '')), Array.from({ length: 40 }, (_, i) => i + 11), 'the part 3 matrix has the rows 11 to 50, once each, in order')
+  ok(rows.every((r) => r.length === 6 && r.every((c) => c.length > 0)), 'every matrix row has six filled cells (a | inside a cell would split it)')
+  ok(rows.every((r) => ['Critical', 'High', 'Medium', 'Low'].includes(r[3])), 'every severity is Critical, High, Medium or Low')
+  ok(rows.every((r) => !/\$\{?[a-z]/i.test(r.join(' ').replace(/`[^`]*`/g, ''))), 'no stray $ outside code spans (the build reads it as maths)')
+  const one = (flow, fn) => { const { rt, d } = boot(wrap(flow, ''), {}); ok(d.ok, 'matrix app deploys: ' + JSON.stringify(d.problems)); if (d.ok) fn(rt) }
+  // 32: a listener accepts every method unless allowedMethods says otherwise
+  one('<flow name="a"><http:listener config-ref="L" path="/a"/><set-payload value="ok"/></flow><flow name="b"><http:listener config-ref="L" path="/b" allowedMethods="GET"/><set-payload value="ok"/></flow>', (rt) => {
+    eq([get(rt, '/a').status, post(rt, '/a', {}).status], [200, 200], 'row 32: without allowedMethods a GET and a POST both reach the flow')
+    eq([get(rt, '/b').status, post(rt, '/b', {}).status], [200, 405], 'row 32: with allowedMethods="GET" a POST is refused with 405')
+  })
+  // 42 and 46: selectors (docs: DataWeave Selectors)
+  one('<flow name="a"><http:listener config-ref="L" path="/a" allowedMethods="POST"/><set-payload value="#[{ first: payload.items[0].price, count: sizeOf(payload.items) }]"/></flow>', (rt) => {
+    eq(JSON.parse(post(rt, '/a', { items: [] }).body), { first: null, count: 0 }, 'row 42: an index beyond the array size gives null, not an error')
+  })
+  one('<flow name="a"><http:listener config-ref="L" path="/a" allowedMethods="POST"/><set-payload value="#[payload.name]"/></flow>', (rt) => {
+    eq(JSON.parse(post(rt, '/a', [{ name: 'Arg' }, { name: 'Japan' }]).body), ['Arg', 'Japan'], 'row 46: a single-value selector on an array applies to every element and returns an array')
+  })
+  // 44: the lab writes a String as raw text under output application/json (docs: a JSON String is quoted); the row says so, so this check marks the known gap
+  one('<flow name="a"><http:listener config-ref="L" path="/a" allowedMethods="POST"/><ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0\noutput application/json\n---\n\'{"a": "\' ++ payload.a ++ \'"}\']]></ee:set-payload></ee:message></ee:transform></flow>', (rt) => {
+    eq(post(rt, '/a', { a: 'b' }).body, '{"a": "b"}', 'row 44: the lab sends the String raw (a known gap, written in the row and in CLAUDE.md)')
+  })
+}
+
 console.log(`${bad ? 'FAILED' : 'All'} ${checks} checks ${bad ? `(${bad} failed)` : 'passed ✓'}${labCount ? ` (${labCount} labs)` : ''}`)
 process.exit(bad ? 1 : 0)
