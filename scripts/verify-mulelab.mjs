@@ -738,7 +738,7 @@ if (E.LABS) {
 // ---- 12. Part 3 of the course (code review anti-patterns): every block is deployed and what the text claims is run
 {
   const fs = await import('node:fs')
-  const part3 = fs.readFileSync('content/mulesoft/roadmap.md', 'utf8').split(/^# PART 3:.*$/m)[1] ?? ''
+  const part3 = (fs.readFileSync('content/mulesoft/roadmap.md', 'utf8').split(/^# PART 3:.*$/m)[1] ?? '').split(/^# PART 4:.*$/m)[0]
   const items = part3.split(/^### (?=\d+\. )/m).slice(1).map((blk) => ({
     n: +blk.match(/^(\d+)\./)[1], title: blk.match(/^\d+\. (.*)$/m)[1],
     bad: blk.match(/\*\*Problematic Code:\*\*\s*```xml\n([\s\S]*?)```/)?.[1], good: blk.match(/\*\*Remediated Code:\*\*\s*```xml\n([\s\S]*?)```/)?.[1],
@@ -851,7 +851,7 @@ if (E.LABS) {
 // ---- 12b. Part 3 matrix (rows 11-50): the table is well formed, and the rows that the lab can show are run
 {
   const fs = await import('node:fs')
-  const part3 = fs.readFileSync('content/mulesoft/roadmap.md', 'utf8').split(/^# PART 3:.*$/m)[1] ?? ''
+  const part3 = (fs.readFileSync('content/mulesoft/roadmap.md', 'utf8').split(/^# PART 3:.*$/m)[1] ?? '').split(/^# PART 4:.*$/m)[0]
   const rows = part3.split('\n').filter((l) => /^\| \*\*\d+\*\*/.test(l)).map((l) => l.split('|').slice(1, -1).map((c) => c.trim()))
   eq(rows.map((r) => +r[0].replace(/\*/g, '')), Array.from({ length: 40 }, (_, i) => i + 11), 'the part 3 matrix has the rows 11 to 50, once each, in order')
   ok(rows.every((r) => r.length === 6 && r.every((c) => c.length > 0)), 'every matrix row has six filled cells (a | inside a cell would split it)')
@@ -907,8 +907,9 @@ if (E.LABS) {
   }
 
   // an app made of a lab's own configuration (everything before the first flow, or before `cut`) plus the scenario's flows
-  const labApp = (n, code, cut = '<flow') => {
-    const l = labOf(by[n]), f = l.openFile, src = l.files[f]
+  const labApp = (n, code, cut = '<flow') => bootLab(labOf(by[n]), code, cut)
+  const bootLab = (l, code, cut = '<flow') => {
+    const f = l.openFile, src = l.files[f]
     const xml = src.slice(0, src.indexOf(cut)) + code + '\n</mule>\n'
     const apim = l.apim ? new E.Apim(l.apim) : undefined
     const rt = new Runtime(l.queues, apim, l.db ? new E.Database(JSON.parse(JSON.stringify(l.db))) : undefined)
@@ -1072,6 +1073,54 @@ if (E.LABS) {
     eq(made(rt), w === 'bad' ? 3 : 1, `#10 ${w}: ${w === 'bad' ? 'three orders for one message' : 'one order for one message'}`)
     if (w === 'good') ok(['1', '2', '3'].every((n) => rt.mqLog.some((m) => m.logs.some((l) => l.msg === `Message m-1, delivery ${n}`))), '#10 good: attributes.deliveryCount shows deliveries 1, 2 and 3 in the log')
   })
+
+  // ---- 13b. the matrix 11-30 of Part 4: the rows that say "Run in the lab" are run here, the others say "Not run"
+  const matrix = part4.split(/^### Scenarios 11-30:.*$/m)[1] ?? ''
+  const rows = matrix.split('\n').filter((l) => /^\| \*\*\d+\*\* \|/.test(l)).map((l) => { const c = l.slice(2, -2).split(' | '); return { n: +c[0].replace(/\*/g, ''), cells: c.slice(1) } })
+  eq(rows.map((r) => r.n), Array.from({ length: 20 }, (_, i) => i + 11), 'part 4 matrix: rows 11 to 30, in order')
+  ok(rows.every((r) => r.cells.length === 3 && r.cells.every((x) => x.length > 40)), 'part 4 matrix: every row has a symptom, a root cause and a remediation')
+  ok(!/\$/.test(matrix.replace(/`[^`]*`/g, '')), 'part 4 matrix: no stray $ outside code')
+  ok(rows.every((r) => /Run in the lab|Not run|section 7f/.test(r.cells[1])), 'part 4 matrix: every root cause says whether the lab runs it')
+  eq(rows.filter((r) => /Run in the lab/.test(r.cells[1])).map((r) => r.n), [11, 12, 13, 15, 16, 25, 28], 'part 4 matrix: the rows that claim a lab run are 11, 12, 13, 15, 16, 25 and 28 (16 rests on section 7f)')
+  const rowText = (n) => rows.find((r) => r.n === n)?.cells.join(' ') ?? ''
+  for (const [n, parts] of Object.entries({ 11: ['/orders/42', '404', '/orders/{id}'], 12: ['HTTP:NOT_FOUND', '500', '404'], 13: ['10.0.0.7', '10.0.0.0/24', '172.16.0.5', '403'], 15: ['401', 'old key', 'new key'], 25: ['DB:QUERY_EXECUTION', '500'], 28: ['OS:KEY_NOT_FOUND', 'lastRun', 'never', 'os:default-value'] })) ok(parts.every((p) => rowText(+n).includes(p)), `part 4 matrix: row ${n} quotes the values that the lab run below uses (${parts.join(', ')})`)
+  const byId = (id) => E.LABS.find((l) => l.id === id)
+  const flowOnly = (id, code, cut) => { const r = bootLab(byId(id), code, cut); ok(r.d.ok, `matrix: the ${id} app deploys: ${JSON.stringify(r.d.problems)}`); return r }
+  {
+    // 11. the path of a listener
+    const P = (path) => `<flow name="orders-flow"><http:listener config-ref="HTTP_Listener_config" path="${path}" allowedMethods="GET"/><set-payload value="#[{ orders: [] }]"/></flow>`
+    const st = (path) => { const { rt } = flowOnly('hello-mule', P(path)); return ['/orders', '/orders/42'].map((u) => get(rt, u).status) }
+    eq(st('/orders'), [200, 404], '#11: path /orders answers /orders and not /orders/42'); eq(st('/orders/{id}'), [404, 200], '#11: path /orders/{id} answers /orders/42 and not /orders'); eq(st('/orders/*'), [200, 200], '#11: a trailing * catches the sub-path')
+    // 12. an upstream 404
+    const U = (listener, h) => `<flow name="profile-flow">${listener}<http:request config-ref="Customers" method="GET" path="/customers/{id}"><http:uri-params>#[{ id: attributes.uriParams.id }]</http:uri-params></http:request><set-payload value="#[{ id: payload.id, name: payload.name }]"/>${h}</flow>`
+    const L0 = '<http:listener config-ref="HTTP_Listener_config" path="/customers/{id}/profile" allowedMethods="GET"/>', L1 = '<http:listener config-ref="HTTP_Listener_config" path="/customers/{id}/profile" allowedMethods="GET"><http:response statusCode="#[vars.httpStatus default 200]"/></http:listener>'
+    const H = '<error-handler><on-error-continue type="HTTP:NOT_FOUND"><set-variable variableName="httpStatus" value="#[404]"/><set-payload value="#[{ error: \'Unknown customer\' }]"/></on-error-continue></error-handler>'
+    let r = get(flowOnly('customer-profile', U(L0, '')).rt, '/customers/C-9999/profile'); eq([r.status, r.error?.type], [500, 'HTTP:NOT_FOUND'], '#12 as found: an unknown customer is a 500 HTTP:NOT_FOUND')
+    r = get(flowOnly('customer-profile', U(L1, H)).rt, '/customers/C-9999/profile'); eq([r.status, body(r)], [404, { error: 'Unknown customer' }], '#12 fixed: an unknown customer is a 404'); eq(get(flowOnly('customer-profile', U(L1, H)).rt, '/customers/C-1001/profile').status, 200, '#12 fixed: a known customer still gets 200')
+    // 13 and 15. policies of API Manager
+    const APP = `<api-gateway:autodiscovery apiId="5001" flowRef="orders-flow"/>\n<flow name="orders-flow"><http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="GET"/><set-payload value="#[{ orders: [] }]"/></flow>`
+    let a = flowOnly('protect-api', APP, '<api-gateway:autodiscovery'); a.apim.addPolicy('5001', 'ip-allowlist', { ips: ['10.0.0.0/24'] })
+    const ip = (x) => get(a.rt, '/orders', undefined, x ? { 'x-forwarded-for': x } : {})
+    eq([ip('10.0.0.7').status, ip('172.16.0.5').status, ip().status, ip('172.16.0.5').body], [200, 403, 403, 'IP is rejected'], '#13: an address in the subnet gets 200, a load balancer address and no address get 403 IP is rejected')
+    a = flowOnly('protect-api', APP, '<api-gateway:autodiscovery'); a.apim.addPolicy('5001', 'jwt-validation', { key: 'old-key', audience: 'orders' })
+    const exp = a.apim.nowSec() + 3600, jwt = (k) => get(a.rt, '/orders', undefined, { authorization: 'Bearer ' + E.makeJwt({ aud: 'orders', exp }, k) })
+    r = jwt('new-key'); eq([jwt('old-key').status, r.status, r.body], [200, 401, 'Signature was not validated, or is invalid'], '#15: a token signed with the old key gets 200, one signed with a new key gets 401 and the signature message')
+    a.apim.removePolicy('5001', 'jwt-validation'); a.apim.addPolicy('5001', 'jwt-validation', { key: 'new-key', audience: 'orders' })
+    eq([jwt('new-key').status, jwt('old-key').status], [200, 401], '#15: after the key in the policy is updated it is the other way round')
+    // 25. a retried insert
+    const lab = byId('idempotent-insert'), flows = (src) => src.slice(src.indexOf('<flow')).replace(/<\/mule>\s*$/, '')
+    for (const w of ['starter', 'solution']) {
+      const { rt } = flowOnly('idempotent-insert', flows(w === 'starter' ? lab.files[lab.openFile] : lab.solution[lab.openFile]))
+      const before = rt.db.tables.customers.rows.length, c = { id: 'C-5001', name: 'Rhea' }, first = post(rt, '/customers', c), second = post(rt, '/customers', c)
+      eq([first.status, body(first).status, rt.db.tables.customers.rows.length - before], [200, 'created', 1], `#25 ${w}: the first POST creates the customer, once`)
+      if (w === 'starter') eq([second.status, second.error?.type], [500, 'DB:QUERY_EXECUTION'], '#25 as found: the retry is a 500 DB:QUERY_EXECUTION')
+      else eq([second.status, body(second).status], [200, 'already-exists'], '#25 solution: the retry is answered already-exists')
+    }
+    // 28. a missing key
+    const R = (inner) => `<flow name="last-run-flow"><http:listener config-ref="HTTP_Listener_config" path="/last-run" allowedMethods="GET"/>${inner}<set-payload value="#[{ lastRun: payload }]"/></flow>`
+    r = get(flowOnly('hello-mule', R('<os:retrieve key="lastRun"/>')).rt, '/last-run'); eq([r.status, r.error?.type], [500, 'OS:KEY_NOT_FOUND'], '#28: retrieve of a missing key is a 500 OS:KEY_NOT_FOUND')
+    r = get(flowOnly('hello-mule', R('<os:retrieve key="lastRun"><os:default-value>never</os:default-value></os:retrieve>')).rt, '/last-run'); eq([r.status, body(r)], [200, { lastRun: 'never' }], '#28: with os:default-value it answers never')
+  }
 }
 
 console.log(`${bad ? 'FAILED' : 'All'} ${checks} checks ${bad ? `(${bad} failed)` : 'passed ✓'}${labCount ? ` (${labCount} labs)` : ''}`)
