@@ -3694,3 +3694,475 @@ Practise the failure before production depends on it: break something on purpose
 | **48** | Security | The decryption key stored beside the encrypted file | High | Whoever can read both can decrypt; the docs pass the key into the runtime at deployment as a system property. | Supply the key from the deployment settings, never from the repository. |
 | **49** | Security | Assuming encrypted properties are also hidden at runtime | Low | The docs warn that anyone who can run `ps` or view a Java console can see the decrypted values that the app keeps in memory. | Restrict access to the operating system and the console, as the docs ask. |
 | **50** | Deployment | `runtime-mgr:application:modify` that lists only the property you want to change | High | `--property` replaces all the properties of the application (docs: Anypoint CLI 4.x for CloudHub 2.0), so the others disappear. | Pass the full set of properties every time, and describe the app first. |
+
+
+# PART 4: PRODUCTION SCENARIOS
+
+## Detailed Production Scenarios (1-10)
+
+### Scenario 1: Customer Profile Calls Hang for Ten Seconds and End in a 500
+**Question**: At 09:05 the help desk reports that the customer profile page hangs for about ten seconds and then fails. The profile API is up and its health check is green. The Customers system is not down, it just answers slowly. What do you look at first, what do you change at once, and what do you change for good?
+**Detailed Remediation & Triage**:
+1. **Name the failure before you touch anything.** Read the error type in the log or in the trace of one failing request. A slow system ends in `HTTP:TIMEOUT`. A system that is down ends in `HTTP:CONNECTIVITY` at once. Both are in the throws list of `http:request` (docs: HTTP Connector reference). In the lab, with the Customers system set to slow, `GET /customers/C-1001/profile` took 10002 ms and answered 500 with `HTTP:TIMEOUT`. With the system taken down it answered 500 in a couple of milliseconds with `HTTP:CONNECTIVITY`. Ten seconds against two milliseconds is the diagnosis: the caller waited for an answer that never came.
+2. **Find where the ten seconds come from.** The docs (HTTP Connector reference, Response Timeout) say the request waits for `responseTimeout`, and when you do not set it the request uses the default response timeout, which is 10000 ms. Nobody wrote a timeout in this flow, so every call waits the full ten seconds.
+3. **Stop the damage: fail fast and say what happened.** Give the request a `responseTimeout` that matches what the page can really wait for (2000 ms here), and handle `HTTP:TIMEOUT` and `HTTP:CONNECTIVITY` separately, so the page can say "try again shortly" instead of showing an error after ten seconds. In the lab the fixed flow answers a slow system with 504 after 2005 ms and a down system with 503. The two status codes are a design choice, not a Mule rule.
+4. **Remember what a timeout does not tell you.** It means that this flow stopped waiting. It does not mean that the other system stopped working. For a GET that is harmless. For a POST the order may well have been created, so never retry a timed-out write without a key that makes the retry safe (Scenario 10 shows one).
+5. **Fix the cause and keep it from coming back.** The cause is in the Customers system (a slow query, a saturated pool, a bad deploy), so hand its owners the timestamp and the request URL from your log. On your side, alert on the count of `HTTP:TIMEOUT` errors and on the duration of this flow, and choose a timeout for every outbound call on purpose instead of inheriting the default.
+
+**Flow as found:**
+```xml
+<flow name="profile-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/customers/{id}/profile" allowedMethods="GET"/>
+  <http:request config-ref="Customers" method="GET" path="/customers/{id}">
+    <http:uri-params>#[{ id: attributes.uriParams.id }]</http:uri-params>
+  </http:request>
+  <set-payload value="#[{ id: payload.id, name: payload.name, tier: payload.tier }]"/>
+</flow>
+```
+
+**Flow after the fix:**
+```xml
+<flow name="profile-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/customers/{id}/profile" allowedMethods="GET">
+    <http:error-response statusCode="#[vars.httpStatus default 500]">
+      <http:body>#[payload]</http:body>
+    </http:error-response>
+  </http:listener>
+  <http:request config-ref="Customers" method="GET" path="/customers/{id}" responseTimeout="2000">
+    <http:uri-params>#[{ id: attributes.uriParams.id }]</http:uri-params>
+  </http:request>
+  <set-payload value="#[{ id: payload.id, name: payload.name, tier: payload.tier }]"/>
+  <error-handler>
+    <on-error-propagate type="HTTP:TIMEOUT">
+      <set-variable variableName="httpStatus" value="#[504]"/>
+      <set-payload value="#[{ error: 'The customer service did not answer in time' }]"/>
+    </on-error-propagate>
+    <on-error-propagate type="HTTP:CONNECTIVITY">
+      <set-variable variableName="httpStatus" value="#[503]"/>
+      <set-payload value="#[{ error: 'The customer service is not available' }]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+```
+
+**Try it in the lab:** open the **Call a System API and handle its errors** lab, paste the flow as found, press **Make slow** on the Customers system in the Systems panel and send the request, then use **Take down** to see the other failure. Notice the duration of each run, then paste the fixed flow and repeat. (The lab has no global default response timeout and no `responseTimeout` on `http:request-config`, only on the request itself.)
+
+---
+
+### Scenario 2: A Partner Says Our API Rejects Every Call (First 401, Then 429)
+**Question**: A partner's portal has been rejected by the Orders API since this morning, first with 401 and now mostly with 429. They insist that their credentials did not change. Which status do you read first, what does each one point at, and what do you change?
+**Detailed Remediation & Triage**:
+1. **Read the status code before anything else.** The policies that API Manager applies answer before your flow runs, so each code points at a different policy: 401 is identity (Client ID Enforcement), 429 is quota (Rate Limiting - SLA based), 403 is an IP address that is not on the allowlist, and a 400 on a JWT-protected API is a missing token (docs: the policy pages). A rejected request never reaches the flow, so searching the flow's own logs finds nothing. Look at the request trace and at the API's analytics instead.
+2. **401: check the contract, not only the secret.** The docs say that a request with invalid credentials, or from an application without a contract, is refused with 401, and that a contract is created when the owner of the API instance approves the application's request for access (or when the tier approves it automatically). A request that is still waiting for manual approval is therefore the first thing to look for: until it is approved there is no contract (docs: Approve or Reject Access Requests). In the lab, an application called Partner portal v2 that sends correct credentials but has no contract gets 401, and so does an application that sends a wrong secret. The status alone cannot tell the two apart, so open the application in API Manager and look for an approved contract with this API instance.
+3. **429: find the contract's tier.** Rate Limiting - SLA based keeps one limit per contract, and the tier of the contract decides how many requests fit in the window. In the lab the partner sits on the Free tier (2 requests per 10 seconds): the first two calls get 200 and the third gets 429. The portal needs more than Free. Move the contract to a bigger tier (in the lab you add Gold yourself, 5 per 10 seconds) and the sixth call in a window is the first to be refused. The docs (Defining SLA tiers) say that the owner of the instance can override a request by applying another SLA tier, and the API Manager alert list has entries for a tier change and for a requested tier change. I did not read the exact screens, so follow your platform's own process.
+4. **Let the caller see the limit.** The docs say the policy only adds the `X-Ratelimit-Remaining`, `X-Ratelimit-Limit` and `X-Ratelimit-Reset` headers when Expose Headers is on. With it on, the partner's client can slow down before it is refused (in the lab the Free partner sees 1, then 0 requests remaining). Ask the partner to honour the reset time instead of retrying at once.
+5. **Watch the rejections per client.** Alert on the share of 401 and 429 responses per client application. A partner that has been refused for hours should show up on your side before it shows up in an e-mail.
+
+**Try it in the lab:** open the **Rate limit by SLA tier** lab. In the API Manager tab apply the Rate Limiting - SLA based policy with the headers exposed, register an application, send `GET /orders` with its credentials and read the 401, then press **Request access** with the Free tier and send three requests to see the 429. Then press **Add tier** to create Gold (5 per 10 seconds), request access again with it and press **Wait 10 s**.
+
+---
+
+### Scenario 3: The Dead-Letter Queue Grows by Dozens of Messages Every Night
+**Question**: Every morning the dead-letter queue of the incoming-orders queue holds more messages. Nobody was paged, because the intake API answered 200 for every order. What are those messages, why do they end there, and what do you change?
+**Detailed Remediation & Triage**:
+1. **Do not purge the queue.** A dead-letter queue is a queue that you assign in the console to receive the messages that could not be delivered (docs: Anypoint MQ queues, it must be created first). What sits in it is the only copy of those orders. Look before you decide anything.
+2. **Read what failed and why.** The subscriber flow logs one ERROR line per failed delivery. In the lab, an order without `customerId` makes the Orders system answer 400 (`HTTP:BAD_REQUEST`). The worker propagates the error, the message goes back to the queue unacknowledged, it is delivered three times and then it moves to the dead-letter queue. Three such orders cost nine failed calls to the Orders system and left three messages in the dead-letter queue, while the one good order went through on its first delivery.
+3. **Sort the messages by kind of error, because that decides what you do.** A 400 is a defect in the message: no number of retries will ever help, so the retries only cost calls. A connectivity error or a timeout is a defect in the moment: the same message will work when the system is back, and these are the ones to replay.
+4. **Stop the source.** The intake flow accepted orders that no worker could ever process and still answered 200. Validate at the door: answer 400 before publishing. In the lab, four orders (three without `customerId`) now give three 400 answers, nothing in the dead-letter queue and one call to the Orders system.
+5. **Decide about the messages that are already there, and watch the depth.** Correcting and republishing them or discarding them is a business decision. How the console moves messages out of a dead-letter queue is not in the docs pages I read (unverified), and the lab has no such tool. Alert when the depth is above zero. Also check the subscriber's Max Redelivery setting: the docs (Anypoint MQ connector reference) say that its default is -1, that a message whose redelivery count is higher than the setting is ignored by the subscriber and not dispatched to the flow, and that for the message to leave the queue a dead-letter queue must be configured in the console. A limit without a dead-letter queue leaves ignored messages sitting in the queue.
+
+**Flow as found:**
+```xml
+<flow name="intake-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="POST"/>
+  <anypoint-mq:publish config-ref="MQ_Config" destination="incoming-orders"/>
+  <set-payload value="#[{ status: 'queued' }]"/>
+</flow>
+
+<flow name="orders-worker">
+  <anypoint-mq:subscriber config-ref="MQ_Config" destination="incoming-orders" acknowledgementMode="AUTO"/>
+  <http:request config-ref="Orders" method="POST" path="/orders"/>
+  <error-handler>
+    <on-error-propagate type="ANY">
+      <logger level="ERROR" message="#['Order failed: ' ++ error.description]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+```
+
+**Flow after the fix:**
+```xml
+<flow name="intake-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="POST">
+    <http:response statusCode="#[vars.httpStatus default 200]"/>
+  </http:listener>
+  <choice>
+    <when expression="#[payload.customerId == null]">
+      <set-variable variableName="httpStatus" value="#[400]"/>
+      <set-payload value="#[{ error: 'customerId is required' }]"/>
+    </when>
+    <otherwise>
+      <anypoint-mq:publish config-ref="MQ_Config" destination="incoming-orders"/>
+      <set-payload value="#[{ status: 'queued' }]"/>
+    </otherwise>
+  </choice>
+</flow>
+
+<flow name="orders-worker">
+  <anypoint-mq:subscriber config-ref="MQ_Config" destination="incoming-orders" acknowledgementMode="AUTO"/>
+  <http:request config-ref="Orders" method="POST" path="/orders"/>
+  <error-handler>
+    <on-error-propagate type="ANY">
+      <logger level="ERROR" message="#['Order failed: ' ++ error.description]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+```
+
+**Try it in the lab:** open the **A poison message must end in the dead-letter queue** lab, paste the flow as found, send four orders (three without `customerId`) and watch the Queues tab and the Orders system's call counter. Then paste the fixed flow and send the same four.
+
+---
+
+### Scenario 4: Client ID Enforcement Is On in API Manager, Yet Anyone Can Call the API
+**Question**: A security review calls GET /orders on Production without any credentials and gets 200, although Client ID Enforcement is applied to the API in API Manager. The deployment finished without errors. What do you check, and in which order?
+**Detailed Remediation & Triage**:
+1. **Prove it from the outside.** Send the request with no credentials. A protected API answers 401. A 200 means that the policy is not running in front of this application, so do not look for the bug in the flow.
+2. **Look at the tracking status in API Manager.** The docs (API Manager overview) describe a tracking registration status for each API: Active, Inactive or Unregistered. Unregistered means that API Manager has no current tracking data for the API version, and the docs say that governance policies and SLA tiers need the status to be Active to function. An instance that is not Active is an instance that no application has paired with.
+3. **Check the three requirements of API Autodiscovery.** The docs list them: the API exists in API Manager, the application runs with Anypoint Platform credentials configured before Mule starts, and the autodiscovery element is configured with the `apiId` and a `flowRef` that names a flow with an HTTP Listener. The cheapest mismatch to find is the `apiId` itself, because API Manager generates an API ID for every API instance and an ID copied from another instance is simply a different ID. In the lab, `apiId="5002"` against an instance 5001: the application deploys, answers 200 without credentials and writes one ERROR line at startup. That wording is the lab's own. What a real runtime logs for an unknown ID is unverified.
+4. **Fix it and redeploy.** Put the right ID in. The docs show `apiId="${apiId}"` with a properties file, so every environment carries its own ID. In the lab, after the fix, the request without credentials gets 401 and the partner's credentials get 200.
+5. **Make it impossible to miss next time.** A green deployment is not proof of protection. After every deployment, call the API without credentials and expect 401, and check that the instance shows Active. The docs also say that an API in a Mule setup can be associated with only one autodiscovery instance at a time, so do not paste the same element into two applications.
+
+**Flow as found:**
+```xml
+<api-gateway:autodiscovery apiId="5002" flowRef="orders-flow"/>
+
+<flow name="orders-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="GET"/>
+  <set-payload value="#[{ orders: [{ id: 'O-1', total: 10 }, { id: 'O-2', total: 25 }] }]"/>
+</flow>
+```
+
+**Flow after the fix:**
+```xml
+<api-gateway:autodiscovery apiId="5001" flowRef="orders-flow"/>
+
+<flow name="orders-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="GET"/>
+  <set-payload value="#[{ orders: [{ id: 'O-1', total: 10 }, { id: 'O-2', total: 25 }] }]"/>
+</flow>
+```
+
+**Try it in the lab:** open the **Why is nothing enforced? Find the wrong apiId** lab, send `GET /orders` without credentials, compare the `apiId` in the project with the instance in the API Manager tab, correct it and redeploy.
+
+---
+
+### Scenario 5: The Nightly CSV Import Stops at the First Bad Row
+**Question**: The nightly import should have created thousands of orders. The Orders system holds only a few of them, there is no list of rejected rows, and the file is already in the processed folder. In the lab the file has five rows. What happened, and how do you make the import finish with a list of what it refused?
+**Detailed Remediation & Triage**:
+1. **Read the end of the log, not the start.** When a batch job stops because of failed records, the docs (Batch Job Phases, Handling Errors During Batch Job) say it ends with the instance status `FAILED_PROCESS_RECORDS` and that the On Complete phase still runs. Your On Complete report holds the counts: `successfulRecords`, `failedRecords` and `totalRecords`. In the lab the report says 2 imported, 1 failed, 5 in total, which already tells you that two rows were never looked at.
+2. **Understand the default.** `maxFailedRecords` is 0 by default, so the job stops at the first failed record, and -1 means no limit (docs: Batch Job component reference). In the lab row 3 has the total `abc`, which cannot become a number, and row 5 has an empty total. The first one stopped the job. In real Mule the rows handled before the stop are not predictable, because the docs describe blocks of 100 records processed in parallel and the records inside a block one after the other. The lab handles one record at a time, so it stops exactly at row 3 and never looks at rows 4 and 5.
+3. **Decide what a bad row should cost.** A defect in one row should cost that row, not the file. Set `maxFailedRecords="-1"` or a limit you can live with, and add a step with `acceptPolicy="ONLY_FAILURES"` that records the row and the reason (`Batch::getLastError()`). In the lab after the fix the Orders system receives three orders, two rows are rejected with their reasons, and the report says imported 3, failed 2 of 5.
+4. **Do not use the processed folder as proof.** In the lab the file ends in the processed folder in both runs, because the flow itself succeeded. The docs pages I read do not say whether the flow that triggers a job waits for the job, so I cannot tell you that real Mule behaves the same (unverified). Check the On Complete report, never the folder.
+5. **Close the loop.** Alert from On Complete when `failedRecords` is above a threshold, give the reject list to the owner of the data, and re-import only the corrected rows. That re-import creates orders again, so make the create idempotent (Scenario 10).
+
+**Flow as found:**
+```xml
+<flow name="csv-batch-flow">
+  <file:listener config-ref="File_config" directory="inbox" moveToDirectory="processed"/>
+  <batch:job jobName="csvOrdersJob">
+    <batch:process-records>
+      <batch:step name="createOrder">
+        <ee:transform>
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ customerId: payload.customerId, total: payload.total as Number }]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <http:request config-ref="Orders" method="POST" path="/orders"/>
+      </batch:step>
+    </batch:process-records>
+    <batch:on-complete>
+      <logger level="INFO" message="#['Imported ' ++ (payload.successfulRecords as String) ++ ', failed ' ++ (payload.failedRecords as String) ++ ' of ' ++ (payload.totalRecords as String)]"/>
+    </batch:on-complete>
+  </batch:job>
+</flow>
+```
+
+**Flow after the fix:**
+```xml
+<flow name="csv-batch-flow">
+  <file:listener config-ref="File_config" directory="inbox" moveToDirectory="processed"/>
+  <batch:job jobName="csvOrdersJob" maxFailedRecords="-1">
+    <batch:process-records>
+      <batch:step name="createOrder">
+        <ee:transform>
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ customerId: payload.customerId, total: payload.total as Number }]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <http:request config-ref="Orders" method="POST" path="/orders"/>
+      </batch:step>
+      <batch:step name="rejectRow" acceptPolicy="ONLY_FAILURES">
+        <logger level="WARN" message="#['Rejected ' ++ payload.customerId ++ ': ' ++ Batch::getLastError().description]"/>
+      </batch:step>
+    </batch:process-records>
+    <batch:on-complete>
+      <logger level="INFO" message="#['Imported ' ++ (payload.successfulRecords as String) ++ ', failed ' ++ (payload.failedRecords as String) ++ ' of ' ++ (payload.totalRecords as String)]"/>
+    </batch:on-complete>
+  </batch:job>
+</flow>
+```
+
+**Try it in the lab:** open the **Batch job: import a CSV and keep the rejects** lab, put the five-row file in the inbox of the Files tab, run the flow as found, read the report, then paste the fixed flow and drop the same file in again.
+
+---
+
+### Scenario 6: Every Customer Lookup Fails After a Database Failover
+**Question**: At 02:10 the database failed over. Since then every call to GET /customers answers 500, although the application is running and nobody restarted it. What do you check, what do you tell the callers, and does the application need a restart?
+**Detailed Remediation & Triage**:
+1. **Read the error type.** The Database connector has distinct types (docs: Database connector reference): `DB:CONNECTIVITY` when the connection cannot be made, `DB:INVALID_CREDENTIALS`, `DB:INVALID_DATABASE`, `DB:QUERY_EXECUTION` and others. A `DB:CONNECTIVITY` after a failover points at the network path or at the address, and a `DB:INVALID_CREDENTIALS` would point at the new instance. In the lab, with the database stopped, every call fails in a few milliseconds with `DB:CONNECTIVITY`.
+2. **Separate "the database is down" from "the application is broken".** Nothing in the flow changed. In the lab the same request answers 200 with the database running, 500 while it is stopped and 200 again when it is back, with the same code each time.
+3. **Tell the caller the truth.** Left unhandled, the caller gets the default error response, status 500 and the error description in the body (docs: Error handling). Handle `DB:CONNECTIVITY` and answer 503 with a fixed message that names no host and no driver text. In the lab the fixed flow answers 503 with that message.
+4. **Decide how long a request may wait for the database.** The docs (Reconnection Strategies) say an operation fails at once unless you configure a reconnection, that `reconnect` retries a number of times (2 attempts, 2000 ms apart, by default once you use it) and `reconnect-forever` never gives up, and that `failsDeployment` is false by default. A reconnection waits inside the request, so it lengthens the caller's wait exactly as in Scenario 1. The lab does not model reconnection, so it cannot show this step.
+5. **Check recovery without a restart.** In the lab the first request after the database is back works with no redeploy. Whether a real connection pool recovers on its own is not in the docs pages I read (unverified), so rehearse a failover in a test environment before you need the answer.
+
+**Flow as found:**
+```xml
+<flow name="customers-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/customers" allowedMethods="GET"/>
+  <db:select config-ref="Database_Config">
+    <db:sql>SELECT id, name FROM customers WHERE name = :name</db:sql>
+    <db:input-parameters>#[{ name: attributes.queryParams.name }]</db:input-parameters>
+  </db:select>
+</flow>
+```
+
+**Flow after the fix:**
+```xml
+<flow name="customers-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/customers" allowedMethods="GET">
+    <http:error-response statusCode="#[vars.httpStatus default 500]">
+      <http:body>#[payload]</http:body>
+    </http:error-response>
+  </http:listener>
+  <db:select config-ref="Database_Config">
+    <db:sql>SELECT id, name FROM customers WHERE name = :name</db:sql>
+    <db:input-parameters>#[{ name: attributes.queryParams.name }]</db:input-parameters>
+  </db:select>
+  <error-handler>
+    <on-error-propagate type="DB:CONNECTIVITY">
+      <set-variable variableName="httpStatus" value="#[503]"/>
+      <set-payload value="#[{ error: 'The customer database is not available, try again shortly' }]"/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+```
+
+**Try it in the lab:** open the **Stop SQL injection with input parameters** lab, send `GET /customers?name=Asha`, press **Stop the database** in the Database tab and send it again, then **Start the database**. Paste the fixed flow and repeat.
+
+---
+
+### Scenario 7: The Customer 360 Page Is Down Whenever the Orders System Is Down
+**Question**: The Customer 360 endpoint gathers the customer and their orders in parallel. When the Orders system had a bad hour the whole endpoint answered 500, although the customer data was perfectly fine. How should the endpoint behave, and how do you change it?
+**Detailed Remediation & Triage**:
+1. **Name the error.** The docs (Scatter-Gather) say that when any route fails, the component fails with `MULE:COMPOSITE_ROUTING`, and the flow does not continue after it. The docs add that this error object gathers the errors of the routes that failed (`error.errorMessage.payload.failures`, keyed by route number) and the results of the routes that worked (`results`). In the lab, with the Orders system down, the endpoint answers 500 although the Customers route worked, which is the symptom of the question.
+2. **Decide which dependency is essential.** Without the customer the page has nothing to show, so that failure is a 503. The orders are an addition: the page can answer with the customer and a warning that the orders are missing. This decision is business logic, so take it with the owner of the page.
+3. **Handle the error inside the route.** The docs (Error Handling Inside Scatter-Gather Routes) say you can use a `try` scope in each route, and that an error handled inside the route by an `on-error-continue` lets the route complete successfully, so Scatter-Gather carries on. (An `on-error-continue` on `MULE:COMPOSITE_ROUTING` around the whole component is the other documented way. I did not run that variant.) In the lab after the fix, with Orders down, the answer is 200 with `orderCount` 0 and the warning `orders unavailable`, and with Customers down it is a 503 whose body says so.
+4. **Give every route its own variable.** Each route sets its own variable (`customer`, `orderCount`, `ordersFailed`). The docs say that when more than one route sets the same variable, the values come back as a list of the routes' values (the same trap as Part 3, anti-pattern 9). The final `set-payload` then builds the answer from those variables and does not depend on the shape of the gathered result.
+5. **Put a time limit on the slow route as well.** Scatter-Gather has a `timeout`, and the docs say that a value of 0 or lower means no timeout, and that a route that does not finish before the timeout throws `MULE:TIMEOUT`. Without a timeout, a slow Orders system holds the whole page, as in Scenario 1. The lab does not run this step.
+
+**Flow as found:**
+```xml
+<flow name="customer-360-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/customers/{id}/360" allowedMethods="GET">
+    <http:response statusCode="#[vars.httpStatus default 200]"/>
+  </http:listener>
+  <set-variable variableName="id" value="#[attributes.uriParams.id]"/>
+  <scatter-gather>
+    <route>
+      <http:request config-ref="Customers" method="GET" path="/customers/{id}">
+        <http:uri-params>#[{ id: vars.id }]</http:uri-params>
+      </http:request>
+      <set-variable variableName="customer" value="#[payload.name]"/>
+    </route>
+    <route>
+      <http:request config-ref="Orders" method="GET" path="/orders">
+        <http:query-params>#[{ customerId: vars.id }]</http:query-params>
+      </http:request>
+      <set-variable variableName="orderCount" value="#[sizeOf(payload)]"/>
+    </route>
+  </scatter-gather>
+  <set-payload value="#[{ customer: vars.customer, orderCount: if (vars.ordersFailed default false) 0 else vars.orderCount, warnings: if (vars.ordersFailed default false) ['orders unavailable'] else [] }]"/>
+</flow>
+```
+
+**Flow after the fix:**
+```xml
+<flow name="customer-360-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/customers/{id}/360" allowedMethods="GET">
+    <http:response statusCode="#[vars.httpStatus default 200]"/>
+  </http:listener>
+  <set-variable variableName="id" value="#[attributes.uriParams.id]"/>
+  <scatter-gather>
+    <route>
+      <http:request config-ref="Customers" method="GET" path="/customers/{id}">
+        <http:uri-params>#[{ id: vars.id }]</http:uri-params>
+      </http:request>
+      <set-variable variableName="customer" value="#[payload.name]"/>
+    </route>
+    <route>
+      <try>
+        <http:request config-ref="Orders" method="GET" path="/orders">
+          <http:query-params>#[{ customerId: vars.id }]</http:query-params>
+        </http:request>
+        <set-variable variableName="orderCount" value="#[sizeOf(payload)]"/>
+        <error-handler>
+          <on-error-continue type="ANY">
+            <set-variable variableName="ordersFailed" value="#[true]"/>
+          </on-error-continue>
+        </error-handler>
+      </try>
+    </route>
+  </scatter-gather>
+  <set-payload value="#[{ customer: vars.customer, orderCount: if (vars.ordersFailed default false) 0 else vars.orderCount, warnings: if (vars.ordersFailed default false) ['orders unavailable'] else [] }]"/>
+  <error-handler>
+    <on-error-continue type="MULE:COMPOSITE_ROUTING">
+      <set-variable variableName="httpStatus" value="#[503]"/>
+      <set-payload value="#[{ error: 'Customers system unavailable' }]"/>
+    </on-error-continue>
+  </error-handler>
+</flow>
+```
+
+**Try it in the lab:** open the **Customer 360 with scatter-gather** lab, paste the flow as found, take down the Orders system and send the request, then paste the fixed flow, repeat, and finally take down Customers instead.
+
+---
+
+### Scenario 8: One Order in a Thousand Gets a 500 From the Total Calculation
+**Question**: Orders are priced by a DataWeave script that multiplies the price by the quantity. Nearly every order works, but a few callers get a 500, and the same payloads fail every time. How do you find the pattern and fix it?
+**Detailed Remediation & Triage**:
+1. **Compare a failing payload with a working one.** The failing ones have no `quantity`, or have it as null. A field that is absent and a field that is null are treated alike by the `default` keyword (docs: Set Default Values in DataWeave), so the script sees null in both cases.
+2. **Read the error.** The docs (Mule errors) say that `EXPRESSION` means an error occurred while evaluating a DataWeave expression. The DataWeave troubleshooting page lists a function that does not accept a null argument as a common cause, and shows a message of the form "You called the function ... with these arguments ... Null". In the lab, `{ id: 'O-1', price: 5, quantity: 3 }` answers 200 with total 15, while a payload with no `quantity`, or with `quantity: null`, answers 500 with `MULE:EXPRESSION` and a message that names the `*` function and the `Null` argument. The docs name the Java exception for this case but not the Mule error type, so the type in the lab is an assumption of the lab (unverified).
+3. **Fix the script with `default`.** The docs describe `default` as the way to give a value when a field is absent or null. In the lab, `payload.price * (payload.quantity default 1)` answers 200 with total 5 for both bad payloads.
+4. **Decide whether a default is the right answer.** A missing quantity of 1 may bill the wrong amount. For a required field the right fix is a check at the door that answers 400. The expression error is only the symptom, and the contract with the caller is the cause.
+5. **Reproduce with the real input next time.** The troubleshooting page describes an experimental feature (introduced in Mule 4.2.1) that dumps the input and the failing script to a folder when you start with the system property `com.mulesoft.dw.dump_files` set to true. It helps when the failing payload exists only in production. The lab does not run this step. Whatever you do, add absent and null variants of every optional field to your tests.
+
+**Flow as found:**
+```xml
+<flow name="order-total-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders/total" allowedMethods="POST"/>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ orderId: payload.id, total: payload.price * payload.quantity }]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+</flow>
+```
+
+**Flow after the fix:**
+```xml
+<flow name="order-total-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders/total" allowedMethods="POST"/>
+  <ee:transform>
+    <ee:message>
+      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ orderId: payload.id, total: payload.price * (payload.quantity default 1) }]]></ee:set-payload>
+    </ee:message>
+  </ee:transform>
+</flow>
+```
+
+**Try it in the lab:** open the **Summarise an order with DataWeave** lab, paste the flow as found, post `{"id":"O-2","price":5}` and read the 500, then post a payload with a quantity. Paste the fixed flow and post the first one again.
+
+---
+
+### Scenario 9: A One-Property Change in Production Was Rejected and Rolled Back
+**Question**: Support asked for more logging in Production, so someone ran a CLI command that sets one property. The pipeline printed FAILED, and the application still behaves as before. What happened, did customers notice, and how do you apply the change?
+**Detailed Remediation & Triage**:
+1. **Read what the CLI said, then ask what is running.** The docs (Updating Apps) say that every update creates a new configuration, and that a failed update rolls back to the last successful one. In the lab the command reports the update as failed and rolled back, and `describe` shows the application Running with the old configuration still applied. Nothing was broken, but the change was never made.
+2. **Compare the properties of the two configurations.** `describe` lists the properties of the applied configuration (`db.host` and `db.password`), and the failed configuration carries only `log.level`. The docs for the Anypoint CLI say that `--property` and `--propertiesFile` replace all the properties of the application. That is the whole bug: the command did not add `log.level`, it replaced the other two.
+3. **Read why it failed.** The log of the failed configuration names the first missing property, `db.host` (lab wording). The docs (Configuring Properties) say that a placeholder without a value is an error while the application model is created, so the new configuration cannot start.
+4. **Find out whether customers noticed.** That depends on the deployment strategy. The docs say that a rolling update keeps the application available and runs two versions side by side during the update, and that a recreate update terminates the running instance first. In the lab, the same mistake on Production (rolling) never shows the application as Not running, and on Sandbox (recreate) the rollout shows Not running steps before the rollback.
+5. **Apply the change correctly.** Put the complete set in one properties file and pass it with `--propertiesFile`, then run `describe` and check three things: the status is Running, the applied configuration is the new one, and the properties list is complete. The file format is not in the docs pages I read (unverified), and the lab uses one `name: value` per line. Whether a repeated `--property` option accumulates is also unverified, so the file is the safer way.
+6. **Make the pipeline do it.** Keep the complete properties file under control in the pipeline and not on someone's laptop, and finish every deployment with a `describe` check.
+
+**Flow as found:**
+```bash
+anypoint-cli-v4 runtime-mgr:application:modify orders-sync --environment Production --property log.level:DEBUG
+```
+
+**Flow after the fix:**
+```bash
+anypoint-cli-v4 runtime-mgr:application:modify orders-sync --environment Production --propertiesFile prod.properties
+```
+with this `prod.properties`:
+```properties
+db.host: db.prod.internal
+db.password: prod-secret
+log.level: DEBUG
+```
+
+**Try it in the lab:** open the **Ship a new version with the Anypoint CLI** lab, run the command as found against Production and read the output, then `describe` the application and read the rollout of Sandbox for the same mistake. Write the properties file and run the fixed command.
+
+---
+
+### Scenario 10: One Message Created Three Orders
+**Question**: A customer was charged once but has three identical orders. The worker consumes the orders queue, nobody retried by hand, and the Orders system shows three POST requests. Where did the extra orders come from?
+**Detailed Remediation & Triage**:
+1. **Count deliveries, not requests.** The docs (Anypoint MQ queues) say that a standard queue delivers a message at least once, and that returning a message to the queue is a NACK. With `AUTO` acknowledgement the message is acknowledged when the flow succeeds and not acknowledged when the flow fails (docs: acknowledgement modes), and then the broker delivers it again. In the lab the Payments system fails twice: one message, three deliveries (not acknowledged, not acknowledged, acknowledged), three orders and one payment.
+2. **Find the step that cannot be repeated.** The flow creates the order first and calls Payments second. When Payments fails, the error returns the message to the queue, and the next delivery runs the whole flow again, including the order. Every repeat is a new order, and nothing in the flow recognises it.
+3. **Make the work safe to repeat.** Keep the message ID in the Object Store once the order exists, and skip the order when the ID is already there. In the lab the same three deliveries now create one order and one payment. Logging `attributes.deliveryCount` on the first line of the flow shows in the log which delivery is running.
+4. **Know what the fix does not cover.** The ID is stored after the order exists, so a crash between the two leaves a small window, not zero. For a hard guarantee the Orders system itself must refuse an order key that it has already seen. The docs describe FIFO queues as exactly-once delivery, but nothing I read says that FIFO stops a returned message from being delivered again, so do not rely on FIFO to remove this duplicate (unverified).
+5. **Clean up and watch.** Find the existing duplicates by customer, amount and time and cancel them with the owner of the data. Alert when the delivery count of a message reaches 2 or more, because a repeat is the earliest sign of a failing step behind the order.
+
+**Flow as found:**
+```xml
+<flow name="intake-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="POST"/>
+  <anypoint-mq:publish config-ref="MQ_Config" destination="orders" messageId="#[attributes.headers.'x-message-id']"/>
+  <set-payload value="#[{ status: 'queued', messageId: attributes.messageId }]"/>
+</flow>
+
+<flow name="orders-worker">
+  <anypoint-mq:subscriber config-ref="MQ_Config" destination="orders" acknowledgementMode="AUTO"/>
+  <http:request config-ref="Orders" method="POST" path="/orders"/>
+  <set-payload value="#[{ amount: payload.total }]"/>
+  <http:request config-ref="Payments" method="POST" path="/payments"/>
+</flow>
+```
+
+**Flow after the fix:**
+```xml
+<flow name="intake-flow">
+  <http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="POST"/>
+  <anypoint-mq:publish config-ref="MQ_Config" destination="orders" messageId="#[attributes.headers.'x-message-id']"/>
+  <set-payload value="#[{ status: 'queued', messageId: attributes.messageId }]"/>
+</flow>
+
+<flow name="orders-worker">
+  <anypoint-mq:subscriber config-ref="MQ_Config" destination="orders" acknowledgementMode="AUTO"/>
+  <logger level="INFO" message="#['Message ' ++ attributes.messageId ++ ', delivery ' ++ (attributes.deliveryCount as String)]"/>
+  <set-variable variableName="msgId" value="#[attributes.messageId]"/>
+  <os:contains key="#[vars.msgId]" target="alreadyDone"/>
+  <choice>
+    <when expression="#[!vars.alreadyDone]">
+      <http:request config-ref="Orders" method="POST" path="/orders"/>
+      <os:store key="#[vars.msgId]"/>
+    </when>
+  </choice>
+  <set-payload value="#[{ amount: payload.total }]"/>
+  <http:request config-ref="Payments" method="POST" path="/payments"/>
+</flow>
+```
+
+**Try it in the lab:** open the **An idempotent consumer: at least once is not exactly once** lab, press **Fail next 2 calls** on the Payments system, send one order, and count the orders and the deliveries. Paste the fixed flow, repeat, and compare.

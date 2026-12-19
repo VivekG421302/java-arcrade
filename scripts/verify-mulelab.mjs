@@ -876,5 +876,203 @@ if (E.LABS) {
   })
 }
 
+// ---- 13. Part 4 of the course (production scenarios): every block is deployed and what the text claims is run
+{
+  const fs = await import('node:fs')
+  const part4 = fs.readFileSync('content/mulesoft/roadmap.md', 'utf8').split(/^# PART 4:.*$/m)[1] ?? ''
+  const detailed = part4.split(/^### Scenarios 11-30:.*$/m)[0]
+  const fence = (blk, label, lang) => blk.match(new RegExp('\\*\\*' + label + ':\\*\\*\\s*```' + lang + '\\n([\\s\\S]*?)```'))?.[1]
+  const items = detailed.split(/^### Scenario (?=\d+: )/m).slice(1).map((blk) => ({
+    n: +blk.match(/^(\d+):/)[1], blk,
+    question: /\*\*Question\*\*: \S/.test(blk), triage: /\*\*Detailed Remediation & Triage\*\*:/.test(blk),
+    steps: (blk.match(/^\d+\. \*\*[^*]+\*\*/gm) ?? []).length,
+    xmlBad: fence(blk, 'Flow as found', 'xml'), xmlGood: fence(blk, 'Flow after the fix', 'xml'),
+    bashBad: fence(blk, 'Flow as found', 'bash'), bashGood: fence(blk, 'Flow after the fix', 'bash'),
+    lab: blk.match(/\*\*Try it in the lab:\*\*[^*]*\*\*([^*]+)\*\*/)?.[1],
+  }))
+  eq(items.map((i) => i.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'part 4 has the detailed scenarios 1 to 10')
+  const by = Object.fromEntries(items.map((i) => [i.n, i]))
+  const labOf = (it) => E.LABS.find((l) => l.title === it.lab)
+  const declared = (lab) => new Set([...Object.values(lab.files).join('\n').matchAll(/<(?:http:listener-config|http:request-config|db:config|anypoint-mq:config|file:config)[^>]*name="([^"]+)"/g)].map((m) => m[1]))
+  const refs = (code) => [...code.matchAll(/config-ref="([^"]+)"/g)].map((m) => m[1])
+  for (const it of items) {
+    const tag = `part 4 scenario ${it.n}`
+    ok(it.question && it.triage, `${tag} has a Question and a Detailed Remediation & Triage`)
+    ok(it.steps >= 5, `${tag} has at least five numbered, labelled steps (${it.steps})`)
+    ok(!/`/.test(it.blk.match(/\*\*Question\*\*: ([^\n]*)/)?.[1] ?? ''), `${tag}: the Question is shown as plain text, so it has no backticks`)
+    ok(!/\$/.test(it.blk.replace(/```[\s\S]*?```/g, '').replace(/`[^`]*`/g, '')), `${tag}: no stray $ outside code (the build reads it as maths)`)
+    const lab = labOf(it); ok(!!lab, `${tag}: "Try it in the lab" names a lab that exists (${it.lab})`)
+    if (![2, 9].includes(it.n)) ok(it.xmlBad && it.xmlGood, `${tag} has a Flow as found and a Flow after the fix in xml`)
+    if (lab) { const have = declared(lab); for (const r of new Set([...refs(it.xmlBad ?? ''), ...refs(it.xmlGood ?? '')])) ok(have.has(r), `${tag}: the lab "${lab.title}" already has the ${r} configuration that the code uses`) }
+  }
+
+  // an app made of a lab's own configuration (everything before the first flow, or before `cut`) plus the scenario's flows
+  const labApp = (n, code, cut = '<flow') => {
+    const l = labOf(by[n]), f = l.openFile, src = l.files[f]
+    const xml = src.slice(0, src.indexOf(cut)) + code + '\n</mule>\n'
+    const apim = l.apim ? new E.Apim(l.apim) : undefined
+    const rt = new Runtime(l.queues, apim, l.db ? new E.Database(JSON.parse(JSON.stringify(l.db))) : undefined)
+    const server = E.makeServer(l)
+    const d = rt.deploy(new Vfs({ ...l.files, [f]: xml }), l.root, server)
+    return { rt, d, apim, server, lab: l }
+  }
+  const sysOf = (rt, id) => rt.systems.find((s) => s.id === id)
+  const made = (rt) => (sysOf(rt, 'orders-api').state.orders ?? []).length - 3
+  const body = (r) => { try { return JSON.parse(r.body) } catch { return r.body } }
+  const both = (n, cut, fn) => { for (const w of ['bad', 'good']) { const { rt, d, ...rest } = labApp(n, by[n][w === 'bad' ? 'xmlBad' : 'xmlGood'], cut); ok(d.ok, `scenario ${n} ${w} flow deploys without problems: ${JSON.stringify(d.problems)}`); if (d.ok) fn(w, rt, rest) } }
+
+  // 1. a slow system: every call waits the default 10000 ms and ends in HTTP:TIMEOUT
+  both(1, undefined, (w, rt) => {
+    const c = sysOf(rt, 'customers-api')
+    eq(get(rt, '/customers/C-1001/profile').status, 200, `#1 ${w}: a healthy system gives 200`)
+    c.slow = true; const slow = get(rt, '/customers/C-1001/profile'); c.slow = false
+    c.up = false; const down = get(rt, '/customers/C-1001/profile'); c.up = true
+    if (w === 'bad') {
+      eq([slow.status, slow.ms, slow.error?.type], [500, 10002, 'HTTP:TIMEOUT'], '#1 bad: a slow system costs 10002 ms and ends in a 500 HTTP:TIMEOUT')
+      eq([down.status, down.error?.type], [500, 'HTTP:CONNECTIVITY'], '#1 bad: a system that is down is HTTP:CONNECTIVITY'); ok(down.ms < 20, `#1 bad: and it fails at once (${down.ms} ms)`)
+    } else {
+      eq([slow.status, slow.ms], [504, 2005], '#1 good: a slow system is a 504 after 2005 ms')
+      eq(body(slow), { error: 'The customer service did not answer in time' }, '#1 good: the 504 body')
+      eq([down.status, body(down)], [503, { error: 'The customer service is not available' }], '#1 good: a system that is down is a 503')
+    }
+  })
+
+  // 2. a partner is refused: 401 without a contract, 429 over the tier (API Manager state, no flow of its own)
+  {
+    const APP = `<api-gateway:autodiscovery apiId="5001" flowRef="orders-flow"/>\n<flow name="orders-flow"><http:listener config-ref="HTTP_Listener_config" path="/orders" allowedMethods="GET"/><set-payload value="#[{ orders: [] }]"/></flow>`
+    const { rt, d, apim, lab } = labApp(2, APP, '<api-gateway:autodiscovery')
+    ok(d.ok, '#2 the lab app deploys: ' + JSON.stringify(d.problems))
+    if (d.ok) {
+      eq(lab.apim.apis[0].tiers.map((t) => [t.name, t.limit, t.windowMs]), [['Free', 2, 10000]], '#2: the lab starts with one tier, Free: 2 per 10 s (the text says so)')
+      apim.addPolicy('5001', 'rate-limiting-sla', { exposeHeaders: true })
+      const partner = lab.apim.apps.find((a) => a.name === 'Partner portal'), cred = (a) => ({ client_id: a.clientId, client_secret: a.clientSecret })
+      const fresh = apim.registerApp('Partner portal v2')
+      eq(get(rt, '/orders', undefined, cred(fresh)).status, 401, '#2: an application with the right credentials and no contract gets 401')
+      eq(get(rt, '/orders', undefined, { client_id: partner.clientId, client_secret: 'wrong' }).status, 401, '#2: a wrong secret gets 401 as well, so the status alone cannot tell the two apart')
+      const free = [1, 2, 3].map(() => get(rt, '/orders', undefined, cred(partner)))
+      eq(free.map((r) => r.status), [200, 200, 429], '#2: the Free tier answers 200, 200, 429')
+      eq(free.slice(0, 2).map((r) => r.headers['x-ratelimit-remaining']), ['1', '0'], '#2: with Expose Headers on, the caller sees 1 and then 0 requests remaining')
+      apim.addTier('5001', { name: 'Gold', limit: 5, windowMs: 10000 }); apim.requestAccess(partner.clientId, '5001', 'Gold'); rt.advance(10000)
+      eq([1, 2, 3, 4, 5, 6].map(() => get(rt, '/orders', undefined, cred(partner)).status), [200, 200, 200, 200, 200, 429], '#2: on Gold (5 per 10 s) the sixth call in the window is the first one refused')
+      apim.requestAccess(fresh.clientId, '5001', 'Free')
+      eq(get(rt, '/orders', undefined, cred(fresh)).status, 200, '#2: once the contract exists the new application gets 200')
+    }
+  }
+
+  // 3. a dead-letter queue that fills with orders that can never succeed
+  both(3, undefined, (w, rt) => {
+    const rs = [{ total: 5 }, { total: 6 }, { customerId: 'C-1001', total: 7 }, { total: 8 }].map((b) => post(rt, '/orders', b))
+    const dlq = rt.broker.count('incoming-orders-dlq'), main = rt.broker.count('incoming-orders'), calls = sysOf(rt, 'orders-api').calls
+    if (w === 'bad') {
+      eq(rs.map((r) => r.status), [200, 200, 200, 200], '#3 bad: the intake answers 200 for every order')
+      eq([dlq.ready, main.ready, main.inflight], [3, 0, 0], '#3 bad: three messages end in the dead-letter queue, none is left behind')
+      eq(calls, 10, '#3 bad: three orders that cannot succeed cost nine failed calls, and the good order one call')
+      eq(made(rt), 1, '#3 bad: only the good order was created')
+      ok(rt.logs.some((l) => l.level === 'ERROR' && /HTTP:BAD_REQUEST/.test(l.msg)), '#3 bad: the log names HTTP:BAD_REQUEST')
+      eq(rt.mqLog.filter((m) => m.outcome.startsWith('moved to the dead-letter')).length, 3, '#3 bad: each of the three is delivered three times and then moved (the third delivery moves it)')
+    } else {
+      eq(rs.map((r) => r.status), [400, 400, 200, 400], '#3 good: the three orders without customerId get 400 at the door')
+      eq(body(rs[0]), { error: 'customerId is required' }, '#3 good: the 400 body')
+      eq([dlq.ready, main.ready], [0, 0], '#3 good: the dead-letter queue stays empty'); eq([calls, made(rt)], [1, 1], '#3 good: the Orders system gets one call, for the good order')
+    }
+  })
+
+  // 4. a wrong apiId: nothing is enforced
+  both(4, '<api-gateway:autodiscovery', (w, rt, { lab }) => {
+    const P = lab.apim.apps[0], withCreds = get(rt, '/orders', undefined, { client_id: P.clientId, client_secret: P.clientSecret })
+    const noCreds = get(rt, '/orders')
+    if (w === 'bad') {
+      eq([noCreds.status, withCreds.status], [200, 200], '#4 bad: a request without credentials gets 200')
+      ok(rt.logs.some((l) => l.level === 'ERROR' && /5002/.test(l.msg)), '#4 bad: one ERROR line at startup names the unknown id')
+    } else { eq([noCreds.status, withCreds.status], [401, 200], '#4 good: without credentials 401, with the partner credentials 200') }
+  })
+
+  // 5. a batch job that stops at the first bad row
+  both(5, undefined, (w, rt, { server }) => {
+    server.write('/srv/mule/inbox/orders.csv', 'customerId,total\nC-1001,10\nC-1002,20.5\nC-1003,abc\nC-1004,7\nC-1005,\n')
+    const runs = rt.poll(), msgs = [...rt.logs, ...runs.flatMap((r) => r.logs)].map((l) => l.msg)
+    eq(server.exists('/srv/mule/processed/orders.csv'), true, `#5 ${w}: in the lab the file ends in the processed folder (the flow succeeded)`)
+    if (w === 'bad') {
+      eq(made(rt), 2, '#5 bad: two orders are created, the third row stops the job')
+      ok(msgs.includes('Imported 2, failed 1 of 5'), '#5 bad: the report says imported 2, failed 1 of 5')
+    } else {
+      eq(made(rt), 3, '#5 good: three orders are created')
+      ok(msgs.includes('Imported 3, failed 2 of 5'), '#5 good: the report says imported 3, failed 2 of 5')
+      ok(msgs.some((m) => m.startsWith('Rejected C-1003: ')) && msgs.some((m) => m.startsWith('Rejected C-1005: ')), '#5 good: the two bad rows are rejected, each with its reason')
+    }
+  })
+
+  // 6. the database is down
+  both(6, undefined, (w, rt) => {
+    const q = () => get(rt, '/customers', { name: 'Asha' })
+    eq(q().status, 200, `#6 ${w}: with the database up the lookup works`)
+    rt.db.up = false; const down = q(); rt.db.up = true
+    if (w === 'bad') { eq([down.status, down.error?.type], [500, 'DB:CONNECTIVITY'], '#6 bad: with the database down every call is a 500 DB:CONNECTIVITY'); ok(down.ms < 20, `#6 bad: and it fails in a few milliseconds (${down.ms} ms)`) }
+    else eq([down.status, body(down)], [503, { error: 'The customer database is not available, try again shortly' }], '#6 good: with the database down the answer is a 503 with a fixed message')
+    eq(q().status, 200, `#6 ${w}: the first request after the database is back works with no redeploy`)
+  })
+
+  // 7. one failing route of a scatter-gather takes the whole page down
+  both(7, undefined, (w, rt) => {
+    const q = () => get(rt, '/customers/C-1001/360')
+    eq(q().status, 200, `#7 ${w}: with both systems up the page works`)
+    const o = sysOf(rt, 'orders-api'), c = sysOf(rt, 'customers-api')
+    o.up = false; const noOrders = q(); o.up = true
+    c.up = false; const noCustomers = q(); c.up = true
+    if (w === 'bad') eq([noOrders.status, noOrders.error?.type, noCustomers.status], [500, 'MULE:COMPOSITE_ROUTING', 500], '#7 bad: either system down is a 500 MULE:COMPOSITE_ROUTING')
+    else {
+      eq([noOrders.status, body(noOrders).orderCount, body(noOrders).warnings], [200, 0, ['orders unavailable']], '#7 good: Orders down is a 200 with orderCount 0 and a warning')
+      ok(typeof body(noOrders).customer === 'string', '#7 good: and the customer is still in the answer')
+      eq([noCustomers.status, body(noCustomers)], [503, { error: 'Customers system unavailable' }], '#7 good: Customers down is a 503')
+    }
+  })
+
+  // 8. null in an arithmetic expression
+  both(8, undefined, (w, rt) => {
+    const t = (b) => post(rt, '/orders/total', b)
+    eq(body(t({ id: 'O-1', price: 5, quantity: 3 })).total, 15, `#8 ${w}: a complete order gets total 15`)
+    const absent = t({ id: 'O-2', price: 5 }), nul = t({ id: 'O-3', price: 5, quantity: null })
+    if (w === 'bad') {
+      eq([absent.status, nul.status, absent.error?.type], [500, 500, 'MULE:EXPRESSION'], '#8 bad: a missing and a null quantity are both a 500 MULE:EXPRESSION')
+      ok(/'\*'/.test(absent.body) && /Null/.test(absent.body), "#8 bad: the message names the * function and the Null argument")
+    } else eq([absent.status, body(absent).total, nul.status, body(nul).total], [200, 5, 200, 5], '#8 good: with default 1 both bad payloads give total 5')
+  })
+
+  // 9. --property replaces all the properties (CloudHub 2.0 model)
+  {
+    const l = labOf(by[9]), fsys = new Vfs({ '/h/prod.properties': 'db.host: db.prod.internal\ndb.password: prod-secret\nlog.level: DEBUG\n' })
+    const cli = new E.CloudHub(l.cloud), sh = (...a) => cli.cli(a, { env: {}, fs: fsys, cwd: '/h' })
+    sh('conf', 'client_id', 'ci-orders-pipeline'); sh('conf', 'client_secret', 's3cr3t-ci-value')
+    const m = /^anypoint-cli-v4 (runtime-mgr:application:modify .*)$/.exec(by[9].bashBad?.trim() ?? '')?.[1].split(/\s+/) ?? []
+    eq(m, ['runtime-mgr:application:modify', 'orders-sync', '--environment', 'Production', '--property', 'log.level:DEBUG'], '#9: the command as found is the one the lab runs')
+    const failed = sh(...m)
+    ok(/FAILED/.test(failed) && /Rolled back/.test(failed), '#9: the update fails and is rolled back: ' + failed)
+    const prod = cli.get('orders-sync', 'Production')
+    eq(prod.configs.map((c) => [c.status, Object.keys(c.properties)]), [['Update failed', ['log.level']], ['Applied', ['db.host', 'db.password']]], '#9: the failed configuration carries only log.level, the applied one still has db.host and db.password')
+    const desc = sh('runtime-mgr:application:describe', 'orders-sync', '--environment', 'Production')
+    ok(/Status:\s+Running/.test(desc) && /Update strategy:\s+rolling/.test(desc) && !/Not running/.test(desc), '#9: Production stays Running through the failed rolling update')
+    ok(/ERROR Failed to start application: the property 'db.host' is not set/.test(sh('runtime-mgr:application:logs', 'orders-sync', prod.configs[0].hash, '--environment', 'Production')), '#9: the log of the failed configuration names the first missing property, db.host')
+    sh('runtime-mgr:application:modify', 'orders-sync', '--environment', 'Sandbox', '--property', 'log.level:DEBUG')
+    const sbx = sh('runtime-mgr:application:describe', 'orders-sync', '--environment', 'Sandbox')
+    ok(/Update strategy:\s+recreate/.test(sbx) && /Not running/.test(sbx) && /Status:\s+Running/.test(sbx), '#9: the same mistake on Sandbox (recreate) shows Not running steps in the rollout, then Running again after the rollback')
+    ok(/--propertiesFile prod.properties$/.test(by[9].bashGood?.trim() ?? ''), '#9: the fixed command uses --propertiesFile prod.properties')
+    const fixed = sh('runtime-mgr:application:modify', 'orders-sync', '--environment', 'Production', '--propertiesFile', 'prod.properties')
+    ok(!/FAILED/.test(fixed), '#9: the complete properties file is accepted: ' + fixed)
+    const after = sh('runtime-mgr:application:describe', 'orders-sync', '--environment', 'Production')
+    ok(/Status:\s+Running/.test(after) && /Properties:\s+db.host, db.password, log.level/.test(after), '#9: afterwards Production is Running with all three properties')
+  }
+
+  // 10. a redelivered message creates the order again
+  both(10, undefined, (w, rt) => {
+    sysOf(rt, 'payments-api').failNext = 2
+    const r = post(rt, '/orders', { customerId: 'C-1001', total: 25 }, { 'content-type': 'application/json', 'x-message-id': 'm-1' })
+    eq(r.status, 200, `#10 ${w}: the intake answers 200`)
+    eq(rt.mqLog.map((m) => m.outcome), ['not acknowledged: back in the queue', 'not acknowledged: back in the queue', 'acked'], `#10 ${w}: three deliveries: nack, nack, ack`)
+    eq(sysOf(rt, 'payments-api').state.n ?? 0, 1, `#10 ${w}: one payment`)
+    eq(made(rt), w === 'bad' ? 3 : 1, `#10 ${w}: ${w === 'bad' ? 'three orders for one message' : 'one order for one message'}`)
+    if (w === 'good') ok(['1', '2', '3'].every((n) => rt.mqLog.some((m) => m.logs.some((l) => l.msg === `Message m-1, delivery ${n}`))), '#10 good: attributes.deliveryCount shows deliveries 1, 2 and 3 in the log')
+  })
+}
+
 console.log(`${bad ? 'FAILED' : 'All'} ${checks} checks ${bad ? `(${bad} failed)` : 'passed ✓'}${labCount ? ` (${labCount} labs)` : ''}`)
 process.exit(bad ? 1 : 0)
