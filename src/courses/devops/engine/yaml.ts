@@ -101,6 +101,17 @@ function splitKey(text: string): { key: string; rest: string } | null {
   return null
 }
 
+/** A file with several documents separated by `---` lines (kubectl apply -f). Empty documents are skipped. */
+export function parseYamlAll(text: string): Y[] {
+  const docs: Y[] = []
+  let cur: string[] = [], start = 0
+  const lines = text.replace(/\r/g, '').split('\n')
+  const flush = (upto: number) => { if (cur.some((l) => l.trim() && !l.trim().startsWith('#'))) { try { docs.push(parseYaml(cur.join('\n'))) } catch (e) { throw new Error((e as Error).message.replace(/line (\d+)/, (_m, n: string) => `line ${Number(n) + start}`)) } } cur = []; start = upto }
+  lines.forEach((l, i) => { if (/^---\s*$/.test(l)) flush(i + 1); else cur.push(l) })
+  flush(lines.length)
+  return docs
+}
+
 export function parseYaml(text: string): Y {
   const lines: Line[] = []
   const raws = text.replace(/\r/g, '').split('\n')

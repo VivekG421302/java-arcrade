@@ -2,6 +2,7 @@
 // and Restart=on-failure really loops (one attempt per RestartSec of simulated time). Everything it does lands in the journal.
 import { startApp } from './app'
 import { settleDocker } from './docker'
+import { settleK8s } from './k8s'
 import { deriveCi } from './cifacts'
 import { natState, subnetIsPublic, instanceState, dbReachable, targetHealth, rdsState, routeTableOf } from './cloud'
 import { deriveCompose } from './composefacts'
@@ -280,7 +281,7 @@ function derive(w: World) {
   if (w.x.cron) w.state.releases = { current: d.currentTarget || null, versions: rels.map((p) => p.split('/').pop()!).sort(), brokenSymlink: !!d.currentBroken }
 }
 
-hooks.advance = (w) => { advance(w); settleDocker(w) }
+hooks.advance = (w) => { advance(w); settleDocker(w); settleK8s(w) }
 hooks.derive = derive
 
 export { hhmm, writeFile }

@@ -53,6 +53,9 @@ engine/             Framework-free simulator (no React)
   stage4world.ts    enterStage4 and the Docker incident builders
   cloud.ts          Stage 6 cloud model: VPC, subnets, SGs, instances, ALB, RDS, S3; reachability
   awscmds.ts        the aws command (and the tools inside an instance)
+  k8s.ts            Stage 8: the Kubernetes cluster model and control loop
+  k8scmds.ts        kubectl and chaos-load
+  stage8world.ts    Stage 8 manifests (world builder in 8b)
   ci.ts             Stage 7: git history, pipeline runs, secrets, registry
   workflow.ts       the GitHub-Actions-style pipeline runner
   gitcmds.ts        git and gh
@@ -141,7 +144,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 7a (done, engine only):** `ci.ts` (git history, runs, secrets, registry, `bugsOf`), `workflow.ts` (the pipeline runner with needs / skip / secrets masking / smoke test + rollback), `gitcmds.ts` (`git` and `gh`), registry images and `pull_policy` in `docker.ts` / `compose.ts`, block scalars in `yaml.ts`. Verifier: 843 checks.
 - **Phase 7b (done):** `stage7world.ts` (`enterStage7`, incidents `missingSecrets()`, `staleLatest()`, `brokenRelease()`), `cifacts.ts`, CI badges and edges. Verifier: 875 checks.
 - **Phase 7c (done, Stage 7 is live):** `data/stage7.ts` (lab 7.1, chaos 7.1 to 7.3, quiz, gate). Verifier: 946 checks.
-- **Next:** Phase 8 (Stage 8, Kubernetes): engine, then world and incidents, then content. See HANDOFF section 4.
+- **Phase 8a (done, engine only):** `k8s.ts` (cluster model + control loop + pod behaviour), `k8scmds.ts` (`kubectl`, `chaos-load`), `parseYamlAll`, `hooks.k8sHttp`; manifests in `stage8world.ts`. Verifier: 992 checks.
+- **Next:** Phase 8b (`enterStage8` + incidents + facts + badges), 8c (content). See HANDOFF section 4.
 
 ## MuleSoft course (`content/mulesoft/`, `src/courses/mulesoft/`)
 

@@ -176,6 +176,8 @@ export function httpRequest(w: World, from: 'local' | 'remote', rawUrl: string):
   if (!m) return { kind: 'fail', code: 3, msg: 'curl: (3) URL using bad/illegal format or missing URL' }
   const https = m[1] === 'https'
   const host = m[2], port = Number(m[3] ?? (https ? 443 : 80)), path = m[4] ?? '/'
+  const kr = hooks.k8sHttp?.(w, from, host, port, path, https)   // a Kubernetes cluster answers on port-forwards and through its ingress
+  if (kr) return 'fail' in kr ? { kind: 'fail', code: kr.code, msg: kr.fail } : { kind: 'ok', status: kr.status, body: kr.body, proto: 'HTTP/1.1', headers: ['Content-Type: application/json', `Content-Length: ${kr.body.length}`] }
   const isLoop = host === 'localhost' || host === '127.0.0.1'
   if (!isLoop && !SERVER_HOSTS.includes(host)) return { kind: 'fail', code: 6, msg: `curl: (6) Could not resolve host: ${host}` }
   const toServer = SERVER_HOSTS.includes(host) || (isLoop && from === 'remote')

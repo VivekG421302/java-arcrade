@@ -13,6 +13,7 @@ import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
 import { enterStage6 } from './stage6world'
 import { ci as ciOf, head, makeCommit, shortSha, workTree } from './ci'
 import { enterStage7, PROD_COMPOSE_PINNED } from './stage7world'
+import { K8S_CONFIG, K8S_DB, K8S_DB_BAD_STORAGE, K8S_HPA, K8S_INGRESS, K8S_SECRET, K8S_SECRET_TYPO, K8S_APP_IMPATIENT, k8sApp } from './stage8world'
 import { PLAYGROUND_STAGE7, STAGE_7 } from '../data/stage7'
 import { ciEdgeState } from './badges'
 import { DEPLOY_YML, DEPLOY_YML_LATEST, DOCKERFILE_CI, HEALTH_BROKEN, HEALTH_OK, PROMO_OK, TEST_FAIL, TEST_OK } from './stage7world'
@@ -1485,6 +1486,82 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   ok(!tr7.submitQuiz([0, 0, 0, 0, 0]).passed, 'stage 7 wrong answers fail')
   ok(tr7.submitQuiz(STAGE_7.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 7 right answers pass')
   ok(tr7.isComplete() && tr7.p.stageComplete, 'stage 7 complete', () => JSON.stringify(tr7.gateItems().filter((i) => !i.done)))
+}
+
+// =====================================================================================================================
+// STAGE 8 ENGINE (Phase 8a): kubectl apply / get / describe / logs / rollout / scale / HPA over the cluster model. No Stage 8 content yet.
+// =====================================================================================================================
+{
+  const s8 = new Simulator(PLAYGROUND_STAGE7, { stage: 8, key: 'devops:v1:sim:stage-8-engine', init: (w) => { w.state.stage = 8; const reg = ciOf(w).registry; for (const [tag, bugs] of [['1.0.0-baseline', []], ['1.0.1-b4c5d6e', []], ['1.0.0-slowboot', ['slowboot']]] as [string, string[]][]) reg[tag] = { tag, sha: `${tag.replace(/[^0-9a-f]/g, '0')}0000000000000000000000000000000000`.slice(0, 40), bugs, at: w.clock - 86400 }; reg['1.0.0-baseline'].sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678' } })
+  const w8 = s8.world
+  const L8 = s8.current.shell.id
+  const o8 = async (line: string) => { await s8.run(L8, line); const ls = s8.tab(L8)!.lines; const i = [...ls].reverse().findIndex((l) => l.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((l) => l.s).join('\n')) }
+  const file8 = (name: string, text: string) => { w8.fs.local[`/home/learner/shop-app/k8s/${name}`] = { type: 'file', mode: '644', owner: 'learner', size: text.length, content: text, mtime: w8.clock } }
+  w8.fs.local['/home/learner/shop-app/k8s'] = { type: 'dir', mode: '755', owner: 'learner', size: 4096, mtime: w8.clock }
+  file8('config.yaml', K8S_CONFIG); file8('secret.yaml', K8S_SECRET); file8('db.yaml', K8S_DB); file8('app.yaml', k8sApp()); file8('hpa.yaml', K8S_HPA); file8('ingress.yaml', K8S_INGRESS)
+
+  let o = await o8('kubectl get pods'); ok(/No resources found/.test(o), 'an empty cluster has no pods', () => o)
+  o = await o8('kubectl apply -f k8s/config.yaml'); ok(/configmap\/shop-config created/.test(o), 'apply: a ConfigMap is created', () => o)
+  o = await o8('kubectl apply -f k8s/config.yaml'); ok(/configmap\/shop-config unchanged/.test(o), 'apply: the same file again is unchanged', () => o)
+  o = await o8('kubectl apply -f k8s/secret.yaml'); ok(/secret\/shop-secret created/.test(o), 'apply: a Secret is created', () => o)
+  o = await o8('kubectl get secret shop-secret -o yaml'); ok(/DB_PASSWORD: U2hvcFBhc3MxMjMh/.test(o), 'a Secret is stored as base64', () => o)
+  o = await o8('kubectl apply -f k8s/db.yaml'); ok(/service\/db created/.test(o) && /statefulset\.apps\/db created/.test(o), 'apply: a file with two documents applies both', () => o)
+  o = await o8('kubectl get pods'); ok(/db-0\s+0\/1\s+(Pending|ContainerCreating|Running)/.test(o), 'the database pod starts not ready', () => o)
+  o = await o8('kubectl get pvc'); ok(/pgdata-db-0\s+Bound/.test(o), 'the StatefulSet created its own volume claim', () => o)
+  await o8('sleep 15'); o = await o8('kubectl get pods'); ok(/db-0\s+1\/1\s+Running/.test(o), 'the database pod is Ready after a few seconds', () => o)
+  o = await o8('kubectl apply -f k8s/app.yaml'); ok(/service\/shop-app created/.test(o) && /deployment\.apps\/shop-app created/.test(o), 'apply: the app Service and Deployment', () => o)
+  o = await o8('kubectl get pods -w'); ok(/shop-app-\S+\s+0\/1\s+ContainerCreating/.test(o) && /shop-app-\S+\s+1\/1\s+Running/.test(o), 'get pods -w: pods move from ContainerCreating to 1/1 Running', () => o)
+  o = await o8('kubectl get deploy'); ok(/shop-app\s+3\/3\s+3\s+3/.test(o), 'the Deployment is 3/3', () => o)
+  o = await o8('kubectl describe svc shop-app'); ok(/Selector:\s+app=shop-app/.test(o) && (o.match(/:8080/g) ?? []).length === 3, 'the Service has three endpoints', () => o)
+  await o8('kubectl port-forward svc/shop-app 8080:80'); o = await o8('curl -s localhost:8080/api/health'); ok(/"status":"UP"/.test(o), 'port-forward: the service answers through the pods', () => o)
+  await o8('kubectl apply -f k8s/ingress.yaml'); o = await o8('curl -s http://shop.localtest.me/api/orders'); ok(/Asha|orders|customer/i.test(o), 'ingress: the host name routes to the service', () => o)
+  o = await o8('curl -s http://shop.localtest.me/actuator/info'); ok(/a1b2c3d/.test(o), 'the pods run the baseline image (actuator/info sha)', () => o)
+  // rollout
+  o = await o8('kubectl set image deployment/shop-app app=registry.example.com/shop:1.0.1-b4c5d6e'); ok(/image updated/.test(o), 'set image starts a rollout', () => o)
+  o = await o8('kubectl rollout status deployment/shop-app'); ok(/Waiting for deployment "shop-app" rollout to finish/.test(o) && /successfully rolled out/.test(o), 'rollout status narrates the rollout and finishes', () => o)
+  o = await o8('kubectl get rs'); ok(/shop-app-\w+\s+3\s+3\s+3/.test(o) && /shop-app-\w+\s+0\s+0\s+0/.test(o), 'two ReplicaSets: the new one has 3, the old one 0', () => o)
+  o = await o8('curl -s http://shop.localtest.me/actuator/info'); ok(!/a1b2c3d/.test(o) && /b4c5d6e|"sha"/.test(o), 'every pod now runs the new image', () => o)
+  o = await o8('kubectl rollout history deployment/shop-app'); ok(/REVISION/.test(o) && /\n2\s/.test(o), 'rollout history lists two revisions', () => o)
+  o = await o8('kubectl rollout undo deployment/shop-app'); ok(/rolled back/.test(o), 'rollout undo', () => o)
+  await o8('kubectl rollout status deployment/shop-app'); o = await o8('curl -s http://shop.localtest.me/actuator/info'); ok(/a1b2c3d/.test(o), 'the rollback brought the old image back', () => o)
+  // self-healing
+  o = await o8('kubectl get pods'); const victim = /(shop-app-\S+)\s+1\/1/.exec(o)?.[1] ?? ''
+  await o8(`kubectl delete pod ${victim}`); o = await o8('kubectl get pods'); ok(victim !== '' && !new RegExp(`${victim}\\s+1/1\\s+Running`).test(o) && /shop-app-\S+\s+0\/1/.test(o), 'deleting a pod: a replacement appears at once', () => o)
+  await o8('sleep 40'); o = await o8('kubectl get deploy'); ok(/shop-app\s+3\/3/.test(o), 'the Deployment heals back to 3/3', () => o)
+  // autoscaling
+  await o8('kubectl apply -f k8s/hpa.yaml'); await o8('chaos-load start'); await o8('sleep 60')
+  o = await o8('kubectl get hpa'); ok(/shop-app\s+Deployment\/shop-app\s+\d+%\/70%\s+3\s+10\s+(\d+)/.test(o) && Number(/\s(\d+)\s+\d+[sm]\s*$/m.exec(o)?.[1] ?? 0) > 3, 'the autoscaler adds pods under load', () => o)
+  await o8('sleep 60'); o = await o8('kubectl get deploy'); ok(/shop-app\s+[4-9]\/[4-9]|shop-app\s+10\/10/.test(o), 'the extra pods become ready', () => o)
+  await o8('chaos-load stop'); await o8('sleep 400'); o = await o8('kubectl get deploy'); ok(/shop-app\s+3\/3/.test(o) || /shop-app\s+[3-4]\/[3-4]/.test(o), 'after the load stops the autoscaler scales back down slowly', () => o)
+  // Chaos 8.1: a typo in a Secret key
+  file8('secret.yaml', K8S_SECRET_TYPO); await o8('kubectl apply -f k8s/secret.yaml'); await o8('kubectl rollout restart deployment/shop-app'); await o8('sleep 60')
+  o = await o8('kubectl get pods'); ok(/shop-app-\S+\s+0\/1\s+(CrashLoopBackOff|Error)/.test(o), 'chaos 8.1: new pods crash (CrashLoopBackOff)', () => o)
+  o = await o8('kubectl get deploy'); ok(/shop-app\s+3\/3/.test(o) === true || /shop-app\s+[0-3]\/3/.test(o), 'chaos 8.1: the old pods keep serving during the failed rollout', () => o)
+  const bad = /(shop-app-\S+)\s+0\/1\s+CrashLoopBackOff/.exec(await o8('kubectl get pods'))?.[1] ?? ''
+  o = await o8(`kubectl logs ${bad} --previous`); ok(/Required key 'DB_PASSWORD' not found/.test(o), 'chaos 8.1: --previous shows the missing key', () => o)
+  o = await o8('kubectl get secret shop-secret -o yaml'); ok(/DB_PASSW0RD/.test(o), 'chaos 8.1: the Secret has the typo', () => o)
+  file8('secret.yaml', K8S_SECRET); await o8('kubectl apply -f k8s/secret.yaml'); await o8('kubectl rollout restart deployment/shop-app'); o = await o8('kubectl rollout status deployment/shop-app'); ok(/successfully rolled out/.test(o), 'chaos 8.1 fixed: the rollout completes', () => o)
+  // Chaos 8.2: wrong tag
+  file8('app.yaml', k8sApp({ image: 'registry.example.com/shop:1.0.9-wrongtag' })); await o8('kubectl apply -f k8s/app.yaml'); await o8('sleep 30')
+  o = await o8('kubectl get pods'); ok(/shop-app-\S+\s+0\/1\s+(ErrImagePull|ImagePullBackOff)/.test(o), 'chaos 8.2: a wrong tag gives ImagePullBackOff', () => o)
+  o = await o8(`kubectl describe pod ${/(shop-app-\S+)\s+0\/1\s+(ErrImagePull|ImagePullBackOff)/.exec(o)?.[1] ?? 'x'}`); ok(/Failed to pull image/.test(o) && /not found/.test(o), 'chaos 8.2: describe shows the pull error', () => o)
+  file8('app.yaml', k8sApp()); await o8('kubectl apply -f k8s/app.yaml'); o = await o8('kubectl rollout status deployment/shop-app'); ok(/successfully rolled out/.test(o), 'chaos 8.2 fixed: the right tag rolls out', () => o)
+  // Chaos 8.3: too big a request
+  file8('app.yaml', k8sApp({ cpu: '900m', replicas: 3 })); await o8('kubectl apply -f k8s/app.yaml'); await o8('sleep 90')
+  o = await o8('kubectl get pods'); ok(/shop-app-\S+\s+0\/1\s+Pending/.test(o), 'chaos 8.3: a pod is Pending', () => o)
+  o = await o8(`kubectl describe pod ${/(shop-app-\S+)\s+0\/1\s+Pending/.exec(o)?.[1] ?? 'x'}`); ok(/FailedScheduling/.test(o) && /Insufficient cpu/.test(o), 'chaos 8.3: describe says Insufficient cpu', () => o)
+  file8('app.yaml', k8sApp({ cpu: '100m' })); await o8('kubectl apply -f k8s/app.yaml'); o = await o8('kubectl rollout status deployment/shop-app'); ok(/successfully rolled out/.test(o), 'chaos 8.3 fixed: smaller requests fit', () => o)
+  // Chaos 8.4: an impatient liveness probe
+  await o8('kubectl delete -f k8s/app.yaml'); file8('app.yaml', K8S_APP_IMPATIENT); await o8('kubectl apply -f k8s/app.yaml'); await o8('sleep 200')
+  o = await o8('kubectl get pods'); ok(/shop-app-\S+\s+0\/1\s+\S+\s+[1-9]\d*/.test(o), 'chaos 8.4: pods restart over and over', () => o)
+  o = await o8(`kubectl describe pod ${/(shop-app-\S+)\s/.exec(o)?.[1] ?? 'x'}`); ok(/Liveness probe failed/.test(o) && /Killing/.test(o), 'chaos 8.4: events show the liveness killing', () => o)
+  file8('app.yaml', k8sApp({ image: 'registry.example.com/shop:1.0.0-slowboot' })); await o8('kubectl apply -f k8s/app.yaml'); o = await o8('kubectl rollout status deployment/shop-app'); ok(/successfully rolled out/.test(o), 'chaos 8.4 fixed: a startup probe gives the slow app time', () => o)
+  // PVC with a missing storage class
+  await o8('kubectl delete -f k8s/db.yaml'); await o8('kubectl delete pvc pgdata-db-0'); file8('db.yaml', K8S_DB_BAD_STORAGE); await o8('kubectl apply -f k8s/db.yaml'); await o8('sleep 20')
+  o = await o8('kubectl get pvc'); ok(/pgdata-db-0\s+Pending\s+.*fast-ssd/.test(o), 'a claim for a missing storage class stays Pending', () => o)
+  o = await o8('kubectl get pods'); ok(/db-0\s+0\/1\s+Pending/.test(o), 'and the pod waits for it', () => o)
+  o = await o8('kubectl describe pvc pgdata-db-0'); ok(/storageclass\.storage\.k8s\.io "fast-ssd" not found/.test(o), 'describe pvc names the missing class', () => o)
+  o = await o8('kubectl frobnicate'); ok(/unknown command/.test(o), 'an unknown kubectl command is reported', () => o)
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

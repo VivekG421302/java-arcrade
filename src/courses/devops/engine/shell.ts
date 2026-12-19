@@ -8,6 +8,7 @@ import { DOCKER } from './dockercmds'
 import { COMPOSE } from './composecmds'
 import { AWS } from './awscmds'
 import { GIT } from './gitcmds'
+import { K8S } from './k8scmds'
 import { dockerListeners, settleDocker } from './docker'
 import { runCron } from './cron'
 import './systemd'
@@ -28,7 +29,7 @@ export const newShell = (id: number): Shell => ({ id, localCwd: '/home/learner/s
 // Tools that exist later in the course: they fail like a missing program, with a note saying when they unlock.
 const LOCKED: Record<string, number> = {
   ufw: 2, certbot: 2, journalctl: 2, nginx: 2, reboot: 2, shutdown: 2, rsync: 3, crontab: 3, logrotate: 3, pg_dump: 3, mysqldump: 3, docker: 4,
-  bash: 3, sh: 3, 'docker-compose': 5, nc: 6, dig: 6, htop: 6, aws: 6, git: 7, gh: 7, kubectl: 8, helm: 8,
+  bash: 3, sh: 3, 'docker-compose': 5, nc: 6, dig: 6, htop: 6, aws: 6, git: 7, gh: 7, kubectl: 8, 'chaos-load': 8, helm: 8,
 }
 const APT_HINT: Record<string, string> = { mysql: 'mysql-client-core-8.0', docker: 'docker.io', nginx: 'nginx', git: 'git', rsync: 'rsync', ufw: 'ufw', vim: 'vim', unzip: 'unzip' }
 
@@ -43,7 +44,7 @@ const exitCmd: CmdFn = (c) => {
   return 0
 }
 
-const COMMANDS: Record<string, CmdFn> = { ...CORE, ...NET, ...SVC, ...STAGE2, ...STAGE3, ...DOCKER, ...COMPOSE, ...AWS, ...GIT, bash: bashCmd, sh: bashCmd, '[[': testCmd, '[': testCmd, test: testCmd, exit: exitCmd, logout: exitCmd }
+const COMMANDS: Record<string, CmdFn> = { ...CORE, ...NET, ...SVC, ...STAGE2, ...STAGE3, ...DOCKER, ...COMPOSE, ...AWS, ...GIT, ...K8S, bash: bashCmd, sh: bashCmd, '[[': testCmd, '[': testCmd, test: testCmd, exit: exitCmd, logout: exitCmd }
 
 export const promptOf = (w: World, sh: Shell): string => {
   const r = sh.repl
