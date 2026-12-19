@@ -2770,15 +2770,10 @@ Mock any processor/connector so the test runs without real systems:
             <munit-tools:payload value="#[{affectedRows: 1, generatedKeys: {id: 9001}}]"/>
         </munit-tools:then-return>
     </munit-tools:mock-when>
-
-    <!-- Spy: run the real processor, then assert what went in -->
-    <munit-tools:spy processor="set-payload">
-        <munit-tools:before-call>
-            <munit-tools:assert-that expression="#[payload.lines != null]" is="#[MunitTools::notNullValue()]"/>
-        </munit-tools:before-call>
-    </munit-tools:spy>
 </munit:behavior>
 ```
+
+A `mock-when` replaces the processor that matches its `processor` name and its attributes (docs: Mock When). `then-return` can return a payload (with a `mediaType`), variables, attributes or an error.
 
 > **Imagine:** A film set. The prop phone is not a real phone: it rings on cue and gives the scripted answer. The actors (your flow) behave exactly as they would with a real one.
 
@@ -2790,10 +2785,31 @@ Mock any processor/connector so the test runs without real systems:
 
 The flow does not know the call was mocked, so the same test passes with no network and no real system.
 
-**Error testing:** to assert that a flow raises an expected error, set `expectedErrorType` on the `munit:test`:
+**Spy:** a spy is not a mock. It leaves the real processor in place and runs your assertions before it, after it, or both (docs: Spy Event Processor):
 
 ```xml
-<munit:test name="order-not-found-returns-404" expectedErrorType="APP:ORDER_NOT_FOUND" expectedException="org.mule.runtime.api.exception.MuleRuntimeException">
+<munit:behavior>
+    <!-- The real inventory call still runs: assert what goes in and what comes back -->
+    <munit-tools:spy processor="http:request">
+        <munit-tools:with-attributes>
+            <munit-tools:with-attribute attributeName="path" whereValue="#['/inventory/check']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:before-call>
+            <munit-tools:assert-that expression="#[payload.lines]" is="#[MunitTools::notNullValue()]"/>
+        </munit-tools:before-call>
+        <munit-tools:after-call>
+            <munit-tools:assert-that expression="#[payload.inStock]" is="#[MunitTools::notNullValue()]"/>
+        </munit-tools:after-call>
+    </munit-tools:spy>
+</munit:behavior>
+```
+
+The docs warn that a spy cannot change the event: a variable, an attribute or a payload that you set inside a spy does not survive outside it, so use a spy only to verify. Because the real call happens, the system behind it has to answer, or the call has to be one you mock elsewhere.
+
+**Error testing:** to assert that a flow raises an expected error, set `expectedErrorType` on the `munit:test` (docs: MUnit Test Structure). It expects an error type that is defined in the application, and the docs say that a type the application does not have means the test does not run:
+
+```xml
+<munit:test name="order-not-found-returns-404" expectedErrorType="APP:ORDER_NOT_FOUND">
     <munit:execution>
         <set-variable variableName="orderId" value="ORD-MISSING"/>
         <flow-ref name="get-order-subflow"/>
@@ -2801,7 +2817,9 @@ The flow does not know the call was mocked, so the same test passes with no netw
 </munit:test>
 ```
 
-`expectedErrorType` asserts the raised error type — exactly what you raise with `raise-error`.
+`expectedErrorType` asserts the raised error type — exactly what you raise with `raise-error`. Two more attributes sit next to it. `expectedErrorDescription` passes when the error's description equals or contains the text you give. `expectedException` takes the full class name of a Java exception and passes only when the root cause of what was thrown is exactly that class, so use it only when you know the class: a wrong guess fails a test that should have passed, which is why the example above leaves it out. If a test expects an error and none is raised, it fails at once.
+
+When the error leaves the flow, as it does from an `on-error-propagate`, the test's `munit:validation` section does not run, so a check placed there is skipped. To check what an error handler did, catch the error with a `try` scope in the `munit:execution` section and validate after it (docs: Test and Mock Errors in MUnit).
 
 > **Imagine:** A fire drill. You raise the alarm on purpose and check that the building reacts exactly as planned. A test that expects a specific error passes only when that error is really raised.
 
@@ -2822,7 +2840,7 @@ Test the error path as carefully as the happy path, because production sends you
         <flow-ref name="format-money-subflow"/>
     </munit:execution>
     <munit:validation>
-        <munit-tools:assert-that expression="#[payload]" is='#[MunitTools::equalTo("20.00 USD")] '/>
+        <munit-tools:assert-that expression="#[payload]" is='#[MunitTools::equalTo("20.00 USD")]'/>
     </munit:validation>
 </munit:test>
 ```

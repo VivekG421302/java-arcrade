@@ -229,6 +229,7 @@ export const MULESOFT_TESTS: Record<number, TestQ[]> = {
   ],
   10: [
     mcq('Which MUnit element stubs a processor such as http:request so the test needs no real system?', ['munit-tools:mock-when', 'munit:set-event', 'munit-tools:assert-that', 'munit:config'], 0, 'mock-when with then-return replaces the call and returns a payload you control.'),
+    mcq('What does a MUnit spy do?', ['Runs your assertions before and/or after the real processor, and cannot change the event', 'Replaces the processor with a fixed answer', 'Records a test for you', 'Hides the call from the flow'], 0, 'A spy leaves the real processor in place and only verifies; mock-when is the element that replaces it.'),
     mcq('Which Maven command runs MUnit tests without deploying the app?', ['mvn clean test', 'mvn clean deploy', 'mvn package -DskipTests', 'anypoint-cli runtime-mgr deploy'], 0, 'MUnit runs in the Maven test phase, and the artifact is not deployed.'),
     mcq('Which MUnit test attribute asserts that a specific error type is raised?', ['expectedErrorType', 'expectedStatus', 'errorHandler', 'failOn'], 0, 'It matches the type you raise with raise-error, for example APP:ORDER_NOT_FOUND.'),
     mcq('Which stage must a reference CI/CD pipeline put between Sandbox and Production?', ['A manual approval gate', 'Nothing, deploy straight away', 'A rollback', 'A fresh Design Center build'], 0, 'After sandbox deploy and contract tests, a human approves production, which is deployed with the same plugin and a smoke test.'),
