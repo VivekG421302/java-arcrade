@@ -1099,7 +1099,7 @@ Read the first result with `payload[0].payload`. The routes run in parallel, but
 
 ### 5.5 First Successful
 
-Try routes in order; first one that *succeeds* provides the result; remaining routes are skipped. Perfect for primary/secondary failover:
+Try routes in order. When a route throws an error the router runs the next one, and the first route that *succeeds* provides the result while the remaining routes are skipped (docs: First Successful Router). That makes it a fit for primary/secondary failover:
 
 ```xml
 <first-successful doc:name="Primary then fallback pricing">
@@ -1120,13 +1120,16 @@ Try routes in order; first one that *succeeds* provides the result; remaining ro
 {"n":"E:Event:0:0|P:Route 1: primary service:1:0|S:Route 2: secondary service:2:0|R:!First success is the result:1:1","e":"E>P:try first|P>S:fails, try next|P>R:succeeds|S>R:succeeds"}
 ```
 
-This is real failover because a failed route hands over to the next one. `round-robin` does not.
+This is real failover because a route that throws an error hands over to the next one. `round-robin` only alternates between its routes.
 
-If all routes fail, the last error propagates.
+Two things to watch:
+
+- **Any error counts.** The router moves on after any error in a route, not only after an outage. `http:request` raises an error for a 404 or a 400 as well as for a dead server, so a legitimate "not found" from the primary would be sent to the fallback too. When a route can fail for a reason that is really an answer, handle that case inside the route.
+- **If no route succeeds, the router throws an error.** The docs page does not say which one, so do not write a handler that assumes it is the last route's error. Handle the error types you expect from every route.
 
 ### 5.6 Round Robin
 
-Cycles one event through routes one at a time — simple load spreading without health awareness (unlike First Successful). Rarely used in production APIs; prefer load-balanced HTTP Request connector targets.
+Each time the flow reaches the router, exactly one route runs: the first, then the next, and the first again after the last (docs: Round Robin Router). The router keeps track of the previous route and never picks the same route twice in a row. Whatever a route changes in the event (payload, variables, attributes) continues to the processor after the router, and the router can throw `MULE:ROUTING`. The docs describe no health check and no failover in it, so it alternates whether or not a route works (unlike First Successful).
 
 > **Imagine:** A dealer handing out cards one at a time around the table. Each player gets the next card whether or not they are ready for it.
 
@@ -1136,7 +1139,7 @@ Cycles one event through routes one at a time — simple load spreading without 
 {"n":"R:round-robin router:0:1|A:Route A: events 1, 3, 5:1:0|B:Route B: events 2, 4, 6:1:1","e":"R>A:odd events|R>B:even events"}
 ```
 
-Each event goes to exactly one route, and nothing checks whether that route is healthy.
+Each event goes to exactly one route, in turn. The docs describe no check of whether that route is healthy.
 
 ### 5.7 Async Scope
 
@@ -1311,7 +1314,7 @@ Use a batch job to sync data in volume. It is not meant for answering an API req
 | --- | --- | --- |
 | Assuming the payload shape after scatter-gather | The payload holds a `Message` per route (keys `0`, `1`, ...), not your data | Access results as `payload[N].payload` |
 | Using `<async>` for required work | The response cannot wait for it, and its errors never reach the caller | Use request-reply (VM or HTTP) when the response needs the result |
-| Using round-robin for failover | It only spreads load and does not react to failure | Use First Successful |
+| Using round-robin for failover | It takes the next route in turn, not the next route that works, and the docs describe no failover in it | Use First Successful |
 | Using batch for request-reply | Batch is designed to trigger data-sync jobs, not synchronous API processing | Keep batch for volume jobs and answer API calls with ordinary flows |
 | Sharing `vars` in parallel-foreach | Two threads writing `vars.x` cause race conditions | Write into a per-iteration accumulator or the payload array |
 

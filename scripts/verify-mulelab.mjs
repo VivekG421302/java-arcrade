@@ -1121,6 +1121,16 @@ if (E.LABS) {
     r = get(flowOnly('hello-mule', R('<os:retrieve key="lastRun"/>')).rt, '/last-run'); eq([r.status, r.error?.type], [500, 'OS:KEY_NOT_FOUND'], '#28: retrieve of a missing key is a 500 OS:KEY_NOT_FOUND')
     r = get(flowOnly('hello-mule', R('<os:retrieve key="lastRun"><os:default-value>never</os:default-value></os:retrieve>')).rt, '/last-run'); eq([r.status, body(r)], [200, { lastRun: 'never' }], '#28: with os:default-value it answers never')
   }
+
+  // ---- 13c. lesson 5.5: First Successful moves on after any error, a 404 from the primary included
+  {
+    const FS = (id) => `<flow name="pricing-flow"><http:listener config-ref="HTTP_Listener_config" path="/price" allowedMethods="GET"/><first-successful><route><http:request config-ref="Customers" method="GET" path="/customers/${id}"/></route><route><set-payload value="#[{ source: 'fallback' }]"/></route></first-successful></flow>`
+    const known = get(flowOnly('customer-profile', FS('C-1001')).rt, '/price'), unknown = get(flowOnly('customer-profile', FS('C-9999')).rt, '/price')
+    eq([known.status, body(known).id], [200, 'C-1001'], '5.5: a primary that answers provides the result')
+    eq([unknown.status, body(unknown)], [200, { source: 'fallback' }], '5.5: a 404 from the primary is an error, so the fallback route runs')
+    const lessons = fs.readFileSync('content/mulesoft/roadmap.md', 'utf8').split(/^### 5\.5 /m)[1]?.split(/^### 5\.6 /m)[0] ?? ''
+    ok(/404/.test(lessons) && /does not say which one/.test(lessons) && !/last error propagates/.test(lessons), '5.5: the lesson says that a 404 moves on, and no longer claims that the last error propagates')
+  }
 }
 
 console.log(`${bad ? 'FAILED' : 'All'} ${checks} checks ${bad ? `(${bad} failed)` : 'passed ✓'}${labCount ? ` (${labCount} labs)` : ''}`)
