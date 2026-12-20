@@ -713,11 +713,11 @@ resourceTypes:
           200:
             body:
               application/json:
-              type: typesLib.Order
+                type: typesLib.Order
           409:
             body:
               application/json:
-              type: traitsLib.ErrorResponse
+                type: traitsLib.ErrorResponse
 ```
 
 A reusable **fragment — `traits.raml`**:
@@ -855,7 +855,7 @@ Key RAML features exercised above: `uses` to compose libraries, **resource types
 
 ### 4.4 OpenAPI (OAS) Equivalents
 
-OAS 3.x is JSON/YAML-first; the same contract in OAS 3.0:
+OAS 3.x is JSON/YAML-first. Here is a slice of the same contract in OAS 3.0: the `GET /orders` operation, its types and the security scheme. Only a slice, because RAML resource types, traits and overlays have no OAS equivalent (docs: OpenAPI Specification 3.0 Support Release Notes):
 
 ```yaml
 openapi: 3.0.0
@@ -916,7 +916,7 @@ components:
 
 Design Center can convert between the two, so the choice is about your organisation's standards, not about what Mule can run.
 
-APIKit supports both RAML and OAS; MuleSoft's Design Center can convert between them. Choose based on organizational standards (RAML is MuleSoft-native and more expressive for reuse; OAS has broader tooling adoption).
+APIkit scaffolds from RAML and from OAS, and from other contract types as well (docs: APIkit). API Designer and Exchange can produce a RAML version of an OAS 3.0 specification and an OAS version of a RAML one, but the docs call the conversion best effort, so review a converted file before you publish it. Anypoint Platform does not convert OAS 3.0 to OAS 2.0. Choose based on organizational standards (RAML is MuleSoft-native and more expressive for reuse; OAS has broader tooling adoption).
 
 ### 4.5 The Mocking Service
 
