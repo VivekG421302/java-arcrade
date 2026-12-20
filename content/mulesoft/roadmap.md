@@ -213,12 +213,12 @@ Policies run before the request reaches your flow, so a rate limit or credential
 
 Deploy and manage Mule applications and API proxies to:
 
-- **CloudHub:** MuleSoft-managed AWS/GCP/Azure-hosted workers (1 vCore = 0.5 GB heap default sizing guidance).
-- **CloudHub 2.0:** Kubernetes-based managed runtime with replicas, autoscaling, and private space support.
-- **Customer-hosted / Hybrid:** runtime you install on your own servers, registered with the platform via an agent, controlled from Runtime Manager.
-- **Runtime Fabric (RTF):** containerized self-managed runtime for your own Kubernetes/OpenShift.
+- **CloudHub (1.0):** MuleSoft-managed workers in worker clouds in several regions (North America, South America, Europe and Asia-Pacific). Each worker is sized in vCores: a 1 vCore worker has 4 GB of memory and 2 GB of heap, and a 0.1 vCore worker has 1 GB and 500 MB (docs: CloudHub Architecture).
+- **CloudHub 2.0:** Kubernetes-based managed runtime with replicas and private spaces, and CPU-based horizontal autoscaling for customers on the newer pricing and packaging model.
+- **Customer-hosted / Hybrid:** runtime you install on your own servers, registered with Anypoint Platform and controlled from Runtime Manager.
+- **Runtime Fabric (RTF):** a containerized runtime on a Kubernetes cluster that you provision and manage, either a managed service (EKS, AKS, GKE, OKE) or a self-managed distribution such as Red Hat OpenShift or Rancher.
 
-Runtime Manager handles logs, insights, alerts, scheduled jobs (via scheduler configs), worker sizing, and zero-downtime deployments on supported targets.
+Runtime Manager handles logs, insights, alerts, schedules, worker or replica sizing, and updates. Whether an update keeps the application available depends on the target and the update strategy: on CloudHub 2.0 a rolling update does, a recreate update does not.
 
 > **Imagine:** Parking your car. You can leave it in a MuleSoft-run car park (CloudHub), in a newer car park with several attendants sharing the load (CloudHub 2.0), in your own garage with MuleSoft's remote control (Hybrid), or in your own fenced lot running your own Kubernetes (Runtime Fabric). One ticket machine (Runtime Manager) manages all four.
 
