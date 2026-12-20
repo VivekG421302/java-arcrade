@@ -496,12 +496,12 @@ A Mule project is a standard Maven project with Mule-specific folders and one de
 {"n":"P:pom.xml: dependencies and build:0:0|M:mule-artifact.json: minMuleVersion, secure properties:0:1|F:src/main/mule: the flows:1:0|R:src/main/resources: API spec, config per environment:1:1|K:!Deployable Mule application:2:0","e":"P>K:builds|M>K:describes|F>K:packaged|R>K:packaged"}
 ```
 
-Properties such as `${db.host}` are filled from the yaml file for the environment, which is how one artifact runs unchanged in Sandbox and Production.
+Properties such as `${db.host}` are filled from the yaml file for the environment, which is how one artifact runs unchanged in Sandbox and Production (the file is chosen by a property, shown below).
 
 ```
 my-app/
 ├── pom.xml
-├── mule-artifact.json          # secure properties keys, exported resources
+├── mule-artifact.json          # the application descriptor
 └── src/main/
     ├── mule/
     │   ├── global-configs.xml
@@ -513,18 +513,42 @@ my-app/
         └── keystore.jks
 ```
 
-`mule-artifact.json` example:
+Anypoint Studio and Anypoint Code Builder generate and maintain `mule-artifact.json`, and the docs say you usually edit it by hand only to troubleshoot a deployment (docs: Application Descriptor Reference). A complete descriptor for an application looks like this:
 
 ```json
 {
-  "minMuleVersion": "4.6.0",
-  "secureProperties": ["encryption.key", "db.password"],
+  "name": "orders-api",
+  "minMuleVersion": "4.9.0",
+  "requiredProduct": "MULE_EE",
+  "configs": ["global-configs.xml", "api.xml", "implementation.xml"],
   "redeploymentEnabled": true,
-  "configs": ["global-configs.xml", "implementation.xml"]
+  "secureProperties": ["encryption.key", "db.password"],
+  "classLoaderModelLoaderDescriptor": {
+    "id": "mule",
+    "attributes": { "exportedResources": [] }
+  },
+  "bundleDescriptorLoader": { "id": "mule", "attributes": {} }
 }
 ```
 
-Properties come from `${property.name}` and are resolved from system properties, environment variables, or `*.yaml` config files imported via `<configuration-properties file="config/dev.yaml"/>`.
+| Field | What it says |
+| --- | --- |
+| `name`, `minMuleVersion`, `requiredProduct` | Required. The artifact's name, the minimum Mule runtime feature set it needs (a full `major.minor.patch`), and the product it targets: `MULE` for the Kernel (Community) or `MULE_EE` for the Enterprise runtime |
+| `classLoaderModelLoaderDescriptor`, `bundleDescriptorLoader` | Required. How the runtime builds the class loader and finds the Maven coordinates of the artifact. Leave the id as `mule`, which reads the coordinates from the `pom.xml` |
+| `configs` | The Mule configuration files that make up the application, so list all of them |
+| `secureProperties` | Names of configuration properties that the platform treats as secure and masks |
+| `redeploymentEnabled` | Whether the artifact can be redeployed, `true` by default. The two docs pages word this differently (hot redeploy of the artifact, or a redeploy when its configuration files change) |
+
+**`minMuleVersion` is not the runtime you deploy to.** It declares the minimum feature set that the application requires (docs: Understanding minMuleVersion), and it has two effects. The runtime refuses to deploy an application whose `minMuleVersion` is later than itself, and it compares the full `major.minor.patch`, so an application that declares `4.12.2` does not deploy on a `4.12.1` runtime. It also selects feature flags: the runtime keeps switched off any new feature or bug fix that is not backward compatible with the version you declare, so a lower value turns off defaults that came later. Set it to the earliest version whose feature set the application needs, keep the patch at `.0` unless a backported fix needs more, and do not set it to the patch of whatever runtime you scaffolded with. Which runtime the application runs on is a separate choice, made when you deploy.
+
+**Properties** are `${property.name}` placeholders. The runtime resolves them with this precedence (docs: Configuring Properties): deployment properties set in Runtime Manager, then system properties, then environment variables, then the application's own properties (`<configuration-properties file="..."/>` with a YAML or `.properties` file in `src/main/resources`, String values only), then `<global-property>`. To let one artifact choose the file for its environment, make the file name depend on a property:
+
+```xml
+<global-property name="env" value="dev"/>
+<configuration-properties file="config/${env}.yaml"/>
+```
+
+The global property gives `dev` as the default. A deployment property, a system property or an environment variable named `env` overrides it, so Sandbox and Production deploy the same artifact with a different `env`. The docs add that `env` itself cannot be defined inside a configuration properties file.
 
 #### Which Mule version? (quick reference)
 
@@ -537,7 +561,7 @@ Properties come from `${property.name}` and are resolved from system properties,
 | `4.6 LTS` standard support ends / extended support ends | August 2026 / February 2027 |
 | `4.9 LTS` standard support ends / extended support ends | August 2027 / February 2028 |
 
-The `minMuleVersion` of `4.6.0` in the example above is the 4.6 LTS line, which is in extended support as of December 2026. For a new project, check the current LTS line before you set it.
+The dates above are from the docs (Java Adoption, and Edge and LTS Releases for Mule). As of December 2026 the 4.6 LTS line is in Extended Support, because its Standard Support ended in August 2026, and 4.9 LTS is the current LTS line. The docs schedule one LTS release a year, around February. Pick the **runtime** that a new application is deployed on from the versions in Standard Support, and check the docs table before you do. That choice is not the same thing as `minMuleVersion`.
 
 ### 3.8 Common Pitfalls
 
