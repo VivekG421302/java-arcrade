@@ -2469,22 +2469,22 @@ Upstream handlers then deal with domain errors only and never have to know which
 
 ### 9.2 API Autodiscovery
 
-Autodiscovery links a deployed Mule app to an API instance in API Manager so policies and analytics apply. Configuration requires three properties matching the API Manager instance:
+Autodiscovery pairs a flow in a deployed Mule app with an API instance in API Manager, so that the instance's policies and analytics apply to that flow. The element needs two attributes: `apiId`, the ID that API Manager gave the instance, and `flowRef`, a flow that uses an HTTP Listener (docs: Configuring Mule Gateway API Autodiscovery).
 
 ```xml
-<api-gateway:autodiscovery apiId="${api.instance.id}" flowRef="orders-process-api-main" ignoreBasePath="false"/>
+<api-gateway:autodiscovery apiId="${api.instance.id}" flowRef="orders-process-api-main"/>
 ```
 
 With properties per environment:
 
-```properties
+```yaml
 # config/sandbox.yaml
 api:
   instance:
     id: "18723456"
 ```
 
-```properties
+```yaml
 # config/prod.yaml
 api:
   instance:
@@ -2499,9 +2499,17 @@ api:
 {"p":"A:Mule app|M:API Manager","m":"A>M:register with apiId and flowRef|M>A:~the policies for this instance|A>A:enforce them on every request"}
 ```
 
-The `apiId` must belong to the instance of the same environment. A mismatch does not stop the app from starting, so check it after every deploy.
+What has to be true before the pairing works:
 
-The runtime resolves the instance, registers itself, and begins enforcing applied policies at the edge. Common failure: **instance ID mismatched per environment** — the app runs but no policies apply and analytics are empty. Validate after deploy via API Manager → the instance shows as "Active" with the running app.
+- The API instance exists in API Manager, and it is the instance of the environment the app runs in.
+- The runtime starts with Anypoint Platform credentials already configured. The docs recommend the environment's client ID and secret; a customer-hosted runtime gets them as the `anypoint.platform.client_id` and `anypoint.platform.client_secret` properties.
+- One API has one autodiscovery element.
+
+`ignoreBasePath` is optional and off by default. Set to `true`, it leaves the base path out when resource-level policy patterns are matched, so a pattern does not depend on where the API is deployed. It needs Mule 4.3.0 or later, HTTP Connector 1.5.15 or later and a listener path that ends in `*`.
+
+**Gatekeeper:** after a restart or a redeploy, a paired API answers `503` until its policies have been applied. From Mule 4.1.0 the default level is `flexible`, which uses cached policies if the platform cannot be reached (docs: Gatekeeper).
+
+Common failure: **the instance ID of the wrong environment**. Gatekeeper ignores a resource that is not linked to an API instance, no policy can be applied to it and it produces no analytics, so the traffic is unprotected and nothing looks broken to a caller. After every deploy, check in API Manager that the instance shows as "Active".
 
 ### 9.3 Core Policies
 
@@ -2700,11 +2708,11 @@ Each layer limits the damage if the one before it fails.
 
 ### 9.8 Self-Check
 
-1. Name the three Autodiscovery properties and what breaks when `apiId` is wrong.
+1. Which two attributes does Autodiscovery need, and what breaks when `apiId` is wrong?
 2. Which policy do you apply to require every consumer to present client credentials?
 3. Why mark `encryption.key` in `secureProperties` of `mule-artifact.json`?
 
-*(Answers: 1. apiId, flowRef (matching APIKit main flow), ignoreBasePath; wrong apiId → no policy enforcement/analytics. 2. Client ID Enforcement. 3. So its value is masked in logs and not leaked in stack traces.)*
+*(Answers: 1. apiId and flowRef (a flow with an HTTP Listener, here the APIkit main flow); ignoreBasePath is optional. Wrong apiId → no policy enforcement and no analytics. 2. Client ID Enforcement. 3. So its value is masked in logs and not leaked in stack traces.)*
 
 ---
 ## Module 10: Testing, CI/CD & DevOps
