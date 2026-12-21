@@ -2916,14 +2916,27 @@ Test the error path as carefully as the happy path, because production sends you
 
 ### 10.4 The MUnit Test Recorder
 
-In Studio: right-click a flow → **MUnit → Record test for this flow** — it captures the event as it passes each processor, then generates a suite with set-event, mocks (with real captured payloads), and a skeleton of assertions. Use it to bootstrap coverage, then: replace captured payloads with minimal fixtures, replace broad mocks with targeted ones, and add meaningful assertions — never leave recorded data (PII!) in test resources.
+In Studio, right-click a flow and choose **MUnit → Record test for this flow**. Studio runs the application, you send a request, and the recorder captures the real data as it passes through. A wizard then lets you choose what to mock, spy on and assert, and writes the test from your choices (docs: Test Recorder in Studio). It needs Studio 7.5, MUnit 2.2.5 and Mule 4.3, or later.
+
+Use it to bootstrap coverage, then replace captured payloads with minimal fixtures, replace broad mocks with targeted ones and add meaningful assertions. Never leave recorded personal data in test resources.
+
+It cannot do everything (docs: the same page, Limitations):
+
+| Limitation | What to do instead |
+| --- | --- |
+| No test for a flow in which a Mule error is raised, even one that `on-error-continue` handles | Write error-path tests by hand (10.3) |
+| No mocking before or inside a `foreach` | Add the mock yourself after the test is generated |
+| The wizard cannot mock processors inside a sub-flow or referenced flow | Edit the generated test |
+| Asserts on timestamps, random values or results of parallel work fail on every later run | Assert on values that stay the same |
+
+The application is stopped while recording finishes, so the result of the recorded run does not reach its destination.
 
 > **Imagine:** A dashcam. You drive normally and it records everything. Afterwards you can replay the journey as a test.
 
 #### The picture: from a recording to a test suite
 
 ```diagram
-{"n":"R:Record test for this flow:0:0|C:Captures the event at each processor:1:0|G:!Generates set-event, mocks with real payloads, assertion skeleton:2:0","e":"R>C:|C>G:"}
+{"n":"R:Record test for this flow:0:0|C:Captures the event at each processor:1:0|G:!You choose mocks, spies and asserts, then it writes the test:2:0","e":"R>C:|C>G:"}
 ```
 
 Recorded payloads can hold personal data, so sanitize them before you commit the fixtures.
