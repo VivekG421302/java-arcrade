@@ -2726,22 +2726,52 @@ Each layer limits the damage if the one before it fails.
 
 ### 10.2 MUnit 2 Fundamentals
 
-MUnit tests are flows with the `munit` namespace, run inside the Maven lifecycle (`mvn test`). Minimal project wiring in `pom.xml`:
+MUnit tests are flows with the `munit` namespace, run inside the Maven lifecycle (`mvn test`). The behavior, execution and validation structure came with MUnit 2; current releases are MUnit 3. The `pom.xml` needs two things: the test libraries so you can write the tests, and the `munit-maven-plugin`, which is what runs them in a Maven build (docs: MUnit Maven Plugin):
 
 ```xml
-<dependency>
-    <groupId>com.mulesoft.munit</groupId>
-    <artifactId>munit-runner</artifactId>
-    <version>3.2.0</version>
-    <scope>test</scope>
-</dependency>
-<dependency>
-    <groupId>com.mulesoft.munit</groupId>
-    <artifactId>munit-tools</artifactId>
-    <version>3.2.0</version>
-    <scope>test</scope>
-</dependency>
+<properties>
+    <!-- the latest release note found in December 2026 -->
+    <munit.version>3.7.6</munit.version>
+</properties>
+
+<build>
+    <plugins>
+        <plugin>
+            <groupId>com.mulesoft.munit.tools</groupId>
+            <artifactId>munit-maven-plugin</artifactId>
+            <version>${munit.version}</version>
+            <executions>
+                <execution>
+                    <id>test</id>
+                    <phase>test</phase>
+                    <goals>
+                        <goal>test</goal>
+                    </goals>
+                </execution>
+            </executions>
+        </plugin>
+    </plugins>
+</build>
+
+<dependencies>
+    <dependency>
+        <groupId>com.mulesoft.munit</groupId>
+        <artifactId>munit-runner</artifactId>
+        <version>${munit.version}</version>
+        <classifier>mule-plugin</classifier>
+        <scope>test</scope>
+    </dependency>
+    <dependency>
+        <groupId>com.mulesoft.munit</groupId>
+        <artifactId>munit-tools</artifactId>
+        <version>${munit.version}</version>
+        <classifier>mule-plugin</classifier>
+        <scope>test</scope>
+    </dependency>
+</dependencies>
 ```
+
+Maven also has to find them, so the same docs page lists MuleSoft's Maven repository in the POM.
 
 A complete test for an order-creation flow (in `src/test/munit/orders-process-test-suite.xml`):
 
@@ -2750,9 +2780,6 @@ A complete test for an order-creation flow (in `src/test/munit/orders-process-te
 
 <munit:test name="create-order-success" description="Happy path: order created and totals computed">
     <munit:behavior>
-        <set-variable variableName="correlationId" value="#['test-corr-1']"/>
-    </munit:behavior>
-    <munit:execution>
         <munit:set-event>
             <munit:payload value='#[{
                 "customerId": "C-42",
@@ -2762,7 +2789,12 @@ A complete test for an order-creation flow (in `src/test/munit/orders-process-te
                     {"sku": "B2", "quantity": 1, "unitPrice": {"amount": 5.5, "currency": "USD"}}
                 ]
             }]' mediaType="application/json"/>
+            <munit:variables>
+                <munit:variable key="correlationId" value="#['test-corr-1']"/>
+            </munit:variables>
         </munit:set-event>
+    </munit:behavior>
+    <munit:execution>
         <flow-ref name="create-order-subflow"/>
     </munit:execution>
     <munit:validation>
@@ -2772,6 +2804,8 @@ A complete test for an order-creation flow (in `src/test/munit/orders-process-te
     </munit:validation>
 </munit:test>
 ```
+
+`set-event` is where the test builds its input. Its `cloneOriginalEvent` setting is `false` by default, so it does not copy the event that came in (docs: Set Event Processor). Give a variable that the test needs to `set-event` itself, under `munit:variables`, rather than to a `set-variable` before it.
 
 > **Imagine:** A driving test. The examiner first sets up the situation (the behavior section), then you drive the route (execution), then the examiner ticks the checklist (validation). The road is a closed track, so nothing real can be damaged.
 
