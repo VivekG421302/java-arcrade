@@ -54,7 +54,7 @@ export function CodeBlock({ code, lang = 'text', accent }: { code: string; lang?
 }
 
 const InlineCode = ({ children }: { children?: ReactNode }) => (
-  <code className="rounded bg-slate-200/80 px-1 py-0.5 font-mono text-[0.85em] dark:bg-white/10">{children}</code>
+  <code className="rounded bg-slate-200/80 px-1 py-0.5 font-mono text-[0.85em] break-words dark:bg-white/10">{children}</code>
 )
 
 const components: Components = {
