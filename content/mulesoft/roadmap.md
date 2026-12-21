@@ -2888,10 +2888,18 @@ Recorded payloads can hold personal data, so sanitize them before you commit the
 
 ### 10.5 Maven Build Configuration
 
+The Mule Maven plugin packages the application and deploys it. For CloudHub 2.0 there are two steps: publish the application to Exchange, then ask CloudHub 2.0 to run that published version.
+
 ```xml
+<!-- To publish to Exchange, the groupId is your organization ID -->
+<groupId>ORGANIZATION_ID</groupId>
+<artifactId>orders-process-api</artifactId>
+<version>1.0.0</version>
+
 <properties>
-    <mule.maven.plugin.version>4.3.0</mule.maven.plugin.version>
-    <app.runtime>4.6.0</app.runtime>
+    <mule.maven.plugin.version>4.10.5</mule.maven.plugin.version>
+    <!-- Mule 4.9 LTS: use the latest 4.9 patch that Runtime Manager offers -->
+    <app.runtime>4.9.0</app.runtime>
 </properties>
 
 <build>
@@ -2904,44 +2912,79 @@ Recorded payloads can hold personal data, so sanitize them before you commit the
             <configuration>
                 <cloudhub2Deployment>
                     <uri>https://anypoint.mulesoft.com</uri>
+                    <provider>MC</provider>
+                    <environment>${ap.environment}</environment>
+                    <target>${ap.target}</target>
                     <muleVersion>${app.runtime}</muleVersion>
+                    <releaseChannel>LTS</releaseChannel>
+                    <javaVersion>17</javaVersion>
                     <applicationName>orders-process-api-${env}</applicationName>
-                    <environment>${env}</environment>
                     <replicas>2</replicas>
                     <vCores>0.5</vCores>
-                    <provider>MC</provider>
                     <connectedAppClientId>${ap.clientId}</connectedAppClientId>
                     <connectedAppClientSecret>${ap.clientSecret}</connectedAppClientSecret>
                     <connectedAppGrantType>client_credentials</connectedAppGrantType>
                     <properties>
-                        <encryption.key>${masterKey}</encryption.key>
-                        <anypoint.platform.config.analytics.agent.enabled>true</anypoint.platform.config.analytics.agent.enabled>
+                        <env>${env}</env>
                     </properties>
+                    <secureProperties>
+                        <encryption.key>${masterKey}</encryption.key>
+                    </secureProperties>
                     <integrations>
-                        <integrations>
-                            <objectStoreV2 enabled="true"/>
-                        </integrations>
+                        <services>
+                            <objectStoreV2>
+                                <enabled>true</enabled>
+                            </objectStoreV2>
+                        </services>
                     </integrations>
                 </cloudhub2Deployment>
             </configuration>
         </plugin>
     </plugins>
 </build>
+
+<distributionManagement>
+    <repository>
+        <!-- the same id as the <server> that holds your credentials in settings.xml -->
+        <id>Repository</id>
+        <name>Corporate Repository</name>
+        <url>https://maven.anypoint.mulesoft.com/api/v3/organizations/ORGANIZATION_ID/maven</url>
+        <layout>default</layout>
+    </repository>
+</distributionManagement>
 ```
 
-Run: `mvn clean deploy -Denv=sandbox -Dap.clientId=... -Dap.clientSecret=... -DmasterKey=...`
+The three commands look alike and do different things:
 
-Local test: `mvn clean test` (MUnit runs, artifact not deployed).
+```bash
+mvn clean test      # run MUnit (needs the MUnit Maven plugin, see 10.2)
+mvn clean deploy    # upload the artifact to the repository above (Exchange)
+mvn clean deploy -DmuleDeploy -Denv=sandbox -Dap.environment=Sandbox \
+    -Dap.target=Cloudhub-US-East-1 \
+    -Dap.clientId=... -Dap.clientSecret=... -DmasterKey=...    # deploy to CloudHub 2.0
+```
 
-> **Imagine:** A relay race with one baton. The first leg tests it, the second packs it, and the third carries it to the stadium chosen by a flag. The baton (the artifact) is the same in every leg.
+Without `-DmuleDeploy` the plugin only uploads the artifact, so a green build can leave nothing running (docs: Mule Maven Plugin). The application must already be published in Exchange before the CloudHub 2.0 deployment (docs: Deploy Applications to CloudHub 2.0).
 
-#### The picture: test, package, deploy
+What the docs say about the settings that trip people up:
+
+- `releaseChannel` and `javaVersion` default to `EDGE` and `8`, so a 4.9 LTS deployment states `LTS` and `17`.
+- `target`, `environment`, `provider` and `applicationName` are required. `provider` is `MC` for CloudHub 2.0.
+- `vCores` is the size of each replica: 0.1, 0.2, 0.5, 1, 1.5, 2, 2.5, 3, 3.5 or 4.
+- If `properties` or `secureProperties` is in the POM, a redeploy keeps only what the POM lists and removes the rest, including values typed in Runtime Manager. Secure values are encrypted before they are stored.
+- The Connected App needs the `Design Center Developer` access scope.
+
+Why 4.9 and not 4.6: standard support for Mule 4.6 LTS ended in August 2026 and its extended support ends in February 2027 (docs: Edge and LTS Releases for Mule). Anypoint Monitoring is on by default for CloudHub 2.0, so the POM sets no monitoring property.
+
+> **Imagine:** A relay race with one baton. The first leg tests it, the second puts it in the depot (Exchange), and the third asks the stadium to run with exactly that baton, in the lane chosen by a flag.
+
+#### The picture: test, publish, deploy
 
 ```diagram
-{"n":"T:mvn clean test: MUnit runs, nothing deployed:0:0|P:mvn package: the deployable JAR:1:0|D:mvn clean deploy -Denv=sandbox: Mule Maven Plugin:2:0","e":"T>P:tests pass|P>D:artifact is built once"}
+{"n":"T:mvn clean test: MUnit runs, nothing uploaded:0:0|P:mvn clean deploy: published to Exchange:1:0|D:add -DmuleDeploy: deployed to CloudHub 2.0:2:0","e":"T>P:tests pass|P>D:version is in Exchange"}
 ```
 
-Pass the environment with `-Denv`, and pass secrets such as `-DmasterKey` from your pipeline's secret store, never from a file in the project.
+The `env` entry under `properties` is what hands `-Denv` to the deployed app, where `config/${env}.yaml` reads it (10.6). Pass secrets such as `-DmasterKey` from your pipeline's secret store, never from a file in the project.
 
 ### 10.6 Environment Properties Strategy
 
@@ -3018,17 +3061,17 @@ A reference pipeline has seven stages, and a failure at any stage stops the line
 #### The picture: the seven stages
 
 ```diagram
-{"n":"C:Checkout and verify:0:0|P:Package:1:0|S:Deploy to Sandbox:2:0|T:Contract tests:3:0|A:Manual approval:3:1|D:Deploy to Production, smoke test:2:1|R:!Rollback: redeploy the previous JAR:1:1","e":"C>P:|P>S:|S>T:|T>A:|A>D:approved|D>R:smoke test fails"}
+{"n":"C:Checkout and verify:0:0|P:Package and publish to Exchange:1:0|S:Deploy to Sandbox:2:0|T:Contract tests:3:0|A:Manual approval:3:1|D:Deploy to Production, smoke test:2:1|R:!Rollback: redeploy the previous JAR:1:1","e":"C>P:|P>S:|S>T:|T>A:|A>D:approved|D>R:smoke test fails"}
 ```
 
 Keep every artifact in Nexus or Artifactory with an immutable version, because the rollback stage needs the previous JAR.
 
 1. **Checkout** → `mvn clean verify` (MUnit + static checks).
-2. **Package** → `mvn package` produces the deployable JAR.
-3. **Deploy to Sandbox** → Mule Maven Plugin with `-Denv=sandbox`; wait for "Started" via CLI.
+2. **Package and publish** → `mvn clean deploy` builds the deployable JAR and publishes it to Exchange.
+3. **Deploy to Sandbox** → `mvn clean deploy -DmuleDeploy` with `-Denv=sandbox`; the plugin waits for the deployment to be confirmed (`deploymentTimeout`, 10 minutes by default).
 4. **Contract tests** → run Pact/Postman/Newman against the Sandbox URL (or MUnit integration profile hitting real sandboxes of dependent systems).
 5. **Manual approval** gate for Production.
-6. **Deploy to Production** → same plugin with `-Denv=prod`; smoke test with synthetic transaction; enable in API Manager (apply policies via API Manager versioned "apply to environment" config or API Manager REST).
+6. **Deploy to Production** → the same command with `-Denv=prod`; smoke test with synthetic transaction; enable in API Manager (apply policies via API Manager versioned "apply to environment" config or API Manager REST).
 7. **Rollback** — redeploy previous JAR (keep artifacts in Nexus/Artifactory with immutable versions).
 
 Jenkinsfile sketch:
@@ -3036,15 +3079,20 @@ Jenkinsfile sketch:
 ```groovy
 pipeline {
   agent any
-  environment { AP_CLIENT = credentials('anypoint-connected-app') }
+  environment {
+    AP_CLIENT  = credentials('anypoint-connected-app')
+    MASTER_KEY = credentials('mule-master-key')
+    AP_TARGET  = 'Cloudhub-US-East-1'
+  }
   stages {
-    stage('Test')  { steps { sh 'mvn clean verify' } }
+    stage('Test')    { steps { sh 'mvn clean verify' } }
+    stage('Publish') { steps { sh 'mvn clean deploy' } }   // to Exchange
     stage('Deploy Sandbox') {
-      steps { sh 'mvn deploy -Denv=sandbox -Dap.clientId=$AP_CLIENT_USR -Dap.clientSecret=$AP_CLIENT_PSW -DmasterKey=$MASTER_KEY' }
+      steps { sh 'mvn clean deploy -DmuleDeploy -Denv=sandbox -Dap.environment=Sandbox -Dap.target=$AP_TARGET -Dap.clientId=$AP_CLIENT_USR -Dap.clientSecret=$AP_CLIENT_PSW -DmasterKey=$MASTER_KEY' }
     }
     stage('Approve Prod') { steps { input 'Deploy to production?' } }
     stage('Deploy Prod') {
-      steps { sh 'mvn deploy -Denv=prod -Dap.clientId=$AP_CLIENT_USR -Dap.clientSecret=$AP_CLIENT_PSW -DmasterKey=$MASTER_KEY' }
+      steps { sh 'mvn clean deploy -DmuleDeploy -Denv=prod -Dap.environment=Production -Dap.target=$AP_TARGET -Dap.clientId=$AP_CLIENT_USR -Dap.clientSecret=$AP_CLIENT_PSW -DmasterKey=$MASTER_KEY' }
     }
   }
 }
