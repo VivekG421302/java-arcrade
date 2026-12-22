@@ -108,7 +108,43 @@ export function ciEdgeState(w: World, from: string, to: string): 'live' | 'broke
   }
 }
 
+/** From Stage 8 on the shop is a Kubernetes cluster: the ingress, the shop-app pods and the database pod. */
+function k8sBadges(w: World): Badges {
+  const k = w.x.k8s!
+  const rsNames = new Set(k.rs.filter((r) => r.deploy === 'shop-app').map((r) => r.name))
+  const pods = k.pods.filter((p) => rsNames.has(p.owner) && p.phase !== 'Terminating')
+  const app = k.workloads.find((x) => x.kind === 'Deployment' && x.name === 'shop-app')
+  const ready = pods.filter((p) => p.ready).length
+  const crash = pods.some((p) => p.backoffUntil !== undefined), pull = pods.some((p) => p.reason === 'ErrImagePull' || p.reason === 'ImagePullBackOff'), pending = pods.some((p) => !p.node)
+  let appB: HealthBadge = 'PENDING'
+  if (app) appB = crash ? 'CrashLoopBackOff' : pull ? 'CRASHED' : pending || ready === 0 ? 'PENDING' : ready >= app.replicas ? 'RUNNING' : '502_BAD_GATEWAY'
+  const dbPod = k.pods.find((p) => p.owner === 'db' && p.phase !== 'Terminating')
+  const dbB: HealthBadge = !dbPod ? 'PENDING' : dbPod.backoffUntil === undefined && dbPod.ready ? 'RUNNING' : dbPod.backoffUntil !== undefined ? 'CrashLoopBackOff' : 'PENDING'
+  const ing = k.ings.length > 0, svc = k.svcs.find((s) => s.name === 'shop-app')
+  const eps = svc ? k.pods.filter((p) => p.phase === 'Running' && p.ready && Object.entries(svc.selector).every(([a, b]) => p.labels[a] === b)).length : 0
+  const gate: HealthBadge = !ing ? 'PENDING' : eps > 0 ? 'RUNNING' : '502_BAD_GATEWAY'
+  return { customer: gate, laptop: 'RUNNING', vps: 'RUNNING', app: appB, db: dbB, nginx: gate, systemd: 'PENDING' }
+}
+
+/** A line on the map in a Kubernetes world (null: not one). */
+export function k8sEdgeState(w: World, from: string, to: string): 'live' | 'broken' | 'idle' | null {
+  if (!(w.state.stage >= 8 && w.x.k8s)) return null
+  const k = w.x.k8s
+  const svc = k.svcs.find((s) => s.name === 'shop-app')
+  const eps = svc ? k.pods.filter((p) => p.phase === 'Running' && p.ready && Object.entries(svc.selector).every(([a, b]) => p.labels[a] === b)).length : 0
+  const dbReady = k.pods.some((p) => p.owner === 'db' && p.ready)
+  const crash = k.pods.some((p) => p.ownerKind === 'ReplicaSet' && p.backoffUntil !== undefined)
+  switch (`${from}>${to}`) {
+    case 'customer>nginx': return k.ings.length ? 'live' : 'idle'
+    case 'nginx>app': return !k.ings.length ? 'idle' : eps > 0 ? 'live' : 'broken'
+    case 'app>db': return !dbReady ? 'idle' : crash || eps === 0 ? 'broken' : 'live'
+    case 'laptop>vps': return 'live'
+    default: return 'idle'
+  }
+}
+
 export function deriveBadges(w: World): Badges {
+  if (w.state.stage >= 8 && w.x.k8s) return k8sBadges(w)
   if (w.state.stage >= 7 && w.x.ci) return ciBadges(w)
   if (w.state.stage >= 6 && w.x.cloud?.vpcs.length) return cloudBadges(w)
   if (w.state.stage >= 6 && w.x.cloud) return { customer: 'PENDING', laptop: 'RUNNING', vps: 'RUNNING', app: 'PENDING', db: 'PENDING', nginx: 'PENDING', systemd: 'PENDING' }

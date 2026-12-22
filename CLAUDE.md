@@ -145,7 +145,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 7b (done):** `stage7world.ts` (`enterStage7`, incidents `missingSecrets()`, `staleLatest()`, `brokenRelease()`), `cifacts.ts`, CI badges and edges. Verifier: 875 checks.
 - **Phase 7c (done, Stage 7 is live):** `data/stage7.ts` (lab 7.1, chaos 7.1 to 7.3, quiz, gate). Verifier: 946 checks.
 - **Phase 8a (done, engine only):** `k8s.ts` (cluster model + control loop + pod behaviour), `k8scmds.ts` (`kubectl`, `chaos-load`), `parseYamlAll`, `hooks.k8sHttp`; manifests in `stage8world.ts`. Verifier: 992 checks.
-- **Next:** Phase 8b (`enterStage8` + incidents + facts + badges), 8c (content). See HANDOFF section 4.
+- **Phase 8b (done):** `stage8world.ts` (`enterStage8`, incidents `secretTypo()`, `wrongTag()`, `pendingPods()`, `impatientProbe()`), `k8sfacts.ts`, `k8sBadges` / `k8sEdgeState`. Verifier: 1021 checks.
+- **Next:** Phase 8c (content `data/stage8.ts`, catalog live, walkthrough). See HANDOFF section 4.
 
 ## MuleSoft course (`content/mulesoft/`, `src/courses/mulesoft/`)
 

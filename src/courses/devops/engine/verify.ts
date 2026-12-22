@@ -13,6 +13,7 @@ import { DOCKERFILE_SHOP, DOCKERIGNORE, enterStage4 } from './stage4world'
 import { enterStage6 } from './stage6world'
 import { ci as ciOf, head, makeCommit, shortSha, workTree } from './ci'
 import { enterStage7, PROD_COMPOSE_PINNED } from './stage7world'
+import { enterStage8 } from './stage8world'
 import { K8S_CONFIG, K8S_DB, K8S_DB_BAD_STORAGE, K8S_HPA, K8S_INGRESS, K8S_SECRET, K8S_SECRET_TYPO, K8S_APP_IMPATIENT, k8sApp } from './stage8world'
 import { PLAYGROUND_STAGE7, STAGE_7 } from '../data/stage7'
 import { ciEdgeState } from './badges'
@@ -1562,6 +1563,67 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   o = await o8('kubectl get pods'); ok(/db-0\s+0\/1\s+Pending/.test(o), 'and the pod waits for it', () => o)
   o = await o8('kubectl describe pvc pgdata-db-0'); ok(/storageclass\.storage\.k8s\.io "fast-ssd" not found/.test(o), 'describe pvc names the missing class', () => o)
   o = await o8('kubectl frobnicate'); ok(/unknown command/.test(o), 'an unknown kubectl command is reported', () => o)
+}
+
+// =====================================================================================================================
+// STAGE 8 WORLD (Phase 8b): the empty cluster, derived facts, Kubernetes badges and the four incidents with their fixes.
+// =====================================================================================================================
+{
+  const mk8 = (key: string, inject?: string) => {
+    const s = new Simulator(PLAYGROUND_STAGE7, { stage: 8, key: `devops:v1:sim:stage-8w-${key}`, init: enterStage8 })
+    if (inject) s.inject(inject)
+    const L = s.current.shell.id
+    const run = async (line: string) => { await s.run(L, line); const ls = s.tab(L)!.lines; const i = [...ls].reverse().findIndex((q) => q.t === 'cmd'); return stripAnsi(ls.slice(ls.length - i).map((q) => q.s).join('\n')) }
+    const file = (name: string, text: string) => { s.world.fs.local[`/home/learner/shop-app/k8s/${name}`] = { type: 'file', mode: '644', owner: 'learner', size: text.length, content: text, mtime: s.world.clock } }
+    return { s, run, file, d: () => s.world.x.d }
+  }
+  {
+    const { s, run, d } = mk8('start')
+    ok(s.world.state.stage === 8 && !!s.world.x.k8s && s.world.x.k8s.workloads.length === 0 && !s.world.x.docker, 'stage 8 start: an empty cluster, no containers')
+    ok(d().k8sCm === false && d().k8sAppDesired === 0 && d().k8sHasIngress === false, 'stage 8 start: derived facts are empty')
+    const b = deriveBadges(s.world); ok(b.app === 'PENDING' && b.db === 'PENDING' && b.nginx === 'PENDING' && b.laptop === 'RUNNING', 'stage 8 start: pending badges', () => JSON.stringify(b))
+    let o = await run('kubectl get nodes'); ok(/learning-control-plane\s+Ready/.test(o) && /learning-worker\s+Ready/.test(o), 'stage 8 start: two ready nodes', () => o)
+    o = await run('kubectl get pods'); ok(/No resources found/.test(o), 'stage 8 start: no pods', () => o)
+  }
+  {
+    const { s, run, file, d } = mk8('secret', 'secretTypo()')
+    let o = await run('kubectl get pods'); ok(/shop-app-\S+\s+0\/1\s+(CrashLoopBackOff|Error)/.test(o), 'chaos 8.1: a new pod is crashing', () => o)
+    ok(d().k8sSecretHasDbPassword === false && d().k8sAppCrash! >= 1 && d().k8sAppReady! >= 1, 'chaos 8.1: derived facts (key missing, crashing pod, old pods still ready)', () => JSON.stringify({ a: d().k8sSecretKeys, b: d().k8sAppCrash, c: d().k8sAppReady }))
+    const b0 = deriveBadges(s.world); ok(b0.app === 'CrashLoopBackOff', 'chaos 8.1: the app badge is CrashLoopBackOff', () => JSON.stringify(b0))
+    const bad = /(shop-app-\S+)\s+0\/1\s+CrashLoopBackOff/.exec(o)?.[1] ?? ''
+    o = await run(`kubectl logs ${bad} --previous`); ok(/Required key 'DB_PASSWORD' not found/.test(o), 'chaos 8.1: --previous names the missing key', () => o)
+    o = await run('kubectl get secret shop-secret -o yaml'); ok(/DB_PASSW0RD/.test(o), 'chaos 8.1: the Secret shows the typo', () => o)
+    file('secret.yaml', K8S_SECRET); await run('kubectl apply -f k8s/secret.yaml'); await run('kubectl rollout restart deployment/shop-app')
+    o = await run('kubectl rollout status deployment/shop-app'); ok(/successfully rolled out/.test(o), 'chaos 8.1 fixed: the rollout completes', () => o)
+    ok(d().k8sSecretHasDbPassword === true && d().k8sAppCrash === 0 && d().k8sRolloutDone === true && deriveBadges(s.world).app === 'RUNNING', 'chaos 8.1 fixed: derived facts and a green badge')
+  }
+  {
+    const { s, run, file, d } = mk8('tag', 'wrongTag()')
+    let o = await run('kubectl get pods'); ok(/shop-app-\S+\s+0\/1\s+(ErrImagePull|ImagePullBackOff)/.test(o), 'chaos 8.2: ImagePullBackOff', () => o)
+    ok(d().k8sAppPullFail! >= 1 && d().k8sAppImage === '1.0.9-wrongtag' && deriveBadges(s.world).app === 'CRASHED', 'chaos 8.2: derived facts and a red badge')
+    o = await run('kubectl get deploy'); ok(/shop-app\s+3\/3/.test(o), 'chaos 8.2: the old pods keep serving', () => o)
+    const bad = /(shop-app-\S+)\s+0\/1\s+(ErrImagePull|ImagePullBackOff)/.exec(o + (await run('kubectl get pods')))?.[1] ?? ''
+    o = await run(`kubectl describe pod ${bad}`); ok(/Failed to pull image "registry\.example\.com\/shop:1\.0\.9-wrongtag"/.test(o), 'chaos 8.2: describe names the image', () => o)
+    file('app.yaml', k8sApp()); await run('kubectl apply -f k8s/app.yaml'); o = await run('kubectl rollout status deployment/shop-app'); ok(/successfully rolled out/.test(o), 'chaos 8.2 fixed: the right tag completes', () => o)
+    ok(d().k8sAppImage === '1.0.0-baseline' && d().k8sAppPullFail === 0, 'chaos 8.2 fixed: derived facts')
+  }
+  {
+    const { s, run, file, d } = mk8('cpu', 'pendingPods()')
+    let o = await run('kubectl get pods'); ok(/shop-app-\S+\s+0\/1\s+Pending/.test(o), 'chaos 8.3: a pod is Pending', () => o)
+    ok(d().k8sAppPending! >= 1 && d().k8sAppCpu === 900, 'chaos 8.3: derived facts (pending pod, 900m request)', () => JSON.stringify({ a: d().k8sAppPending, b: d().k8sAppCpu }))
+    o = await run(`kubectl describe pod ${/(shop-app-\S+)\s+0\/1\s+Pending/.exec(o)?.[1] ?? 'x'}`); ok(/Insufficient cpu/.test(o), 'chaos 8.3: describe says Insufficient cpu', () => o)
+    o = await run('kubectl get nodes'); ok(/Ready/.test(o), 'chaos 8.3: the nodes are fine', () => o)
+    file('app.yaml', k8sApp({ cpu: '100m' })); await run('kubectl apply -f k8s/app.yaml'); o = await run('kubectl rollout status deployment/shop-app'); ok(/successfully rolled out/.test(o), 'chaos 8.3 fixed: smaller requests fit', () => o)
+    ok(d().k8sAppPending === 0 && d().k8sAppReady === 3 && deriveBadges(s.world).app === 'RUNNING', 'chaos 8.3 fixed: three ready pods and a green badge')
+  }
+  {
+    const { s, run, file, d } = mk8('probe', 'impatientProbe()')
+    let o = await run('kubectl get pods'); ok(/shop-app-\S+\s+0\/1\s+\S+\s+[1-9]\d*/.test(o), 'chaos 8.4: pods restart', () => o)
+    ok(d().k8sAppRestarts! >= 1 && d().k8sStartupProbe === false, 'chaos 8.4: derived facts (restarts, no startup probe)')
+    o = await run(`kubectl describe pod ${/(shop-app-\S+)\s/.exec(o)?.[1] ?? 'x'}`); ok(/Liveness probe failed/.test(o) && /Killing/.test(o), 'chaos 8.4: the events show the liveness probe killing the pod', () => o)
+    file('app.yaml', k8sApp({ image: 'registry.example.com/shop:1.0.0-slowboot' })); await run('kubectl apply -f k8s/app.yaml'); o = await run('kubectl rollout status deployment/shop-app'); ok(/successfully rolled out/.test(o), 'chaos 8.4 fixed: with a startup probe the slow app gets its time', () => o)
+    ok(d().k8sStartupProbe === true && d().k8sRolloutDone === true, 'chaos 8.4 fixed: derived facts')
+  }
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

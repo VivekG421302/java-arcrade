@@ -4,6 +4,7 @@ import { startApp } from './app'
 import { settleDocker } from './docker'
 import { settleK8s } from './k8s'
 import { deriveCi } from './cifacts'
+import { deriveK8s } from './k8sfacts'
 import { natState, subnetIsPublic, instanceState, dbReachable, targetHealth, rdsState, routeTableOf } from './cloud'
 import { deriveCompose } from './composefacts'
 import { mkdirp, realpath, resolveLink, resolvePath, writeFile } from './fs'
@@ -278,6 +279,7 @@ function derive(w: World) {
   d.bucketTlsOnly = !!bkt?.policy && /aws:SecureTransport/.test(bkt.policy)
   d.bucketObjects = bkt ? Object.keys(bkt.objects).length : 0
   deriveCi(w)
+  deriveK8s(w)
   if (w.x.cron) w.state.releases = { current: d.currentTarget || null, versions: rels.map((p) => p.split('/').pop()!).sort(), brokenSymlink: !!d.currentBroken }
 }
 

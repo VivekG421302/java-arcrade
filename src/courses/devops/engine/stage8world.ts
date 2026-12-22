@@ -176,3 +176,71 @@ spec:
                 port:
                   number: 80
 `
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The world builders
+// ---------------------------------------------------------------------------------------------------------------------------------------
+import { parseYamlAll } from './yaml'
+import { applyDoc, emptyK8s, hashTpl, k8s, runK8s } from './k8s'
+import { enterStage7 } from './stage7world'
+import { ci } from './ci'
+import { mkdirp, writeFile } from './fs'
+import { LOCAL_PROJECT, syncWorld, type World } from './world'
+
+const K8S_DIR = `${LOCAL_PROJECT}/k8s`
+
+export function enterStage8(w: World) {
+  enterStage7(w)                     // the laptop project and the registry machinery
+  w.x.docker = undefined
+  w.state.stage = 8
+  const reg = ci(w).registry
+  const mk = (tag: string, sha: string, bugs: string[] = []) => { reg[tag] = { tag, sha, bugs, at: w.clock - 86_400 } }
+  mk('1.0.0-baseline', 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678')
+  mk('1.0.1-b4c5d6e', 'b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7')
+  mk('1.0.0-slowboot', 'c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f001122334', ['slowboot'])
+  w.x.k8s = emptyK8s(w)
+  syncWorld(w)
+}
+
+/** Apply manifest text the way `kubectl apply -f` does, silently. */
+function applyText(w: World, text: string) { for (const d of parseYamlAll(text)) { const r = applyDoc(w, d); if (r.err) throw new Error(r.err) } }
+function put(w: World, name: string, text: string) { mkdirp(w.fs.local, K8S_DIR, 'learner', w.clock); writeFile(w.fs.local, `${K8S_DIR}/${name}`, text, 'learner', w.clock) }
+function healthyStack(w: World) {
+  for (const [n, t] of [['config.yaml', K8S_CONFIG], ['secret.yaml', K8S_SECRET], ['db.yaml', K8S_DB], ['app.yaml', k8sApp()], ['ingress.yaml', K8S_INGRESS]] as [string, string][]) { put(w, n, t); applyText(w, t) }
+  runK8s(w, 120)
+}
+function restartApp(w: World) {
+  const k = k8s(w)
+  const wl = k.workloads.find((x) => x.name === 'shop-app')!
+  wl.tpl = { ...wl.tpl, restartedAt: k.t }; wl.hash = hashTpl(wl.tpl)
+}
+
+/** Chaos 8.1, "The Warehouse Door Opens With the Wrong Key Name": a typo in a Secret key, so the new pods cannot start. */
+export function chaos81(w: World) {
+  enterStage8(w); healthyStack(w)
+  put(w, 'secret.yaml', K8S_SECRET_TYPO); applyText(w, K8S_SECRET_TYPO); restartApp(w); runK8s(w, 70)
+  syncWorld(w)
+}
+/** Chaos 8.2, "The Cargo Label Names a Crate That Does Not Exist": the image tag was mistyped. */
+export function chaos82(w: World) {
+  enterStage8(w); healthyStack(w)
+  const bad = k8sApp({ image: 'registry.example.com/shop:1.0.9-wrongtag' })
+  put(w, 'app.yaml', bad); applyText(w, bad); runK8s(w, 40)
+  syncWorld(w)
+}
+/** Chaos 8.3, "The Harbour Has Only Two Free Docks": the pods ask for more CPU than two nodes have. */
+export function chaos83(w: World) {
+  enterStage8(w); healthyStack(w)
+  const big = k8sApp({ cpu: '900m', replicas: 3 })
+  put(w, 'app.yaml', big); applyText(w, big); runK8s(w, 100)
+  syncWorld(w)
+}
+/** Chaos 8.4, "The Impatient Guard Keeps Shooting the Slow Starter": a slow app and a liveness probe that gives up too soon. */
+export function chaos84(w: World) {
+  enterStage8(w)
+  for (const [n, t] of [['config.yaml', K8S_CONFIG], ['secret.yaml', K8S_SECRET], ['db.yaml', K8S_DB]] as [string, string][]) { put(w, n, t); applyText(w, t) }
+  runK8s(w, 30)
+  put(w, 'app.yaml', K8S_APP_IMPATIENT); applyText(w, K8S_APP_IMPATIENT); put(w, 'ingress.yaml', K8S_INGRESS); applyText(w, K8S_INGRESS)
+  runK8s(w, 210)
+  syncWorld(w)
+}

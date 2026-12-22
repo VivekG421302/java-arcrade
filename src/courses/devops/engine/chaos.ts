@@ -9,6 +9,7 @@ import { chaos31, chaos32, chaos33 } from './stage3world'
 import { chaos41, chaos42, chaos43 } from './stage4world'
 import { chaos61, chaos62, chaos63, cloudVars } from './stage6world'
 import { chaos71, chaos72, chaos73 } from './stage7world'
+import { chaos81, chaos82, chaos83, chaos84 } from './stage8world'
 import { chaos51, chaos52, chaos53 } from './stage5world'
 import { nginxReload } from './nginx'
 import { startUnit, stopUnit } from './systemd'
@@ -102,6 +103,26 @@ const INJECTIONS: Record<string, Injection> = {
   droppedOrders(w) {
     chaos33(w)
     return '💥 A trainee ran DROP TABLE orders on the production database. Last night\'s backup is in the backups folder.'
+  },
+  /** Chaos 8.1: a typo in a Secret key. */
+  secretTypo(w) {
+    chaos81(w)
+    return '💥 You rolled out a restart and the new pods never become ready. They start, and then they fall over.'
+  },
+  /** Chaos 8.2: a mistyped image tag. */
+  wrongTag(w) {
+    chaos82(w)
+    return '💥 You pushed a new version of the manifest. The new pods sit there and the rollout never finishes.'
+  },
+  /** Chaos 8.3: requests larger than the nodes. */
+  pendingPods(w) {
+    chaos83(w)
+    return '💥 After the last apply, one of the three pods never starts. It just says Pending.'
+  },
+  /** Chaos 8.4: an impatient liveness probe. */
+  impatientProbe(w) {
+    chaos84(w)
+    return '💥 The new version is slow to start. The pods keep restarting before they ever become ready.'
   },
   /** Chaos 7.1: the pipeline exists, the repository secrets do not. */
   missingSecrets(w) {
