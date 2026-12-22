@@ -34,14 +34,14 @@ function CourseDropdown() {
   const Icon = onDevops ? Server : icons[course]
   const label = onDevops ? 'DevOps' : COURSE_META[course].name
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative min-w-0 max-w-full">
       <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`Course: ${label}. Change course`} {...tip('Choose course', 'course')} onClick={() => setOpen(!open)}
-        className="inline-flex h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-slate-700 hover:bg-slate-200/70 dark:text-slate-200 dark:hover:bg-white/10">
-        <Icon size={17} aria-hidden />
-        <span>{label}</span>
-        <ChevronDown size={14} aria-hidden className={`text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+        className="inline-flex h-11 min-w-[44px] max-w-full items-center justify-center gap-2 rounded-xl px-3 max-sm:gap-[2px] max-sm:px-[4px] text-sm font-semibold text-slate-700 hover:bg-slate-200/70 dark:text-slate-200 dark:hover:bg-white/10">
+        <Icon size={17} aria-hidden className="shrink-0 max-sm:hidden" />
+        <span className="truncate">{label}</span>
+        <ChevronDown size={14} aria-hidden className={`shrink-0 text-slate-500 transition-transform max-[400px]:hidden ${open ? 'rotate-180' : ''}`} />
       </button>
-      <div className="pointer-events-none absolute left-1/2 top-12 z-40 w-64 max-w-[90vw] -translate-x-1/2">
+      <div className="pointer-events-none absolute left-1/2 top-12 z-40 w-64 max-w-[90vw] -translate-x-1/2 max-sm:fixed max-sm:top-14">
         <AnimatePresence>
           {open && (
             <motion.ul role="listbox" aria-label="Course" initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.97 }} transition={{ duration: 0.15 }}

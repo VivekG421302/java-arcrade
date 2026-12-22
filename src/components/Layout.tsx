@@ -87,13 +87,13 @@ function TopBar({ onMenu, menuOpen, onToc, tocAvailable }: { onMenu: () => void;
   const [modal, setModal] = useState(false)
   const [print, setPrint] = useState(false)
   const [settings, setSettings] = useState(false)
-  const btn = 'grid h-11 w-11 place-items-center rounded-md text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-slate-100'
+  const btn = 'grid h-11 w-11 shrink-0 place-items-center max-md:h-[44px] max-md:w-[44px] rounded-md text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-slate-100'
   return (
-    <header className={`relative z-30 flex h-14 shrink-0 items-center gap-1 px-2 ${ide.open ? '' : 'md:px-4'}`}>
+    <header className={`relative z-30 flex h-14 shrink-0 items-center gap-1 px-2 max-md:gap-[4px] max-md:px-[8px] ${ide.open ? '' : 'md:px-4'}`}>
       <button type="button" onClick={onMenu} data-menu-toggle="" aria-expanded={menuOpen} aria-controls="app-menu" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} {...tip(menuOpen ? 'Close menu' : 'Menu', 'menu')} data-tip-start="" className={btn}>{menuOpen ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}</button>
       <Link to="/" aria-label="Home" {...tip('Home', 'home')} className={btn}><Coffee size={18} aria-hidden /></Link>
       <div className="flex min-w-0 flex-1 justify-center"><CourseSwitcher /></div>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 max-md:gap-[4px]">
         {tocAvailable && <button type="button" onClick={onToc} aria-label="Contents of this phase" data-tip="Contents" className={btn}><ListTree size={20} aria-hidden /></button>}
         {meta.ide && <button type="button" onClick={() => ide.toggleSmart(narrow)} aria-pressed={ide.open && (!narrow || ide.hidden)} aria-label={`${meta.name} IDE`} {...tip(`${meta.name} IDE`, 'ide')} className={`${btn} ${ide.open && (!narrow || ide.hidden) ? 'text-sky-500' : ''}`}><SquareTerminal size={20} aria-hidden /></button>}
         <button type="button" onClick={() => setSettings(true)} aria-haspopup="dialog" aria-expanded={settings} aria-label="Settings" data-tip="Settings" data-tip-end="" className={btn}><SlidersHorizontal size={20} aria-hidden /></button>

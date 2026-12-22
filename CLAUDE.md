@@ -309,6 +309,7 @@ Goal: make the remaining "how MuleSoft works" pieces hands-on, and finish the em
 
 - The top-bar gear opens `SettingsDialog` (theme, text size 80-200 %, diagram size 60-250 %, reading mode, line spacing, print, reset). State is in `lib/display.ts` + `hooks/useDisplay.tsx`, stored under `ui:display`, applied through `--text-scale`, `--diagram-scale`, `data-reading`, `data-spacing` on `<html>` (CSS at the end of `index.css`).
 - Rules: use rem (Tailwind defaults) or the `text-[Npx]` sizes that already have a scale rule (8, 10, 10.5, 11, 11.5, 12, 12.5, 13, 15); a new px size needs its own rule in `index.css`. New diagrams: class `dz` on a scroll frame around the SVG, or `dz-self` on a block inside one. `scripts/smoke-display.mjs` is the headless check.
+- Top bar on phones (below 768 px wide): the icon buttons are fixed at 44 px instead of `rem`, because five `rem`-sized buttons at 150-200 % text left no room for the course name and it overlapped Home and Contents. Below 640 px the course switcher drops its icon, below 400 px its chevron, the name truncates, and its list opens fixed under the bar so it stays on screen. Checked in a real browser at 360, 390, 412, 640, 768 and 1440 wide, 100, 150 and 200 % text, for Java, Rust, PostgreSQL, MuleSoft and DevOps: no overlap, nothing off screen, every target at least 44 px.
 
 ## Temporary: lessons unlocked for testing
 
