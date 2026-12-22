@@ -3054,12 +3054,21 @@ Each environment gets its own values, and secrets stay out of files.
 {"n":"A:One artifact:0:1|D:config/dev.yaml:1:0|S:config/sandbox.yaml:1:1|P:config/prod.yaml:1:2","e":"A>D:env=dev|A>S:env=sandbox|A>P:env=prod"}
 ```
 
-The `env` property picks the file at start-up, and passwords come from `${secure::...}` instead of the yaml.
+The `env` property picks the file at start-up. Passwords sit in the file as encrypted `![...]` values and are read with `${secure::...}`, so the file never holds a readable secret.
 
-- One config directory: `src/main/resources/config/dev.yaml`, `sandbox.yaml`, `prod.yaml` — select via `<configuration-properties file="config/${env}.yaml"/>`.
-- Secrets never in files: `${secure::db.password}` resolved at runtime from env vars / Runtime Manager properties / Secrets Manager.
-- Override per deploy via `-Dproperty=value` (Maven) or Runtime Manager application properties.
-- For hybrid: set env vars in the `mule` service wrapper.conf.
+- One config directory: `src/main/resources/config/dev.yaml`, `sandbox.yaml`, `prod.yaml`, selected with `<configuration-properties file="config/${env}.yaml"/>`. The `env` value can come from a deployment, system or environment property, or from a `global-property` default (docs: Configuring Properties).
+- Secrets never readable in files: encrypt the values in a secure properties file and read them as `${secure::db.password}`. Only the decryption key travels with the deployment: on CloudHub 2.0 it goes under `secureProperties` in the POM (10.5), and it is never committed (9.5 shows how to encrypt the values; docs: Secure Configuration Properties).
+- To override a value for one deployment, set it as a deployment property: `properties` in the Mule Maven plugin configuration (10.5) or the Properties tab in Runtime Manager. A `-D` on the `mvn` command line only sets a Maven property, which reaches the application when the POM passes it on, as the `env` entry does in 10.5.
+- On-premises Mule: system properties go on the start command as `-M-D...` or into `wrapper.conf` as `wrapper.java.additional.<n>=-D...`. The `wrapper.conf` file holds Java system properties. Environment variables come from the operating system (docs: System Properties).
+
+Who wins when the same name is set in several places (docs: Configuring Properties):
+
+| Order | Kind | Where it comes from |
+| --- | --- | --- |
+| 1 (wins) | Deployment properties | POM `properties` or Runtime Manager |
+| 2 | System properties | `-D` on the JVM, `wrapper.conf` |
+| 3 | Environment properties | Operating system variables |
+| 4 | Application properties | Your yaml files and `global-property` defaults |
 
 ### 10.7 Anypoint CLI
 
