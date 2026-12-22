@@ -2636,44 +2636,44 @@ Operational notes: certificates expire — track expirations in a registry and a
 
 Encrypt values at rest so configs can live in Git safely.
 
-> **Imagine:** A safe-deposit box. The contents (the database password) are locked in the box and the box can sit in Git. Only the key to the box, the `MASTER_KEY`, is kept somewhere else and opens it at start-up.
+> **Imagine:** A safe-deposit box. The contents (the database password) are locked in the box and the box can sit in Git. Only the key to the box is kept somewhere else and opens it at start-up.
 
 #### The picture: encrypted properties and the master key
 
 ```diagram
-{"n":"P:Value encrypted once with the tool:0:0|G:Config file in Git: encrypted text only:1:0|M:MASTER_KEY set in Runtime Manager:1:1|R:!Runtime decrypts secure:: references on load:2:0","e":"P>G:stored|G>R:loaded|M>R:unlocks"}
+{"n":"P:Value encrypted once with the tool:0:0|G:Config file in Git: encrypted text only:1:0|M:Key passed at deployment:1:1|R:!Runtime decrypts secure:: references on load:2:0","e":"P>G:stored|G>R:loaded|M>R:unlocks"}
 ```
 
-The encrypted file is safe to commit. The master key never goes in Git.
+The encrypted file is safe to commit. The key never goes in Git.
 
-1. Generate key and encrypt once:
+1. Encrypt a value once with the Secure Properties Tool, a JAR that MuleSoft publishes (docs: Secure Configuration Properties). The default algorithm is `AES` and the default mode is `CBC`, and an AES key has to be exactly 16, 24 or 32 characters:
 
 ```bash
-mvn org.mule.tools:mule-maven-plugin:encrypt \
-  -DencryptionKey=$MASTER_KEY -Dalgorithm=AES -Dmode=CBC -Dvalue="s3cr3t-p4ssw0rd"
+java -cp secure-properties-tool-j17.jar com.mulesoft.tools.SecurePropertiesTool \
+  string encrypt AES CBC "$ENCRYPTION_KEY" "s3cr3t-p4ssw0rd"
 ```
 
-Output: `![l8K8x...]==`
+Output: `![l8K8x3Qw9...==]`. The tool does not accept the `#` character in the text it encrypts.
 
-2. Store in environment config (`config/prod.yaml`):
+2. Store it in the environment's file (`config/prod.yaml`), in quotes, with nothing after the closing bracket:
 
 ```yaml
 db:
-  password: "![l8K8x3Qw9...]=="
+  password: "![l8K8x3Qw9...==]"
 ```
 
-3. Declare the key property and the algorithm, mark it secure in `mule-artifact.json`:
-
-```properties
-# system property or env var at deploy time
-encryption.key=${MASTER_KEY}
-```
+3. Tell the application which file is secure and which key opens it. A plain `configuration-properties` element would not decrypt anything:
 
 ```xml
-<configuration-properties file="config/prod.yaml"/>
+<secure-properties:config name="Secure_Properties_Config"
+    file="config/${env}.yaml" key="${encryption.key}">
+    <secure-properties:encrypt algorithm="AES" mode="CBC"/>
+</secure-properties:config>
 ```
 
-4. At runtime set the `MASTER_KEY` environment variable (CloudHub: Runtime Manager → Properties). The runtime decrypts `secure::` references like `${secure::db.password}` on load. **Never commit the master key.**
+The `secure-properties:encrypt` element is required even when you keep the defaults, and the key, algorithm and mode must match the ones used to encrypt. The module comes from Exchange. List `encryption.key` under `secureProperties` in `mule-artifact.json` (3.7) so the platform masks it.
+
+4. Read the values with the `secure::` prefix, as in `${secure::db.password}`; the prefix reaches every value in the secure file, encrypted or not, so each environment can have its own file. The key is an ordinary property that you pass at deployment time: on CloudHub 2.0 as `secureProperties` in the POM (10.5), on-premises as a system property. **Never commit the key.**
 
 ### 9.6 Platform Security Hygiene
 
