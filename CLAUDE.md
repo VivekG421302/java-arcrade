@@ -183,6 +183,8 @@ src/courses/mulesoft/
     shell.ts           terminal commands (ls, cat, nano, curl, mvn, deploy, logs, systems, poll ...)
     index.ts           re-exports (the verifier imports this)
   lab/                 UI: LabPage (layout), Editor, FlowCanvas, Trace, Panels (Guide, Request, Logs, Systems), Queues, ApiManager, Database, Terminal, Transfer, session.ts, presets.ts
+                       replay.ts: useReplay (step-by-step replay on FlowCanvas; auto-plays a run once; `mulelab:anim`; independent of the Trace selection).
+                       Timing is pure in engine/replay-timing.ts (verify:mule section 14); keyframes `lab-*` are at the end of index.css, each with a reduced-motion override
 src/lib/dataweave.ts   interpreter used by BOTH the IDE and the runtime (`runDataWeave(script, bindings)`)
 scripts/verify-mulelab.mjs  verify-dataweave.mjs  check-diagrams.mjs
 ```

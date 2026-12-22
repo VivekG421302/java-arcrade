@@ -1133,5 +1133,16 @@ if (E.LABS) {
   }
 }
 
+// ---- 14. flow replay timing
+{
+  const { ownMs, dwellMs, stillRunning } = E
+  const t = [{ depth: 0, ms: 5010 }, { depth: 1, ms: 5005 }, { depth: 2, ms: 5001 }, { depth: 1, ms: 2 }, { depth: 0, ms: 1 }]
+  eq([0, 1, 2, 3, 4].map((i) => ownMs(t, i)), [3, 4, 5001, 2, 1], 'replay: own time is the duration minus the direct children')
+  eq([dwellMs(1), dwellMs(5000), dwellMs(5000, 2), dwellMs(100, 0.5)], [340.5, 2200, 1100, 780], 'replay: dwell is 340 ms plus half the own time, capped, divided by the speed')
+  eq([stillRunning(t, 0, 2), stillRunning(t, 1, 2), stillRunning(t, 2, 2), stillRunning(t, 1, 3), stillRunning(t, 0, 4)], [true, true, false, false, false], 'replay: a container is running while the replay is inside it')
+  const r = get(boot(GREET).rt, '/greetings/Asha')
+  ok(r.steps.every((_, i) => ownMs(r.steps, i) >= 0 && ownMs(r.steps, i) <= r.ms), 'replay: a real run has sensible own times')
+}
+
 console.log(`${bad ? 'FAILED' : 'All'} ${checks} checks ${bad ? `(${bad} failed)` : 'passed ✓'}${labCount ? ` (${labCount} labs)` : ''}`)
 process.exit(bad ? 1 : 0)
