@@ -270,3 +270,17 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
   .lab-row-gone { display: none; }
   .lab-dot-up, .lab-dot-slow, .lab-dot-down, .lab-log-in { animation: none; }
 }
+
+/* DevOps topology map: dots travel along a live link, a broken link blinks, a node flashes when its health changes */
+.dvx-flow { stroke-dasharray: 0.1 22; animation: dvx-flow 0.9s linear infinite; }
+.dvx-broken { animation: dvx-blink 1.2s ease-in-out infinite; }
+.dvx-node { animation: dvx-node 1.4s ease-out; --dvx: rgb(16 185 129); }
+.dvx-node-warn { --dvx: rgb(245 158 11); }
+.dvx-node-bad { --dvx: rgb(244 63 94); }
+@keyframes dvx-flow { from { stroke-dashoffset: 22.1; } to { stroke-dashoffset: 0; } }
+@keyframes dvx-blink { 50% { opacity: 0.35; } }
+@keyframes dvx-node { 0%, 35% { stroke-width: 6; fill: color-mix(in srgb, var(--dvx) 35%, transparent); filter: drop-shadow(0 0 8px var(--dvx)); } }
+@media (prefers-reduced-motion: reduce) {
+  .dvx-flow { display: none; }
+  .dvx-broken, .dvx-node { animation: none; }
+}
