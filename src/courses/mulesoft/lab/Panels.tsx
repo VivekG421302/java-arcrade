@@ -1,5 +1,5 @@
 import { CheckCircle2, ChevronDown, Lightbulb, Play, XCircle } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { SUPPORTED, makeJwt } from '../engine'
 import { LABS } from '../labs'
@@ -112,12 +112,20 @@ export function RequestPanel({ s, bump, open }: { s: Session; bump: () => void; 
   )
 }
 
+/** Log lines already shown once, so only new ones slide in. */
+const shownLogs = new WeakSet<object>()
+
 export function Logs({ s }: { s: Session }) {
+  useEffect(() => {
+    // wait for the slide to finish: an immediate re-render must not cut it off
+    const t = window.setTimeout(() => s.rt.logs.forEach((l) => shownLogs.add(l)), 500)
+    return () => window.clearTimeout(t)
+  })
   const color = (l: string) => (l === 'ERROR' ? 'text-red-400' : l === 'WARN' ? 'text-amber-400' : 'text-emerald-400')
   return (
     <div role="log" aria-label="Application log" className="h-full overflow-auto bg-[#0b0d11] p-2.5 font-mono text-[12px] text-slate-300">
       {s.rt.logs.length === 0 && <span className="text-slate-500">Deploy the application to see its log.</span>}
-      {s.rt.logs.map((l, i) => <div key={i} className="whitespace-pre-wrap break-words"><span className={color(l.level)}>{l.level.padEnd(5)}</span> {l.event && <span className="text-slate-500">[{l.event}] </span>}{l.where && l.where !== 'runtime' && <span className="text-sky-300">{l.where}: </span>}{l.msg}</div>)}
+      {s.rt.logs.map((l, i) => <div key={i} className={`whitespace-pre-wrap break-words ${shownLogs.has(l) ? '' : 'lab-log-in'}`}><span className={color(l.level)}>{l.level.padEnd(5)}</span> {l.event && <span className="text-slate-500">[{l.event}] </span>}{l.where && l.where !== 'runtime' && <span className="text-sky-300">{l.where}: </span>}{l.msg}</div>)}
     </div>
   )
 }

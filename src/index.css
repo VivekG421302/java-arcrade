@@ -256,6 +256,9 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 .lab-dot-down { animation: lab-dot-blink 1s ease-in-out infinite; }
 @keyframes lab-dot-ring { 0% { box-shadow: 0 0 0 0 var(--lab-dot); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
 @keyframes lab-dot-blink { 50% { opacity: 0.25; } }
+/* new log lines */
+.lab-log-in { animation: lab-log-in 0.35s ease-out; }
+@keyframes lab-log-in { from { opacity: 0; transform: translateX(-16px); } }
 @keyframes lab-wait { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) {
   .lab-active, .lab-active.lab-fail { animation: none; box-shadow: 0 0 0 2px var(--lab-glow); }
@@ -265,5 +268,5 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
   .lab-msg-out { display: none; }
   .lab-row-new, .lab-row-changed { animation: none; }
   .lab-row-gone { display: none; }
-  .lab-dot-up, .lab-dot-slow, .lab-dot-down { animation: none; }
+  .lab-dot-up, .lab-dot-slow, .lab-dot-down, .lab-log-in { animation: none; }
 }
