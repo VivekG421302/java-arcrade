@@ -51,7 +51,7 @@ export default function StepBar() {
       )}
       <div role="status" aria-live="polite">
         {fb && fbVisible && (
-          <p className={`mt-2 flex items-start gap-1.5 rounded-md p-2 text-[13px] leading-snug ${fb.kind === 'fail' ? 'bg-rose-50 text-rose-900 dark:bg-rose-400/10 dark:text-rose-200' : 'bg-emerald-50 text-emerald-900 dark:bg-emerald-400/10 dark:text-emerald-200'}`}>
+          <p key={fb.at} className={`mt-2 flex items-start gap-1.5 rounded-md p-2 text-[13px] leading-snug ${fb.kind === 'fail' ? 'dvx-fail bg-rose-50 text-rose-900 dark:bg-rose-400/10 dark:text-rose-200' : 'dvx-pass bg-emerald-50 text-emerald-900 dark:bg-emerald-400/10 dark:text-emerald-200'}`}>
             <FbIcon size={15} aria-hidden className="mt-0.5 shrink-0" />{fb.text}
           </p>
         )}

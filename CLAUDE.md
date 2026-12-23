@@ -33,7 +33,7 @@ npm run verify:diagrams # every ```diagram / ```sequence block in every roadmap 
 
 ## DevOps Mastery module (`src/courses/devops/`)
 
-Practical-zone animations (`dvx-*` classes at the end of index.css, each with a reduced-motion override): TopologyMap moves dots on live links, blinks broken ones and flashes a node whose badge changed. TerminalPane prints new output line by line.
+Practical-zone animations (`dvx-*` classes at the end of index.css, each with a reduced-motion override): TopologyMap moves dots on live links, blinks broken ones and flashes a node whose badge changed. TerminalPane prints new output line by line. StepBar pops on a pass and shakes on a miss.
 
 Course: "Full-Stack Deployment & DevOps Mastery: Spring Boot + PostgreSQL/MySQL". Source of truth is `fullstack-devops-mastery-spec.md` (8 stages, each with Imagine card, diagrams, labs, chaos labs, pain-point table, unlock gate). Routes: `/devops` (hub), `/devops/stage/:n`. Entry points: the course switcher and a link on the Landing page.
 

@@ -289,3 +289,10 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 .dvx-line { animation: dvx-line 0.25s ease-out both; }
 @keyframes dvx-line { from { opacity: 0; transform: translateX(-8px); } }
 @media (prefers-reduced-motion: reduce) { .dvx-line { animation: none; } }
+
+/* DevOps step feedback: a pass pops in, a miss shakes */
+.dvx-pass { animation: dvx-pass 0.5s ease-out; }
+.dvx-fail { animation: dvx-fail 0.45s ease-in-out; }
+@keyframes dvx-pass { from { opacity: 0; transform: scale(0.92); } 60% { transform: scale(1.03); } }
+@keyframes dvx-fail { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .dvx-pass, .dvx-fail { animation: none; } }
