@@ -42,7 +42,9 @@ export interface App {
 }
 /** One record inside a batch job instance. `failures` holds one BatchError per step the record failed in, in step order. */
 interface BatchRecord { payload: unknown; vars: Record<string, unknown>; failures: Record<string, unknown>; counted: boolean; stepsDone: number }
-interface Ev { payload: unknown; mediaType: string; attributes: unknown; vars: Record<string, unknown>; correlationId: string; error?: MuleErr; batch?: BatchRecord }
+interface Ev { payload: unknown; mediaType: string; attributes: unknown; vars: Record<string, unknown>; correlationId: string; error?: MuleErr; batch?: BatchRecord
+  /** The payload, when it is a String that a script wrote as `output application/json`: on the way out it is a quoted JSON string. */
+  jsonText?: string }
 
 export class MuleErr extends Error {
   constructor(public type: string, public description: string, public children: MuleErr[] = []) { super(description) }
@@ -306,6 +308,8 @@ const snap = (e: Ev): Snap => ({ payload: clone(e.payload), vars: clone(e.vars),
 const THREAD: Record<string, string> = { 'ee:transform': 'cpuIntensive', 'http:request': 'io', 'file:read': 'io', 'file:write': 'io', 'file:move': 'io', 'file:delete': 'io', 'os:store': 'io', 'os:retrieve': 'io', 'os:contains': 'io', 'os:remove': 'io', 'anypoint-mq:publish': 'io', 'anypoint-mq:ack': 'io', 'anypoint-mq:nack': 'io', 'db:select': 'io', 'db:insert': 'io', 'db:update': 'io', 'db:delete': 'io', 'db:bulk-insert': 'io', 'db:bulk-update': 'io', 'db:bulk-delete': 'io' }
 const short = (s: string, n = 48) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const mimeOf = (path: string) => (/\.csv$/i.test(path) ? 'application/csv' : /\.json$/i.test(path) ? 'application/json' : 'text/plain')
+// docs (DataWeave JSON format): values map one to one, so a String written as JSON keeps its quotes
+const isJsonText = (v: unknown, ev: Ev) => typeof v === 'string' && v === ev.jsonText && /json/.test(ev.mediaType)
 const ser = (v: unknown) => (v === null || v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v))
 const newId = () => Math.random().toString(16).slice(2, 10)
 
@@ -532,7 +536,7 @@ export class Runtime {
         if (sa) out.push({ kind: 'attributes', r: this.dw(this.eeScript(sa.text.trim()), ev, c, sa) })
         for (const v of n.children.find((x) => x.name === 'ee:variables')?.children ?? []) if (v.name === 'ee:set-variable') out.push({ kind: 'var', name: v.attrs.variableName, r: this.dw(this.eeScript(v.text.trim()), ev, c, v) })
         for (const o of out) {
-          if (o.kind === 'payload') { if (/json/.test(o.r.mime)) { ev.payload = o.r.value; ev.mediaType = 'application/json' } else { ev.payload = o.r.output; ev.mediaType = o.r.mime } }
+          if (o.kind === 'payload') { if (/json/.test(o.r.mime)) { ev.payload = o.r.value; ev.mediaType = 'application/json'; ev.jsonText = typeof o.r.value === 'string' ? o.r.value : undefined } else { ev.payload = o.r.output; ev.mediaType = o.r.mime } }
           else if (o.kind === 'attributes') ev.attributes = o.r.value
           else ev.vars[o.name!] = /json/.test(o.r.mime) ? o.r.value : o.r.output
         }
@@ -638,8 +642,9 @@ export class Runtime {
         const bn = n.children.find((x) => x.name === 'anypoint-mq:body'), pn = n.children.find((x) => x.name === 'anypoint-mq:user-properties')
         const body = bn ? this.exprText(bn, ev, c) : ev.payload
         const props = (pn ? this.exprText(pn, ev, c) : {}) as Record<string, unknown>
-        const text = typeof body === 'string' ? body : body === null || body === undefined ? '' : JSON.stringify(body)
-        const ct = bn ? (typeof body === 'string' ? 'text/plain' : 'application/json') : ev.mediaType
+        const quoted = isJsonText(body, ev)
+        const text = quoted ? JSON.stringify(body) : typeof body === 'string' ? body : body === null || body === undefined ? '' : JSON.stringify(body)
+        const ct = quoted ? 'application/json' : bn ? (typeof body === 'string' ? 'text/plain' : 'application/json') : ev.mediaType
         const id = this.mq(() => this.broker.publish(dest, text, ct, props && typeof props === 'object' ? props : {}, a.messageGroupId ? ser(this.expr(a.messageGroupId, ev, c, n)) : undefined, a.messageId ? ser(this.expr(a.messageId, ev, c, n)) : undefined))
         this.log(c, ev, 'INFO', `Published message ${id} to the queue '${dest}'`, n.path ?? '')
         ev.attributes = { messageId: id }; break // an operation replaces the attributes; the payload stays
@@ -665,7 +670,8 @@ export class Runtime {
       }
       case 'file:write': {
         const p = this.filePath(n, ser(this.expr(a.path, ev, c, n))), cn = n.children.find((x) => x.name === 'file:content')
-        const content = ser(cn ? this.exprText(cn, ev, c) : ev.payload)
+        const out = cn ? this.exprText(cn, ev, c) : ev.payload
+        const content = isJsonText(out, ev) ? JSON.stringify(out) : ser(out)
         this.server.write(p, a.mode === 'APPEND' ? (this.server.read(p) ?? '') + content : content); break
       }
       case 'file:move': {
@@ -793,7 +799,7 @@ export class Runtime {
         const hn = respNode.children.find((x) => x.name === 'http:headers'); if (hn) hdrs = (this.exprText(hn, ev, c) ?? {}) as Record<string, unknown>
       }
     } catch (e) { if (e instanceof MuleErr) { status = 500; body = { message: e.description } } else throw e }
-    const text = typeof body === 'string' ? body : body === null || body === undefined ? '' : JSON.stringify(body)
+    const text = !err && isJsonText(body, ev) ? JSON.stringify(body) : typeof body === 'string' ? body : body === null || body === undefined ? '' : JSON.stringify(body)
     const resHeaders: Record<string, string> = { 'content-type': typeof body === 'string' ? (ev.mediaType.startsWith('application/') || ev.mediaType.startsWith('text/') ? ev.mediaType : 'text/plain') : 'application/json', 'content-length': String(text.length), 'x-correlation-id': ev.correlationId }
     for (const [k, v] of Object.entries(hdrs)) resHeaders[k.toLowerCase()] = ser(v)
     Object.assign(resHeaders, policyHeaders)

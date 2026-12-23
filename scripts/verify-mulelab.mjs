@@ -870,10 +870,17 @@ if (E.LABS) {
   one('<flow name="a"><http:listener config-ref="L" path="/a" allowedMethods="POST"/><set-payload value="#[payload.name]"/></flow>', (rt) => {
     eq(JSON.parse(post(rt, '/a', [{ name: 'Arg' }, { name: 'Japan' }]).body), ['Arg', 'Japan'], 'row 46: a single-value selector on an array applies to every element and returns an array')
   })
-  // 44: the lab writes a String as raw text under output application/json (docs: a JSON String is quoted); the row says so, so this check marks the known gap
-  one('<flow name="a"><http:listener config-ref="L" path="/a" allowedMethods="POST"/><ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0\noutput application/json\n---\n\'{"a": "\' ++ payload.a ++ \'"}\']]></ee:set-payload></ee:message></ee:transform></flow>', (rt) => {
-    eq(post(rt, '/a', { a: 'b' }).body, '{"a": "b"}', 'row 44: the lab sends the String raw (a known gap, written in the row and in CLAUDE.md)')
+  // 44: a String under output application/json is a quoted JSON string (docs: JSON values map one to one)
+  const asJson = (expr) => `<ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0\noutput application/json\n---\n${expr}]]></ee:set-payload></ee:message></ee:transform>`
+  const lf = (body) => `<flow name="a"><http:listener config-ref="L" path="/a" allowedMethods="POST"/>${body}</flow>`
+  one(lf(asJson(`'{"a": "' ++ payload.a ++ '"}'`)), (rt) => {
+    const r = post(rt, '/a', { a: 'b' })
+    eq([r.body, JSON.parse(r.body)], [JSON.stringify('{"a": "b"}'), '{"a": "b"}'], 'row 44: a String written as JSON is sent quoted, not as an object')
   })
+  one(lf(asJson(`{ a: payload.a }`)), (rt) => eq(JSON.parse(post(rt, '/a', { a: 'b' }).body), { a: 'b' }, 'row 44: building the object gives an object'))
+  one(lf(asJson(`'x'`) + '<logger message="#[payload]"/>'), (rt) => eq(post(rt, '/a', {}).body, '"x"', 'row 44: the quotes stay after a logger'))
+  one(lf(`<set-payload value='{"a":1}' mimeType="application/json"/>`), (rt) => eq(post(rt, '/a', {}).body, '{"a":1}', 'row 44: literal JSON text is not quoted again'))
+  one(lf(asJson(`'x'`) + '<set-payload value="plain"/>'), (rt) => eq(post(rt, '/a', {}).body, 'plain', 'row 44: a later plain payload is not quoted'))
 }
 
 // ---- 13. Part 4 of the course (production scenarios): every block is deployed and what the text claims is run
