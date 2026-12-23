@@ -1160,5 +1160,16 @@ if (E.LABS) {
   eq(step([run]), { fx: [], gone: [] }, 'queues: a delivery is shown once')
 }
 
+// ---- 16. what the Database tab animates
+{
+  const { Database, snapDb, diffDb } = E
+  const db = new Database({ t: { columns: ['id', 'v'], pk: 'id', rows: [{ id: 1, v: 'a' }, { id: 2, v: 'b' }] } })
+  const before = snapDb(db)
+  eq(diffDb(before, snapDb(db)).size, 0, 'rows: nothing changed, nothing animates')
+  db.run("UPDATE t SET v = 'z' WHERE id = 1"); db.run('DELETE FROM t WHERE id = 2'); db.run("INSERT INTO t (id, v) VALUES (3, 'c')")
+  const c = diffDb(before, snapDb(db)).get('t')
+  eq([[...c.inserted], [...c.updated], c.deleted], [['3'], ['1'], [{ id: 2, v: 'b' }]], 'rows: insert, update and delete are told apart')
+}
+
 console.log(`${bad ? 'FAILED' : 'All'} ${checks} checks ${bad ? `(${bad} failed)` : 'passed ✓'}${labCount ? ` (${labCount} labs)` : ''}`)
 process.exit(bad ? 1 : 0)

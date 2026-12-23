@@ -1,6 +1,6 @@
 import { Play, Power, RotateCcw } from 'lucide-react'
-import { useState } from 'react'
-import { DbError, type DbRow, type DbValue } from '../engine'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { DbError, diffDb, drawnDb, rowKey, snapDb, type Database as Db, type DbRow, type DbValue, type TableChanges } from '../engine'
 import { resetDb, save, type Session } from './session'
 
 const b = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-slate-300 px-3 text-xs font-medium hover:bg-slate-100 dark:border-white/15 dark:hover:bg-white/10'
@@ -9,13 +9,34 @@ const cell = (v: DbValue) => (v === null ? 'NULL' : String(v))
 const th = 'whitespace-nowrap border-b border-slate-200 px-2 py-1 text-left text-[11px] font-semibold text-slate-500 dark:border-white/10'
 const td = 'whitespace-nowrap border-b border-slate-100 px-2 py-1 font-mono text-[11.5px] dark:border-white/5'
 
-function Grid({ columns, rows, pk }: { columns: string[]; rows: DbRow[]; pk?: string }) {
-  if (!rows.length) return <p className="px-1 py-1.5 text-xs text-slate-400">No rows.</p>
+function useRowChanges(db: Db) {
+  const [changes, setChanges] = useState<Map<string, TableChanges> | null>(null)
+  // rows are changed in place, so compare after every render
+  useLayoutEffect(() => {
+    const next = snapDb(db), c = diffDb(drawnDb.get(db) ?? next, next)
+    drawnDb.set(db, next)
+    if (c.size) setChanges(c)
+  })
+  useEffect(() => {
+    if (!changes) return
+    const t = window.setTimeout(() => setChanges(null), 2000)
+    return () => window.clearTimeout(t)
+  }, [changes])
+  return changes
+}
+
+function Grid({ columns, rows, pk, changes }: { columns: string[]; rows: DbRow[]; pk?: string; changes?: TableChanges }) {
+  const gone = changes?.deleted ?? []
+  const fx = (r: DbRow) => (!pk ? '' : changes?.inserted.has(rowKey(r, pk)) ? 'lab-row-new' : changes?.updated.has(rowKey(r, pk)) ? 'lab-row-changed' : '')
+  if (!rows.length && !gone.length) return <p className="px-1 py-1.5 text-xs text-slate-400">No rows.</p>
   return (
     <div className="overflow-x-auto">
       <table className="min-w-full border-collapse">
         <thead><tr>{columns.map((c) => <th key={c} scope="col" className={th}>{c}{c === pk ? ' (key)' : ''}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}>{columns.map((c) => <td key={c} className={td}>{cell(r[c])}</td>)}</tr>)}</tbody>
+        <tbody>
+          {rows.map((r, i) => <tr key={i} className={fx(r)}>{columns.map((c) => <td key={c} className={td}>{cell(r[c])}</td>)}</tr>)}
+          {gone.map((r, i) => <tr key={`gone-${i}`} aria-hidden className="lab-row-gone">{columns.map((c) => <td key={c} className={`${td} line-through`}>{cell(r[c])}</td>)}</tr>)}
+        </tbody>
       </table>
     </div>
   )
@@ -33,6 +54,7 @@ export function Database({ s, bump }: { s: Session; bump: () => void }) {
     } catch (e) { setOut({ ok: false, text: e instanceof DbError ? `${e.type}: ${e.message}` : (e as Error).message }) }
     db.log.length = mark; save(s); bump()
   }
+  const changes = useRowChanges(db)
   const history = [...db.log].reverse().slice(0, 12)
   const names = Object.keys(db.tables)
   return (
@@ -48,7 +70,7 @@ export function Database({ s, bump }: { s: Session; bump: () => void }) {
         return (
           <section key={n} aria-label={`Table ${n}`} className="rounded-lg border border-slate-200 p-2.5 dark:border-white/10">
             <div className="flex flex-wrap items-center gap-x-2"><span className="font-mono text-[12.5px] font-semibold">{n}</span><span className="text-[11px] text-slate-500">{t.rows.length} row{t.rows.length === 1 ? '' : 's'} · primary key {t.pk}</span></div>
-            <Grid columns={t.columns} rows={t.rows} pk={t.pk} />
+            <Grid columns={t.columns} rows={t.rows} pk={t.pk} changes={changes?.get(n)} />
           </section>
         )
       })}

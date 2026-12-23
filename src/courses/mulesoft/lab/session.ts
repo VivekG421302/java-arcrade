@@ -1,4 +1,4 @@
-import { Apim, CloudHub, compileApp, Database, type CloudState, Runtime, Shell, Vfs, type App, type FileRun, type HttpResult, type MqRun, type Problem, makeProject, makeServer } from '../engine'
+import { Apim, CloudHub, compileApp, Database, type CloudState, Runtime, Shell, Vfs, type App, type FileRun, type HttpResult, type MqRun, type Problem, makeProject, makeServer, drawnDb, snapDb } from '../engine'
 import { HOME, type Lab } from '../labs'
 
 export interface CheckResult { ok: boolean; msg: string }
@@ -31,6 +31,7 @@ export function createSession(lab: Lab, notify: () => void): Session {
   local ??= makeProject(lab); server ??= makeServer(lab)
   const apim = new Apim(saved.apim ?? lab.apim)
   const db = new Database(saved.db ?? cloneDb(lab))
+  drawnDb.set(db, snapDb(db))   // the Database tab animates changes from here on
   const rt = new Runtime(lab.queues, apim, db, new CloudHub(lab.cloud, saved.cloud))
   const s = {
     lab, local, server, rt, apim, db, term: [{ t: 'out', s: `Lab terminal for "${lab.title}". Type help to see the commands.` }], transfer: [], last: null, checks,

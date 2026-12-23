@@ -184,7 +184,7 @@ src/courses/mulesoft/
     index.ts           re-exports (the verifier imports this)
   lab/                 UI: LabPage (layout), Editor, FlowCanvas, Trace, Panels (Guide, Request, Logs, Systems), Queues, ApiManager, Database, Terminal, Transfer, session.ts, presets.ts
                        replay.ts: useReplay (step-by-step replay on FlowCanvas; auto-plays a run once; `mulelab:anim`; independent of the Trace selection).
-                       Queues.tsx animates the difference since it was last drawn (pure in engine/queue-diff.ts, section 15).
+                       Queues.tsx animates the difference since it was last drawn (pure in engine/queue-diff.ts, section 15); Database.tsx does the same for rows (engine/db-diff.ts, section 16; session.ts records the starting state).
                        Timing is pure in engine/replay-timing.ts (verify:mule section 14); keyframes `lab-*` are at the end of index.css, each with a reduced-motion override
 src/lib/dataweave.ts   interpreter used by BOTH the IDE and the runtime (`runDataWeave(script, bindings)`)
 scripts/verify-mulelab.mjs  verify-dataweave.mjs  check-diagrams.mjs
