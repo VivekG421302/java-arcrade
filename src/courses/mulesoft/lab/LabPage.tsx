@@ -53,6 +53,13 @@ export default function LabPage() {
 
   const state = s.rt.state
   const chip = state === 'STARTED' ? { t: 'Running on :8081', c: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' } : state === 'FAILED' ? { t: 'Deploy failed', c: 'bg-red-500/20 text-red-700 dark:text-red-300' } : { t: 'Stopped', c: 'bg-slate-500/20 text-slate-600 dark:text-slate-300' }
+  // a short pop when the chip changes; deploying is instant here, so there is no "deploying" state to show
+  const chipEl = useRef<HTMLSpanElement>(null), chipWas = useRef(chip.t)
+  useEffect(() => {
+    if (chipWas.current === chip.t) return
+    chipWas.current = chip.t
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) chipEl.current?.animate([{ transform: 'scale(0.85)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 450, easing: 'ease-out' })
+  }, [chip.t])
   const errLines = new Set(s.problems.filter((p) => p.file === s.active).map((p) => p.line))
   const btn = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-sm font-semibold'
   const pane = 'min-h-0 overflow-auto'
@@ -66,7 +73,7 @@ export default function LabPage() {
       <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2 dark:border-white/10">
         <Link to="/" aria-label="Back to the MuleSoft course" data-tip="Back to the course" data-tip-start="" className="grid h-11 w-11 place-items-center rounded-md hover:bg-slate-100 dark:hover:bg-white/10"><ArrowLeft size={18} aria-hidden /></Link>
         <FlaskConical size={18} className="text-sky-500" aria-hidden /><h1 className="text-base font-bold">Mule Lab</h1>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${chip.c}`} role="status">{chip.t}</span>
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${chip.c}`} role="status" ref={chipEl}>{chip.t}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <button type="button" onClick={doDeploy} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-500`}><Play size={15} aria-hidden /> Deploy</button>
           <button type="button" onClick={() => { s.rt.stop(); bump() }} disabled={state !== 'STARTED'} className={`${btn} border border-slate-300 disabled:opacity-40 dark:border-white/20`}><Square size={14} aria-hidden /> Stop</button>
