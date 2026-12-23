@@ -1,6 +1,7 @@
 import { Clock, Send } from 'lucide-react'
-import { useState } from 'react'
-import type { MqMsg, MqQueue, MqRun } from '../engine'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { diffQueues, emptySnap } from '../engine'
+import type { Broker, MqMsg, MqQueue, MqRun, QueueChanges, QueueFx, QueueSnap } from '../engine'
 import type { Session } from './session'
 
 const b = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-slate-300 px-3 text-xs font-medium hover:bg-slate-100 dark:border-white/15 dark:hover:bg-white/10'
@@ -8,10 +9,34 @@ const field = 'min-h-[44px] w-full rounded-md border border-slate-300 bg-white p
 const short = (s: string, n = 56) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const secs = (ms: number) => (ms >= 60_000 ? `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s` : `${Math.round(ms / 1000)} s`)
 
-function Msg({ m, q, now }: { m: MqMsg; q: MqQueue; now: number }) {
+/** What was on screen last time, per broker: it survives leaving the tab, so the next visit animates what happened meanwhile. */
+const drawn = new WeakMap<Broker, QueueSnap>()
+
+function useQueueChanges(br: Broker, runs: MqRun[]) {
+  const [changes, setChanges] = useState<QueueChanges | null>(null)
+  const last = useRef<Broker | null>(null)
+  // the broker mutates its queues in place, so compare after every render
+  useLayoutEffect(() => {
+    const { next, changes: c } = diffQueues(drawn.get(br) ?? emptySnap(), [...br.queues.values()], runs)
+    drawn.set(br, next)
+    if (c.fx.size || c.gone.length) setChanges(c)
+    else if (last.current !== br) setChanges(null)
+    last.current = br
+  })
+  useEffect(() => {
+    if (!changes) return
+    const t = window.setTimeout(() => setChanges(null), 2000)
+    return () => window.clearTimeout(t)
+  }, [changes])
+  return changes
+}
+
+const FX: Record<QueueFx, string> = { enter: 'lab-msg-in', dlq: 'lab-msg-dlq', change: 'lab-msg-flash' }
+
+function Msg({ m, q, now, fx }: { m: MqMsg; q: MqQueue; now: number; fx?: QueueFx }) {
   const inflight = m.state === 'inflight'
   return (
-    <li className="rounded border border-slate-200 px-2 py-1.5 dark:border-white/10">
+    <li className={`rounded border border-slate-200 px-2 py-1.5 dark:border-white/10 ${fx ? FX[fx] : ''}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <span className="font-mono text-[11.5px] font-semibold">{m.id}</span>
         <span className={`rounded px-1.5 text-[11px] font-medium ${inflight ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200' : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200'}`}>{inflight ? 'in flight' : 'in queue'}</span>
@@ -35,6 +60,7 @@ export function Queues({ s, bump, open }: { s: Session; bump: () => void; open: 
     s.rt.pump(); bump()
   }
   const wait = (ms: number) => { s.rt.advance(ms); bump() }
+  const changes = useQueueChanges(br, s.rt.mqLog)
   const history = [...s.rt.mqLog].reverse().slice(0, 10)
   const show = (r: MqRun) => { s.last = { kind: 'mq', label: `${r.queue} ${r.messageId}`, res: r }; bump(); open() }
   if (!qs.length) return <p className="p-3 text-xs text-slate-500">This lab has no Anypoint MQ queues.</p>
@@ -49,6 +75,7 @@ export function Queues({ s, bump, open }: { s: Session; bump: () => void; open: 
       </div>
       {qs.map((q) => {
         const n = br.count(q.name), isDlq = qs.some((x) => x.dlq === q.name)
+        const left = changes?.gone.filter((g) => g.queue === q.name).slice(-3) ?? []
         return (
           <section key={q.name} aria-label={q.name} className="rounded-lg border border-slate-200 p-2.5 dark:border-white/10">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -58,7 +85,9 @@ export function Queues({ s, bump, open }: { s: Session; bump: () => void; open: 
             </div>
             {q.dlq && <div className="text-[11px] text-slate-500">Dead-letter queue {q.dlq}{q.maxDeliveries ? `, a message moves there after ${q.maxDeliveries} deliveries without an ack` : ''} · acknowledgement timeout {secs(q.ackTimeoutMs)}</div>}
             {!q.dlq && !isDlq && <div className="text-[11px] text-slate-500">No dead-letter queue · acknowledgement timeout {secs(q.ackTimeoutMs)}</div>}
-            <ul className="mt-1.5 space-y-1">{q.msgs.length === 0 ? <li className="text-xs text-slate-400">Empty.</li> : q.msgs.map((m) => <Msg key={m.id} m={m} q={q} now={br.now} />)}</ul>
+            <ul className="mt-1.5 space-y-1">{q.msgs.length === 0 ? <li className="text-xs text-slate-400">Empty.</li> : q.msgs.map((m) => <Msg key={m.id} m={m} q={q} now={br.now} fx={changes?.fx.get(m.id)} />)}
+              {left.map((g) => <li key={`gone-${g.id}`} aria-hidden className="lab-msg-out overflow-hidden rounded border border-dashed border-emerald-500/60 px-2 py-1.5 text-[11.5px] text-emerald-700 [overflow-wrap:anywhere] dark:text-emerald-300"><span className="font-mono">{g.id}</span> left the queue</li>)}
+            </ul>
           </section>
         )
       })}

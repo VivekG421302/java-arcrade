@@ -234,9 +234,20 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 .lab-token { transition: transform 0.25s ease, background-color 0.25s; box-shadow: 0 0 8px 2px rgb(14 165 233 / 0.6); }
 @keyframes lab-pulse { 0%, 100% { box-shadow: 0 0 0 2px var(--lab-glow); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--lab-glow) 45%, transparent); } }
 @keyframes lab-shake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+/* queue messages: arriving, moving to the dead-letter queue, changing state, leaving */
+.lab-msg-in { animation: lab-msg-in 0.5s ease-out; }
+.lab-msg-dlq { animation: lab-msg-dlq 1.4s ease-out; }
+.lab-msg-flash { animation: lab-msg-flash 1s ease-out; }
+.lab-msg-out { animation: lab-msg-out 1.9s ease-in forwards; }
+@keyframes lab-msg-in { from { opacity: 0; transform: translateX(-24px); } }
+@keyframes lab-msg-dlq { from { opacity: 0; transform: translateY(-24px); } 35% { opacity: 1; transform: none; background-color: rgb(239 68 68 / 0.35); box-shadow: 0 0 0 2px rgb(239 68 68); } }
+@keyframes lab-msg-flash { from { background-color: rgb(245 158 11 / 0.35); box-shadow: 0 0 0 2px rgb(245 158 11); } }
+@keyframes lab-msg-out { 0% { opacity: 0; } 15%, 60% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(32px); } }
 @keyframes lab-wait { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) {
   .lab-active, .lab-active.lab-fail { animation: none; box-shadow: 0 0 0 2px var(--lab-glow); }
   .lab-wait { animation: none; }
   .lab-token { transition: none; }
+  .lab-msg-in, .lab-msg-dlq, .lab-msg-flash { animation: none; }
+  .lab-msg-out { display: none; }
 }

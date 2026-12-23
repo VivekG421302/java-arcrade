@@ -1144,5 +1144,21 @@ if (E.LABS) {
   ok(r.steps.every((_, i) => ownMs(r.steps, i) >= 0 && ownMs(r.steps, i) <= r.ms), 'replay: a real run has sensible own times')
 }
 
+// ---- 15. what the Queues tab animates
+{
+  const { diffQueues, emptySnap, Broker } = E
+  const br = new Broker([{ name: 'q', type: 'standard', dlq: 'd', maxDeliveries: 1, ackTimeoutMs: 1000 }, { name: 'd', type: 'standard' }])
+  let snap = emptySnap()
+  const step = (runs = []) => { const r = diffQueues(snap, [...br.queues.values()], runs); snap = r.next; return { fx: [...r.changes.fx.values()], gone: r.changes.gone.map((g) => g.queue) } }
+  br.publish('q', 'a', 'text/plain'); eq(step(), { fx: ['enter'], gone: [] }, 'queues: a new message enters')
+  eq(step(), { fx: [], gone: [] }, 'queues: nothing changed, nothing animates')
+  br.next(br.queues.get('q')); eq(step(), { fx: ['change'], gone: [] }, 'queues: a delivery flashes the message')
+  br.advance(2000); eq(step(), { fx: ['dlq'], gone: [] }, 'queues: the last failed delivery drops it into the dead-letter queue')
+  br.queues.get('d').msgs.length = 0; eq(step(), { fx: [], gone: ['d'] }, 'queues: a removed message leaves its queue')
+  const run = { queue: 'q', messageId: 'never-seen' }
+  eq(step([run]), { fx: [], gone: ['q'] }, 'queues: a message delivered and removed between two drawings still leaves')
+  eq(step([run]), { fx: [], gone: [] }, 'queues: a delivery is shown once')
+}
+
 console.log(`${bad ? 'FAILED' : 'All'} ${checks} checks ${bad ? `(${bad} failed)` : 'passed ✓'}${labCount ? ` (${labCount} labs)` : ''}`)
 process.exit(bad ? 1 : 0)
