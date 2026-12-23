@@ -28,6 +28,14 @@ export default function TerminalPane({ tabId, visible }: { tabId: number; visibl
   const hidx = useRef(-1)
   const seenDraft = useRef(sim.draftSeq)
   const hold = tab?.hold ?? null
+  // lines that were already there do not move; new output is printed line by line
+  const shown = useRef(new WeakSet<TermLine>(tab?.lines ?? []))
+  const [, setSettled] = useState(0)
+  useEffect(() => {
+    if (!tab?.lines.some((l) => !shown.current.has(l))) return
+    const t = setTimeout(() => { tab.lines.forEach((l) => shown.current.add(l)); setSettled((n) => n + 1) }, 900)
+    return () => clearTimeout(t)
+  })
 
   useEffect(() => { const b = box.current; if (b) b.scrollTop = b.scrollHeight }, [tab?.lines.length, hold])
   useEffect(() => {
@@ -70,16 +78,20 @@ export default function TerminalPane({ tabId, visible }: { tabId: number; visibl
   }
   const holdKey = (e: React.KeyboardEvent) => { if (e.ctrlKey && e.key.toLowerCase() === 'c') { e.preventDefault(); sim.interrupt(tabId) } }
   const prompt = sim.prompt(tab)
+  let fresh = 0
 
   return (
     <div className={`relative flex min-h-0 flex-1 flex-col bg-[#0b0d11] ${visible ? '' : 'hidden'}`} onKeyDown={hold ? holdKey : undefined} tabIndex={hold ? 0 : -1}
       onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus() }}>
       <div ref={box} role="log" aria-live="off" aria-label="Terminal output" className="min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-[12.5px] leading-[1.45]">
-        {tab.lines.map((l, i) => (
-          <div key={i} className={`whitespace-pre-wrap break-words ${lineClass[l.t]}`}>
-            {l.t === 'cmd' ? <><span className="text-emerald-400">{l.prompt}</span>{l.s}</> : <Ansi text={l.s || ' '} />}
-          </div>
-        ))}
+        {tab.lines.map((l, i) => {
+          const delay = shown.current.has(l) ? null : Math.min(fresh++, 12) * 40
+          return (
+            <div key={i} style={delay === null ? undefined : { animationDelay: `${delay}ms` }} className={`whitespace-pre-wrap break-words ${lineClass[l.t]} ${delay === null ? '' : 'dvx-line'}`}>
+              {l.t === 'cmd' ? <><span className="text-emerald-400">{l.prompt}</span>{l.s}</> : <Ansi text={l.s || ' '} />}
+            </div>
+          )
+        })}
         {hold ? (
           <div className="mt-1 flex items-center gap-3 text-amber-300">
             <span className="animate-pulse" aria-hidden>▍</span><span>{hold.label} is running. Press Ctrl+C to stop.</span>

@@ -284,3 +284,8 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
   .dvx-flow { display: none; }
   .dvx-broken, .dvx-node { animation: none; }
 }
+
+/* DevOps terminal: new output prints line by line */
+.dvx-line { animation: dvx-line 0.25s ease-out both; }
+@keyframes dvx-line { from { opacity: 0; transform: translateX(-8px); } }
+@media (prefers-reduced-motion: reduce) { .dvx-line { animation: none; } }
