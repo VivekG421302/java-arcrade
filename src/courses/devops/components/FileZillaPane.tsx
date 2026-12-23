@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, FileText, Folder, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { base, humanSize, join, parent, modeString } from '../engine/fs'
 import { keyChoices, listing, sftpConnect, sftpDelete, sftpDisconnect, sftpRename, sftpTransfer, type Side, type SftpLog } from '../engine/sftpGui'
@@ -23,9 +23,31 @@ interface PaneProps {
   say: (l: SftpLog[]) => void
 }
 
+/** Names that just arrived or were overwritten in the folder on screen. Opening another folder is not an arrival. */
+function useArrived(dir: string, rows: { name: string; size: number; mtime: unknown }[] | null) {
+  const seen = useRef<{ dir: string; files: Map<string, string> } | null>(null)
+  const [arrived, setArrived] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (!rows) { seen.current = null; return }
+    const files = new Map(rows.map((r) => [r.name, `${r.size}|${String(r.mtime)}`]))
+    const was = seen.current
+    seen.current = { dir, files }
+    if (!was || was.dir !== dir) return
+    const c = [...files].filter(([n, v]) => was.files.get(n) !== v).map(([n]) => n)
+    if (c.length) setArrived(new Set(c))
+  })
+  useEffect(() => {
+    if (!arrived.size) return
+    const t = setTimeout(() => setArrived(new Set()), 2000)
+    return () => clearTimeout(t)
+  }, [arrived])
+  return arrived
+}
+
 function Pane({ side, w, connected, dir, setDir, sel, setSel, transfer, say }: PaneProps) {
   const rows = side === 'remote' && !connected ? null : listing(w, side, dir)
   const [draft, setDraft] = useState(dir)
+  const arrived = useArrived(dir, rows)
   useEffect(() => setDraft(dir), [dir])
   const go = (p: string) => { if (w.fs[side][p]?.type === 'dir') { setDir(p); setDraft(p); setSel(null) } else say([{ kind: 'Error', s: `Failed to retrieve directory listing for ${p}` }]) }
   return (
@@ -48,7 +70,7 @@ function Pane({ side, w, connected, dir, setDir, sel, setSel, transfer, say }: P
                 return (
                   <tr key={r.name} draggable={r.type === 'file'} onDragStart={(e) => { e.dataTransfer.setData('application/x-ftp', JSON.stringify({ side, path, type: r.type })) }}
                     onClick={() => setSel({ side, path, type: r.type })} onDoubleClick={() => (r.type === 'dir' ? go(path) : transfer({ side, path, type: r.type }, side === 'local' ? 'remote' : 'local'))}
-                    aria-selected={picked} className={`cursor-pointer ${picked ? 'bg-sky-100 dark:bg-sky-400/15' : 'hover:bg-slate-100 dark:hover:bg-white/5'}`}>
+                    aria-selected={picked} className={`cursor-pointer ${arrived.has(r.name) ? 'dvx-arrived' : ''} ${picked ? 'bg-sky-100 dark:bg-sky-400/15' : 'hover:bg-slate-100 dark:hover:bg-white/5'}`}>
                     <td className="px-2 py-1.5"><button type="button" onClick={() => setSel({ side, path, type: r.type })} className="flex min-h-[28px] items-center gap-1.5 text-left">{r.type === 'dir' ? <Folder size={14} aria-hidden className="text-amber-500" /> : <FileText size={14} aria-hidden className="text-slate-500" />}<span className="break-all">{r.name}</span></button></td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{r.type === 'file' ? humanSize(r.size) : ''}</td>
                     <td className="px-2 py-1.5 font-mono">{side === 'remote' ? modeString({ type: r.type, mode: r.mode, owner: r.owner, size: r.size, mtime: r.mtime }) : r.owner}</td>

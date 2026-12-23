@@ -296,3 +296,8 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 @keyframes dvx-pass { from { opacity: 0; transform: scale(0.92); } 60% { transform: scale(1.03); } }
 @keyframes dvx-fail { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 @media (prefers-reduced-motion: reduce) { .dvx-pass, .dvx-fail { animation: none; } }
+
+/* DevOps FileZilla: a file that just arrived lights up */
+.dvx-arrived { animation: dvx-arrived 1.8s ease-out; }
+@keyframes dvx-arrived { from { transform: translateX(-12px); } 0%, 40% { background-color: rgb(16 185 129 / 0.4); } 15% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dvx-arrived { animation: none; } }
