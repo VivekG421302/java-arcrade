@@ -250,6 +250,12 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 @keyframes lab-row-new { 0%, 40% { background-color: rgb(16 185 129 / 0.4); } }
 @keyframes lab-row-changed { 0%, 40% { background-color: rgb(245 158 11 / 0.4); } }
 @keyframes lab-row-gone { 0%, 50% { background-color: rgb(239 68 68 / 0.35); } 100% { opacity: 0; } }
+/* system status dot: a calm ripple when up, a slow one when slow or about to fail, a quick blink when down */
+.lab-dot-up { animation: lab-dot-ring 2.4s ease-out infinite; --lab-dot: rgb(16 185 129 / 0.6); }
+.lab-dot-slow { animation: lab-dot-ring 3.6s ease-out infinite; --lab-dot: rgb(245 158 11 / 0.7); }
+.lab-dot-down { animation: lab-dot-blink 1s ease-in-out infinite; }
+@keyframes lab-dot-ring { 0% { box-shadow: 0 0 0 0 var(--lab-dot); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+@keyframes lab-dot-blink { 50% { opacity: 0.25; } }
 @keyframes lab-wait { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) {
   .lab-active, .lab-active.lab-fail { animation: none; box-shadow: 0 0 0 2px var(--lab-glow); }
@@ -259,4 +265,5 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
   .lab-msg-out { display: none; }
   .lab-row-new, .lab-row-changed { animation: none; }
   .lab-row-gone { display: none; }
+  .lab-dot-up, .lab-dot-slow, .lab-dot-down { animation: none; }
 }

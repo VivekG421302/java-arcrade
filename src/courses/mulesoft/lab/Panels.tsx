@@ -130,7 +130,7 @@ export function Systems({ s, bump }: { s: Session; bump: () => void }) {
       <p className="text-xs text-slate-500">These are the systems your flows call. Break them on purpose and watch how your error handling reacts.</p>
       {s.rt.systems.map((x) => (
         <section key={x.id} className="rounded-lg border border-slate-200 p-2.5 dark:border-white/10" aria-label={x.name}>
-          <div className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${!x.up ? 'bg-red-500' : x.slow || x.failNext ? 'bg-amber-500' : 'bg-emerald-500'}`} aria-hidden />
+          <div className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${!x.up ? 'lab-dot-down bg-red-500' : x.slow || x.failNext ? 'lab-dot-slow bg-amber-500' : 'lab-dot-up bg-emerald-500'}`} aria-hidden />
             <div className="min-w-0 flex-1"><div className="font-semibold">{x.name}</div><div className="font-mono text-[11px] text-slate-500">localhost:{x.port} · {!x.up ? 'DOWN' : x.slow ? 'UP, slow (times out)' : x.failNext ? `UP, next ${x.failNext} call(s) fail` : 'UP'} · {x.calls} call(s)</div></div></div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <button type="button" className={b} onClick={() => { x.up = !x.up; bump() }}>{x.up ? 'Take down' : 'Bring up'}</button>
