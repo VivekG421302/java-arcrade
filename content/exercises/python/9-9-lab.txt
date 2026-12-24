@@ -1,0 +1,28 @@
+id: py-lab-totals
+module: 9
+after: 5
+kind: lab
+title: The totals that vanish
+level: Medium
+@@ task
+The report should print `tea 2`. It fails with `sqlite3.OperationalError: no such column`, and then counts wrongly.
+@@ hint
+Hint 1: compare the column name with the table.
+Hint 2: then check what is being counted.
+Hint 3: the column is `item`, and use `sum(qty)`.
+@@ expect
+tea 2
+@@ starter
+import sqlite3
+db = sqlite3.connect(":memory:")
+db.execute("create table sales (item text, qty int)")
+db.execute("insert into sales values ('tea', 2)")
+for item, n in db.execute("select itm, count(qty) from sales group by itm"):
+    print(item, n)
+@@ solution
+import sqlite3
+db = sqlite3.connect(":memory:")
+db.execute("create table sales (item text, qty int)")
+db.execute("insert into sales values ('tea', 2)")
+for item, n in db.execute("select item, sum(qty) from sales group by item"):
+    print(item, n)

@@ -1,0 +1,31 @@
+id: py-injection
+module: 9
+after: 2
+title: Block an injection
+level: Easy
+@@ task
+This query leaks every row. Rewrite it with a placeholder so it prints `0`.
+@@ hint
+Hint 1: the value must not be glued into the text.
+Hint 2: use `?`.
+Hint 3: `db.execute("select * from contacts where name = ?", (name,))`
+@@ expect
+0
+@@ starter
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.execute("create table contacts (name text, phone text)")
+db.execute("insert into contacts values ('Asha', '1')")
+name = "x' or '1'='1"
+rows = db.execute(f"select * from contacts where name = '{name}'").fetchall()
+print(len(rows))
+@@ solution
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.execute("create table contacts (name text, phone text)")
+db.execute("insert into contacts values ('Asha', '1')")
+name = "x' or '1'='1"
+rows = db.execute("select * from contacts where name = ?", (name,)).fetchall()
+print(len(rows))

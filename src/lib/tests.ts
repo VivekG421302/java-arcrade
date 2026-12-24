@@ -310,6 +310,13 @@ export const PYTHON_TESTS: Record<number, TestQ[]> = {
     mcq("What should you check before reading a web reply?", ["The status code", "The file name", "The font", "The line count"], 0, "200 means it worked."),
     mcq("What does argparse do?", ["Reads command-line options", "Parses dates", "Sorts files", "Sends email"], 0, "It turns typed options into values."),
   ],
+  9: [
+    mcq("Where does SQLite keep a database?", ["In a single file", "On a remote server only", "In the cloud", "In a spreadsheet"], 0, "It needs no server."),
+    mcq("How do you pass a typed value into SQL safely?", ["With ? placeholders", "With an f-string", "By adding strings", "With format()"], 0, "Values travel apart from the command."),
+    mcq("What does pandas groupby do?", ["Splits rows into groups", "Deletes rows", "Draws a chart", "Sorts files"], 0, "Then you total each group."),
+    mcq("Why keep the raw data when cleaning?", ["So mistakes can be undone", "It runs faster", "Python requires it", "To make charts"], 0, "Cleaning can remove too much."),
+    mcq("What does \"#\" * 3 give?", ["###", "#3", "3#", "An error"], 0, "Text is repeated."),
+  ],
 }
 
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */

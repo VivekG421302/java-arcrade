@@ -1,0 +1,30 @@
+id: py-contacts
+module: 9
+after: 1
+title: Store contacts
+level: Easy
+@@ task
+Add `Ravi` to the table, then print all names in alphabetical order.
+@@ hint
+Hint 1: insert first.
+Hint 2: `order by name` sorts.
+Hint 3: `for (n,) in db.execute("select name from contacts order by name"): print(n)`
+@@ expect
+Asha
+Ravi
+@@ starter
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.execute("create table contacts (name text, phone text)")
+db.execute("insert into contacts values ('Asha', '1')")
+# add Ravi and print names
+@@ solution
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.execute("create table contacts (name text, phone text)")
+db.execute("insert into contacts values ('Asha', '1')")
+db.execute("insert into contacts values ('Ravi', '2')")
+for (n,) in db.execute("select name from contacts order by name"):
+    print(n)

@@ -1,0 +1,24 @@
+id: py-group
+module: 9
+after: 3
+title: Group sales
+level: Easy
+@@ task
+Total the sales per item and print them in alphabetical order, without pandas.
+@@ hint
+Hint 1: a dictionary holds the running totals.
+Hint 2: use `get(item, 0)`.
+Hint 3: loop `sorted(total)` to print.
+@@ expect
+bun 20
+tea 45
+@@ starter
+sales = [("tea", 15), ("bun", 20), ("tea", 30)]
+# print totals per item
+@@ solution
+sales = [("tea", 15), ("bun", 20), ("tea", 30)]
+total = {}
+for item, amt in sales:
+    total[item] = total.get(item, 0) + amt
+for item in sorted(total):
+    print(item, total[item])

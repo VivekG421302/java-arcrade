@@ -2264,3 +2264,209 @@ On your computer, `parse_args()` with no list reads what you typed. **Try changi
 #### Which Python version?
 
 Everything here works in every Python 3 version.
+
+## Module 9: Data and databases
+
+Before reading on, guess what this prints.
+
+```predict
+sales = {"tea": 3, "bun": 5}
+print(max(sales, key=sales.get))
+```
+
+### 1. SQLite
+
+`SQLite` is a small database kept in a single file, built into Python. **Where you would use this:** keeping contacts that you can search.
+
+#### 1. One drawer, many cards
+
+> **Imagine:** A filing cabinet in one drawer: cards with the same boxes on each.
+
+```diagram
+{"n":"A:table contacts:0:0|B:rows, one per person:0:1|C:!query picks rows:0:2","e":"A>B:holds|B>C:"}
+```
+
+`SQL` is the language for asking. `:memory:` makes a database that vanishes afterwards.
+
+```python
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.execute("create table contacts (name text, phone text)")
+db.execute("insert into contacts values ('Asha', '98765')")
+for row in db.execute("select name, phone from contacts"):
+    print(row)  # ('Asha', '98765')
+```
+
+Each row comes back as a tuple. **Try changing** the number.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| data missing after closing | call `commit` before closing a file database |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 2. Safe queries
+
+A `parameterised query` sends values separately from the command. **Where you would use this:** searching by a name typed by a stranger.
+
+#### 1. Answers, never orders
+
+> **Imagine:** A form accepts what you write as an answer; writing an order in the box does nothing.
+
+```sequence
+{"p":"P:Program|D:Database","m":"P>D:query with ?|P>D:value sent apart|D>P:~matching rows"}
+```
+
+Put `?` in the query and pass the values in a tuple. Gluing text into SQL allows `SQL injection`.
+
+```python
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.execute("create table contacts (name text, phone text)")
+db.execute("insert into contacts values (?, ?)", ("Asha", "98765"))
+bad = "x' or '1'='1"
+rows = db.execute("select * from contacts where name = ?", (bad,)).fetchall()
+print(rows)  # []
+```
+
+The trick text was treated as a name, so nothing matched. **Try changing** `bad` to `"Asha"`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| building SQL with an f-string | use `?` placeholders |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 3. pandas tables
+
+`pandas` works on whole tables at once. **Where you would use this:** totalling thousands of sales by product.
+
+#### 1. A spreadsheet you can instruct
+
+> **Imagine:** Instead of dragging formulas, you tell the sheet what you want.
+
+```diagram
+{"n":"A:table:0:0|B:group by item:0:1|C:!sum each group:0:2","e":"A>B:|B>C:"}
+```
+
+Install it with `pip install pandas`.
+
+*Runs on your computer, not in this app.*
+
+```py
+import pandas as pd
+
+df = pd.DataFrame({"item": ["tea", "bun", "tea"], "amount": [15, 20, 30]})
+print(df.groupby("item")["amount"].sum())
+```
+
+It shows 20 for bun and 45 for tea.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| expecting the app to run it | run pandas on your computer |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `pandas` | a package you install |
+
+### 4. Cleaning data
+
+`Cleaning` means fixing or removing messy values before using them. **Where you would use this:** preparing names typed in many styles.
+
+#### 1. Wash before cooking
+
+> **Imagine:** Vegetables are washed and the bad ones removed before they go in the pot.
+
+```diagram
+{"n":"A:raw rows:0:0|B:strip and fix case:0:1|C:drop the empty ones:0:2|D:!clean rows:0:3","e":"A>B:|B>C:|C>D:"}
+```
+
+Tidy each value, then skip what is unusable.
+
+```python
+raw = ["  asha ", "", "RAVI"]
+clean = [n.strip().title() for n in raw if n.strip()]
+print(clean)  # ['Asha', 'Ravi']
+```
+
+The empty entry was dropped. **Try changing** a name.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| cleaning the only copy | keep the raw data |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 5. Charts
+
+A `chart` shows numbers as shapes you can compare at a glance. **Where you would use this:** showing spending by month.
+
+#### 1. A picture, not a ledger
+
+> **Imagine:** A bar picture shows the biggest month before you read a single number.
+
+```diagram
+{"n":"A:numbers:0:0|B:matplotlib:0:1|C:!chart image:0:2","e":"A>B:|B>C:"}
+```
+
+Install it with `pip install matplotlib`.
+
+*Runs on your computer, not in this app.*
+
+```py
+import matplotlib.pyplot as plt
+
+plt.bar(["Jan", "Feb"], [120, 90])
+plt.title("Spending")
+plt.savefig("spending.png")
+```
+
+It saves a picture with two bars.
+
+#### 2. Bars from text
+
+> **Imagine:** With only a typewriter you can still draw bars with symbols.
+
+```diagram
+{"n":"A:value 4:0:0|B:!####:0:1","e":"A>B:repeat"}
+```
+
+Multiplying text repeats it.
+
+```python
+for month, n in {"Jan": 4, "Feb": 2}.items():
+    print(month, "#" * n)
+# Jan ####
+# Feb ##
+```
+
+Longer bar, bigger value. **Try changing** a number.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| bars that do not start at zero | start at zero so sizes are honest |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.

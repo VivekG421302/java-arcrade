@@ -1,0 +1,21 @@
+id: py-bars
+module: 9
+after: 5
+title: Monthly chart
+level: Easy
+@@ task
+Draw one `*` per 10 rupees for each month.
+@@ hint
+Hint 1: whole division gives the count.
+Hint 2: text can be multiplied.
+Hint 3: `print(m, "*" * (v // 10))`
+@@ expect
+Jan ***
+Feb *****
+@@ starter
+spend = {"Jan": 30, "Feb": 50}
+# print a bar per month
+@@ solution
+spend = {"Jan": 30, "Feb": 50}
+for m, v in spend.items():
+    print(m, "*" * (v // 10))

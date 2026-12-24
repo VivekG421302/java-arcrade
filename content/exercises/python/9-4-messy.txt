@@ -1,0 +1,19 @@
+id: py-messy
+module: 9
+after: 4
+title: Fix messy rows
+level: Easy
+@@ task
+Keep only the rows that are numbers, ignoring spaces, and print their sum.
+@@ hint
+Hint 1: strip first.
+Hint 2: `isdigit` tells you if text is a whole number.
+Hint 3: `sum(int(r.strip()) for r in rows if r.strip().isdigit())`
+@@ expect
+40
+@@ starter
+rows = [" 15", "n/a", "", "25 "]
+# print the sum of the good rows
+@@ solution
+rows = [" 15", "n/a", "", "25 "]
+print(sum(int(r.strip()) for r in rows if r.strip().isdigit()))
