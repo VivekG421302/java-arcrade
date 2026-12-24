@@ -1,0 +1,22 @@
+id: py-count-lines
+module: 6
+after: 1
+title: Count the lines
+level: Easy
+@@ task
+The program writes a file. Read it and print how many lines it has.
+@@ hint
+Hint 1: open the file again.
+Hint 2: a file can be read line by line.
+Hint 3: `print(len(f.readlines()))`
+@@ expect
+3
+@@ starter
+with open("list.txt", "w") as f:
+    f.write("a\nb\nc\n")
+# print the number of lines
+@@ solution
+with open("list.txt", "w") as f:
+    f.write("a\nb\nc\n")
+with open("list.txt") as f:
+    print(len(f.readlines()))

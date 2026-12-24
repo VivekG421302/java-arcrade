@@ -1,0 +1,24 @@
+id: py-expenses
+module: 6
+after: 3
+title: Expenses total
+level: Easy
+@@ task
+Add up the `cost` column and print the total.
+@@ hint
+Hint 1: each row is a dictionary.
+Hint 2: values are text.
+Hint 3: `total += float(row["cost"])`
+@@ expect
+75.5
+@@ starter
+import csv
+rows = ["item,cost", "tea,15.5", "cab,60"]
+# print the total
+@@ solution
+import csv
+rows = ["item,cost", "tea,15.5", "cab,60"]
+total = 0
+for row in csv.DictReader(rows):
+    total += float(row["cost"])
+print(total)

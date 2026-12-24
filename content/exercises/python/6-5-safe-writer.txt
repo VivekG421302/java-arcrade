@@ -1,0 +1,21 @@
+id: py-safe-writer
+module: 6
+after: 5
+title: Safe writer
+level: Easy
+@@ task
+Write `done` into `out.txt` using a `with` block, then print the file's text and whether it is closed.
+@@ hint
+Hint 1: use mode `"w"`.
+Hint 2: `with open("out.txt", "w") as f:`.
+Hint 3: after the block print `open("out.txt").read()` and `f.closed`.
+@@ expect
+done
+True
+@@ starter
+# write with a with block, then print the two things
+@@ solution
+with open("out.txt", "w") as f:
+    f.write("done")
+print(open("out.txt").read())
+print(f.closed)

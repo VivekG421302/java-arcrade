@@ -1,0 +1,25 @@
+id: py-find-reports
+module: 6
+after: 2
+title: Find the reports
+level: Easy
+@@ task
+Print the names of `june.txt` and `may.txt` in that order, without the photo. Other `.txt` files may exist, so look only for names starting with `j` or `m`.
+@@ hint
+Hint 1: a `Path` can search with a pattern.
+Hint 2: `Path(".").glob("[jm]*.txt")`.
+Hint 3: loop over `sorted(...)` and print `p.name`.
+@@ expect
+june.txt
+may.txt
+@@ starter
+from pathlib import Path
+for name in ["may.txt", "june.txt", "photo.png"]:
+    Path(name).write_text("x")
+# print the report names, sorted
+@@ solution
+from pathlib import Path
+for name in ["may.txt", "june.txt", "photo.png"]:
+    Path(name).write_text("x")
+for p in sorted(Path(".").glob("[jm]*.txt")):
+    print(p.name)

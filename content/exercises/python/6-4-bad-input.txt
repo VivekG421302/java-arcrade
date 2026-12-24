@@ -1,0 +1,26 @@
+id: py-bad-input
+module: 6
+after: 4
+title: Handle bad input
+level: Easy
+@@ task
+Print each number doubled, and `skip` for anything that is not a number.
+@@ hint
+Hint 1: `int` fails on words.
+Hint 2: the error is `ValueError`.
+Hint 3: wrap the print in `try` and `except ValueError`.
+@@ expect
+4
+skip
+10
+@@ starter
+values = ["2", "x", "5"]
+for v in values:
+    print(int(v) * 2)
+@@ solution
+values = ["2", "x", "5"]
+for v in values:
+    try:
+        print(int(v) * 2)
+    except ValueError:
+        print("skip")

@@ -1405,3 +1405,249 @@ The lambda takes one item and gives its price. **Try changing** `item[1]` to `it
 #### Which Python version?
 
 Everything here works in every Python 3 version.
+
+## Module 6: Files, errors and tidy code
+
+### 1. Reading and writing files
+
+A `file` keeps information after the program ends. **Where you would use this:** saving a list of expenses. In this app files live in the browser's memory and vanish on reload.
+
+#### 1. Open, use, close
+
+> **Imagine:** You open a notebook, write in it and close it.
+
+```sequence
+{"p":"P:Program|F:File","m":"P>F:open|P>F:write|P>F:close|F>P:~saved"}
+```
+
+`with open(...)` opens the file and closes it for you. `"w"` writes over, `"a"` adds to the end.
+
+```python
+with open("notes.txt", "w") as f:
+    f.write("tea\nmilk\n")
+
+with open("notes.txt") as f:
+    for line in f:
+        print(line.strip())
+# tea
+# milk
+```
+
+`strip` removes the line break. **Try changing** the words.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| using `"w"` to add a line | it erases the file; use `"a"` |
+| forgetting `\n` | the words run together |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 2. Paths
+
+A `path` is the address of a file or folder. **Where you would use this:** finding every report in a folder.
+
+#### 1. A postal address
+
+> **Imagine:** An address narrows from city to street to house.
+
+```diagram
+{"n":"A:reports:0:0|B:2026:0:1|C:!may.txt:0:2","e":"A>B:|B>C:"}
+```
+
+`Path` from `pathlib` builds addresses with `/` and can search a folder.
+
+```python
+from pathlib import Path
+
+folder = Path("reports")
+folder.mkdir(exist_ok=True)
+(folder / "may.txt").write_text("ok")
+print((folder / "may.txt").exists())  # True
+print((folder / "may.txt").suffix)    # .txt
+```
+
+`/` joins the parts correctly on any computer. **Try changing** the file name.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| joining paths with `+` | use `/` |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `pathlib` | 3.4 |
+
+### 3. CSV and JSON
+
+`CSV` is a plain table and `JSON` holds nested data. **Where you would use this:** moving data between a spreadsheet and a program.
+
+#### 1. Rows of a table
+
+> **Imagine:** A table on paper: one row per thing, commas between the columns.
+
+```diagram
+{"n":"A:CSV text:0:0|B:!a dictionary per row:0:1","e":"A>B:DictReader"}
+```
+
+The `csv` module reads rows. Every value arrives as text.
+
+```python
+import csv
+
+rows = ["item,cost", "tea,15", "bus,30"]
+total = 0
+for row in csv.DictReader(rows):
+    total += int(row["cost"])
+print(total)  # 45
+```
+
+`int` turns the text into numbers before adding. **Try changing** a cost.
+
+#### 2. A nested form
+
+> **Imagine:** A form with a box that has smaller boxes inside it.
+
+```diagram
+{"n":"A:dictionary:0:0|B:!JSON text:0:1|C:dictionary again:0:2","e":"A>B:dumps|B>C:loads"}
+```
+
+`json.dumps` makes text and `json.loads` reads it back.
+
+```python
+import json
+
+order = {"name": "Asha", "items": ["tea"]}
+text = json.dumps(order)
+print(text)                          # {"name": "Asha", "items": ["tea"]}
+print(json.loads(text)["items"][0])  # tea
+```
+
+The structure survives the round trip. **Try changing** the items.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| adding CSV values directly | convert with `int` or `float` |
+| single quotes in JSON text | JSON needs double quotes |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 4. Exceptions
+
+An `exception` is an error your program can catch and handle. **Where you would use this:** rejecting a typo without crashing.
+
+#### 1. A safety net
+
+> **Imagine:** A net under a trapeze: if someone falls, the show goes on.
+
+```diagram
+{"n":"A:try:0:0|B:works?:0:1|C:!except handles it:0:2","e":"A>B:run|B>C:no"}
+```
+
+Put risky lines under `try` and name the error you expect.
+
+```python
+for text in ["5", "five"]:
+    try:
+        print(int(text) * 2)
+    except ValueError:
+        print("Please type digits")
+# 10
+# Please type digits
+```
+
+The second value failed and the program carried on. **Try changing** the list.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| a bare `except:` | name the error, or you hide real bugs |
+| too much inside `try` | keep only the risky line |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 5. with blocks
+
+A `with` block tidies up for you when it ends. **Where you would use this:** making sure a file is closed even after an error.
+
+#### 1. A self-closing door
+
+> **Imagine:** A door with a spring closes itself, even if you rush out.
+
+```sequence
+{"p":"P:Program|F:File","m":"P>F:with opens|P>F:work fails|F>P:~closed anyway"}
+```
+
+The file closes when the block ends, however it ends.
+
+```python
+try:
+    with open("log.txt", "w") as f:
+        f.write("start")
+        raise ValueError("boom")
+except ValueError:
+    print(f.closed)  # True
+```
+
+The error happened inside, yet the file was closed. **Try changing** the message.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| using the file after the block | it is closed; do the work inside |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 6. Logging and debugging
+
+`Logging` records what a program did, so you can find where it went wrong. **Where you would use this:** finding why a report was wrong last night.
+
+#### 1. A flight recorder
+
+> **Imagine:** A recorder notes what happened so it can be checked later.
+
+```diagram
+{"n":"A:run the program:0:0|B:read the log:0:1|C:!find the first wrong value:0:2","e":"A>B:|B>C:"}
+```
+
+`logging` labels each message with its level. This setting shows them in the terminal.
+
+```python
+import logging, sys
+
+logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(levelname)s %(message)s", force=True)
+for price in [10, -5]:
+    logging.info("price=%s", price)
+# INFO price=10
+# INFO price=-5
+```
+
+The log shows the bad value going in. **Try changing** `INFO` to `WARNING`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| leaving many `print` lines behind | use logging, which can be switched off |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `force=True` | 3.8 |

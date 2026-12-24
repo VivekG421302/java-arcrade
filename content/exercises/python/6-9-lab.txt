@@ -1,0 +1,34 @@
+id: py-lab-report
+module: 6
+after: 6
+kind: lab
+title: The report that crashes on one row
+level: Medium
+@@ task
+The sales report should print `total 40` and `bad rows 1`. It stops with `ValueError: invalid literal for int()`. Keep the bad row in the data and handle it.
+@@ hint
+Hint 1: one value is not a number.
+Hint 2: catch `ValueError` inside the loop.
+Hint 3: count it in `bad`, and print `bad` not `0`.
+@@ expect
+total 40
+bad rows 1
+@@ starter
+rows = ["15", "oops", "25"]
+total = 0
+bad = 0
+for r in rows:
+    total += int(r)
+print("total", total)
+print("bad rows", bad)
+@@ solution
+rows = ["15", "oops", "25"]
+total = 0
+bad = 0
+for r in rows:
+    try:
+        total += int(r)
+    except ValueError:
+        bad += 1
+print("total", total)
+print("bad rows", bad)

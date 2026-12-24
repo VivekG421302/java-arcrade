@@ -289,6 +289,13 @@ export const PYTHON_TESTS: Record<number, TestQ[]> = {
     mcq("What is pip for?", ["Installing packages", "Running files", "Sorting lists", "Deleting modules"], 0, "pip installs packages."),
     mcq("What does key= in sorted() tell Python?", ["What to compare", "Which item to delete", "The list name", "How many to keep"], 0, "The key function picks the value."),
   ],
+  6: [
+    mcq("What does mode \"a\" do?", ["Adds to the end", "Erases then writes", "Only reads", "Deletes the file"], 0, "\"w\" erases, \"a\" appends."),
+    mcq("What does a with block do for a file?", ["Closes it when the block ends", "Copies it", "Encrypts it", "Deletes it"], 0, "Even after an error."),
+    mcq("What type are values read from CSV?", ["Text", "int", "float", "bool"], 0, "Convert them yourself."),
+    mcq("Why name the error in except?", ["So other bugs are not hidden", "It runs faster", "Python cannot run without it", "To print colour"], 0, "A bare except swallows everything."),
+    mcq("What is a path?", ["The address of a file or folder", "A loop", "A kind of error", "A list"], 0, "It says where something is."),
+  ],
 }
 
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */

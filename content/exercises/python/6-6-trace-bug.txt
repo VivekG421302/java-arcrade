@@ -1,0 +1,25 @@
+id: py-trace-bug
+module: 6
+after: 6
+title: Trace a bug
+level: Easy
+@@ task
+The average should be `20.0`. Add a `print` inside the loop to watch `total`, find the fault and fix it.
+@@ hint
+Hint 1: watch how `total` changes.
+Hint 2: it should grow each time.
+Hint 3: use `total += n`.
+@@ expect
+20.0
+@@ starter
+numbers = [10, 20, 30]
+total = 0
+for n in numbers:
+    total = n
+print(total / len(numbers))
+@@ solution
+numbers = [10, 20, 30]
+total = 0
+for n in numbers:
+    total += n
+print(total / len(numbers))
