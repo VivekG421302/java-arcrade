@@ -74,7 +74,7 @@ export const LABS_8: InteractiveLab[] = [
       { instruction: 'Apply it.', command: 'kubectl apply -f k8s/hpa.yaml', expectedOutput: 'horizontalpodautoscaler.autoscaling/shop-app created', validation: fact('k8sHasHpa', true), hintAfterAttempts: 2, hintText: 'kubectl apply -f k8s/hpa.yaml' },
       { instruction: 'Start the simulator\'s load generator (a Black Friday crowd).', command: 'chaos-load start', expectedOutput: 'load generator started', validation: out('load generator started'), hintAfterAttempts: 2, hintText: 'chaos-load start' },
       { instruction: 'Give the autoscaler a minute and a half.', command: 'sleep 90', validation: rx('^sleep\\s+\\d+\\s*$'), hintAfterAttempts: 2, hintText: 'sleep 90' },
-      { instruction: 'Look: the target is 70 percent, the real use is higher, so it added pods.', command: 'kubectl get hpa', expectedOutput: 'shop-app  Deployment/shop-app  150%/70%  3  10  7', validation: fact('k8sHpaReplicas', 7), hintAfterAttempts: 2, hintText: 'kubectl get hpa' },
+      { instruction: 'Look: the autoscaler added pods until the use per pod fell back under the 70 percent target.', command: 'kubectl get hpa', expectedOutput: 'shop-app  Deployment/shop-app  64%/70%  3  10  7', validation: out('64%/70%'), hintAfterAttempts: 2, hintText: 'kubectl get hpa. If TARGETS is still above 70%, the new pods are booting: sleep 30 and look again.' },
       { instruction: 'The crowd goes home.', command: 'chaos-load stop', expectedOutput: 'load generator stopped', validation: out('stopped'), hintAfterAttempts: 2, hintText: 'chaos-load stop' },
     ],
   },

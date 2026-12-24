@@ -8,6 +8,7 @@ import { PLAYGROUND_STAGE4, STAGE_4 } from './data/stage4'
 import { PLAYGROUND_STAGE5, STAGE_5 } from './data/stage5'
 import { PLAYGROUND_STAGE6, STAGE_6 } from './data/stage6'
 import { PLAYGROUND_STAGE7, STAGE_7 } from './data/stage7'
+import { PLAYGROUND_STAGE8, STAGE_8 } from './data/stage8'
 import { Simulator, type SimOptions } from './engine/session'
 import { sqlBridge } from './engine/shellTypes'
 import { enterStage2 } from './engine/stage2world'
@@ -16,6 +17,7 @@ import { enterStage4 } from './engine/stage4world'
 import { enterStage5 } from './engine/stage5world'
 import { enterStage6 } from './engine/stage6world'
 import { enterStage7 } from './engine/stage7world'
+import { enterStage8 } from './engine/stage8world'
 import { Tracker } from './engine/tracker'
 import type { CourseStage, PlaygroundSpec } from './types'
 
@@ -30,6 +32,7 @@ export const STAGES: Record<number, StageDef> = {
   5: { stage: STAGE_5, spec: PLAYGROUND_STAGE5, options: { stage: 5, key: 'devops:v1:sim:stage-5', init: enterStage5 } },
   6: { stage: STAGE_6, spec: PLAYGROUND_STAGE6, options: { stage: 6, key: 'devops:v1:sim:stage-6', init: enterStage6 } },
   7: { stage: STAGE_7, spec: PLAYGROUND_STAGE7, options: { stage: 7, key: 'devops:v1:sim:stage-7', init: enterStage7 } },
+  8: { stage: STAGE_8, spec: PLAYGROUND_STAGE8, options: { stage: 8, key: 'devops:v1:sim:stage-8', init: enterStage8 } },
 }
 
 interface Runtime { sim: Simulator; tracker: Tracker }

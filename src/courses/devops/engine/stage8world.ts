@@ -199,6 +199,7 @@ export function enterStage8(w: World) {
   mk('1.0.1-b4c5d6e', 'b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7')
   mk('1.0.0-slowboot', 'c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f001122334', ['slowboot'])
   w.x.k8s = emptyK8s(w)
+  mkdirp(w.fs.local, K8S_DIR, 'learner', w.clock)   // the lab saves its manifests here with nano
   syncWorld(w)
 }
 

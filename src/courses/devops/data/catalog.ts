@@ -11,5 +11,5 @@ export const STAGE_CATALOG: StageSummary[] = [
   { number: 5, title: 'Docker Compose', era: "The Conductor's Musical Score", idea: 'One YAML file orchestrates app + DB + proxy with health-gated startup.', pain: 'Single host limit; traffic spikes kill one machine; no fleet thinking.', live: true },
   { number: 6, title: 'Cloud & Managed Services', era: 'The Gated Smart City', idea: 'VPC, subnets, security groups, managed RDS, load balancers.', pain: 'Developers still build/push manually; broken code reaches production with no automated tests.', live: true },
   { number: 7, title: 'CI/CD Pipelines', era: 'The Automated Airport Security', idea: 'Every push is automatically tested, scanned, built, deployed, and health-checked.', pain: 'Cannot scale individual services; no canary rollouts; manual fleet ops do not scale.', live: true },
-  { number: 8, title: 'Kubernetes', era: 'The Autonomous Fleet Commander', idea: 'An autonomous fleet commander keeps the desired number of pods alive, scales, and heals.', pain: '(Course summit: mastery demonstrated.)', live: false },
+  { number: 8, title: 'Kubernetes', era: 'The Autonomous Fleet Commander', idea: 'An autonomous fleet commander keeps the desired number of pods alive, scales, and heals.', pain: '(Course summit: mastery demonstrated.)', live: true },
 ]

@@ -16,6 +16,7 @@ import { enterStage7, PROD_COMPOSE_PINNED } from './stage7world'
 import { enterStage8 } from './stage8world'
 import { K8S_CONFIG, K8S_DB, K8S_DB_BAD_STORAGE, K8S_HPA, K8S_INGRESS, K8S_SECRET, K8S_SECRET_TYPO, K8S_APP_IMPATIENT, k8sApp } from './stage8world'
 import { PLAYGROUND_STAGE7, STAGE_7 } from '../data/stage7'
+import { PLAYGROUND_STAGE8, STAGE_8 } from '../data/stage8'
 import { ciEdgeState } from './badges'
 import { DEPLOY_YML, DEPLOY_YML_LATEST, DOCKERFILE_CI, HEALTH_BROKEN, HEALTH_OK, PROMO_OK, TEST_FAIL, TEST_OK } from './stage7world'
 import { PLAYGROUND_STAGE6, STAGE_6 } from '../data/stage6'
@@ -1624,6 +1625,61 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
     file('app.yaml', k8sApp({ image: 'registry.example.com/shop:1.0.0-slowboot' })); await run('kubectl apply -f k8s/app.yaml'); o = await run('kubectl rollout status deployment/shop-app'); ok(/successfully rolled out/.test(o), 'chaos 8.4 fixed: with a startup probe the slow app gets its time', () => o)
     ok(d().k8sStartupProbe === true && d().k8sRolloutDone === true, 'chaos 8.4 fixed: derived facts')
   }
+}
+
+// =====================================================================================================================
+// STAGE 8 WALKTHROUGH (Phase 8c): every lab and chaos step from data/stage8.ts, through the real Simulator and Tracker.
+// =====================================================================================================================
+{
+  const sim8 = new Simulator(PLAYGROUND_STAGE8, { stage: 8, key: 'devops:v1:sim:stage-8', init: enterStage8 })
+  const tr8 = new Tracker(STAGE_8, sim8)
+  const text8 = (id: number, n = 14) => stripAnsi(sim8.tab(id)!.lines.slice(-n).map((l) => (l.t === 'cmd' ? `${l.prompt}${l.s}` : l.s)).join('\n'))
+  const where8 = () => { const c = tr8.current(); return c ? `   at ${c.ref.id} step ${c.index + 1}/${c.total}: ${c.step.instruction}\n   last output:\n${text8(sim8.current.shell.id, 18)}` : '   (no active step)' }
+  ok(sim8.world.state.stage === 8 && !!sim8.world.x.k8s, 'stage 8 world starts with a cluster')
+
+  // A learner copies a pod name from the list. Read it from the model, so that no extra command is typed.
+  const podName = () => {
+    const pods = sim8.world.x.k8s!.pods.filter((p) => p.name.startsWith('shop-app-') && p.phase !== 'Terminating')
+    const bad = pods.find((p) => !p.node) ?? pods.find((p) => p.backoffUntil !== undefined) ?? pods.find((p) => p.reason === 'ErrImagePull' || p.reason === 'ImagePullBackOff') ?? pods.find((p) => p.restarts > 0)
+    return (bad ?? pods[0])?.name ?? 'missing'
+  }
+
+  async function play8(tab: number, st: { command?: string; snippet?: { text: string }; instruction: string }, label: string, at: number) {
+    const before = tr8.current()
+    ok(!!before && before.index === at, `[s8] ${label}: the step is still open when the learner reaches it (not auto-completed)`, where8)
+    if (st.snippet) {
+      await sim8.run(tab, st.command!)
+      ok(!!sim8.tab(tab)!.edit, `[s8] ${label}: ${st.command} opens the editor`, where8)
+      const r = sim8.saveEditor(tab, st.snippet.text); ok(r.ok, `[s8] ${label}: saving works`, () => r.msg); sim8.closeEditor(tab)
+    } else {
+      await sim8.run(tab, st.command!.replace(/shop-app-<name[^>]*>/, podName()))
+      if (sim8.tab(tab)?.hold) sim8.interrupt(tab)
+    }
+    const after = tr8.current()
+    ok(!after || after.ref.id !== before?.ref.id || after.index > at, `[s8] ${label}: "${st.command}" should complete the step`, where8)
+  }
+
+  for (const lab of STAGE_8.labs) {
+    tr8.focus({ kind: 'lab', id: lab.id })
+    for (let i = 0; i < lab.steps.length; i++) await play8(sim8.current.shell.id, lab.steps[i], `${lab.id} step ${i + 1}`, i)
+    ok(tr8.labDone(lab.id), `${lab.id} done`, where8)
+  }
+  const green = deriveBadges(sim8.world)
+  ok(green.app === 'RUNNING' && green.db === 'RUNNING' && green.nginx === 'RUNNING', 'a healthy cluster after the lab', () => JSON.stringify(green))
+
+  for (const inc of STAGE_8.chaosLabs) {
+    tr8.inject(inc.id)
+    ok(deriveBadges(sim8.world).app !== 'RUNNING', `${inc.id}: the map shows a problem`)
+    const steps = [...inc.diagnosticTrail, ...inc.exactFix]
+    for (let i = 0; i < steps.length; i++) await play8(sim8.current.shell.id, steps[i], `${inc.id} step ${i + 1}`, i)
+    ok(tr8.chaosDone(inc.id), `${inc.id} done`, where8)
+  }
+  await sim8.run(sim8.current.shell.id, 'kubectl get pods'); ok(tr8.p.gate['gate-pods'] === true, 'gate: database and shop pods are 1/1', () => text8(sim8.current.shell.id, 8))
+  await sim8.run(sim8.current.shell.id, 'curl -s http://shop.localtest.me/api/health'); ok(tr8.p.gate['gate-ingress'] === true, 'gate: the ingress answers UP', () => text8(sim8.current.shell.id, 4))
+  ok(!tr8.isComplete(), 'stage 8 incomplete before the quiz')
+  ok(!tr8.submitQuiz([0, 0, 0, 0, 0]).passed, 'stage 8 wrong answers fail')
+  ok(tr8.submitQuiz(STAGE_8.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 8 right answers pass')
+  ok(tr8.isComplete() && tr8.p.stageComplete, 'stage 8 complete', () => JSON.stringify(tr8.gateItems().filter((i) => !i.done)))
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

@@ -359,9 +359,8 @@ function stepPod(k: K8sState, w: World, p: Pod) {
 function stepHpa(k: K8sState, h: Hpa) {
   const wl = k.workloads.find((x) => x.name === h.target && x.kind === 'Deployment')
   if (!wl) return
-  const pods = Math.max(1, k.pods.filter((p) => p.ownerKind === 'ReplicaSet' && k.rs.find((r) => r.name === p.owner)?.deploy === wl.name && p.phase === 'Running' && p.ready).length)
-  const util = Math.round((k.demand / pods) * 100)
-  const desired = Math.min(h.max, Math.max(h.min, Math.ceil(wl.replicas * (util / h.cpu))))
+  // Size from the total demand. Scaling by the ready pods' share times all replicas would overshoot while new pods boot.
+  const desired = Math.min(h.max, Math.max(h.min, Math.ceil((k.demand * 100) / h.cpu)))
   if (desired > wl.replicas) { wl.replicas = desired; h.lastScale = k.t; ev(k, `horizontalpodautoscaler/${h.name}`, 'Normal', 'SuccessfulRescale', `New size: ${desired}; reason: cpu resource utilization (percentage of request) above target`) }
   else if (desired < wl.replicas && k.t - h.lastScale >= 300) { wl.replicas = desired; h.lastScale = k.t; ev(k, `horizontalpodautoscaler/${h.name}`, 'Normal', 'SuccessfulRescale', `New size: ${wl.replicas}; reason: All metrics below target`) }
 }
