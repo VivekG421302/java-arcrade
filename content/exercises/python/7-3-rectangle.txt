@@ -1,0 +1,33 @@
+id: py-rectangle
+module: 7
+after: 3
+title: Add a shape
+level: Easy
+@@ task
+Make `Rectangle`, a kind of `Shape`, with width and height. Print the area of a 4 by 5 rectangle.
+@@ hint
+Hint 1: put `Shape` in brackets.
+Hint 2: replace `area`.
+Hint 3: return `self.w * self.h`.
+@@ expect
+20
+@@ starter
+class Shape:
+    def area(self):
+        return 0
+
+# add Rectangle and print an area
+@@ solution
+class Shape:
+    def area(self):
+        return 0
+
+class Rectangle(Shape):
+    def __init__(self, w, h):
+        self.w = w
+        self.h = h
+
+    def area(self):
+        return self.w * self.h
+
+print(Rectangle(4, 5).area())

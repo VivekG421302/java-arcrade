@@ -1752,3 +1752,285 @@ The log shows the bad value going in. **Try changing** `INFO` to `WARNING`.
 | Feature | Applies from |
 | --- | --- |
 | `force=True` | 3.8 |
+
+## Module 7: Objects and types
+
+Before reading on, guess what this prints.
+
+```predict
+class Dog:
+    def __init__(self, name):
+        self.name = name
+
+a = Dog("Bruno")
+b = a
+b.name = "Tiger"
+print(a.name)
+```
+
+### 1. Classes and objects
+
+A `class` describes a kind of thing, and an `object` is one such thing. **Where you would use this:** keeping many bank accounts, each with its own balance.
+
+#### 1. Cutter and cookies
+
+> **Imagine:** One cookie cutter makes many cookies, and each can be iced differently.
+
+```diagram
+{"n":"A:class Account:0:0|B:!account of Asha:0:1|C:account of Ravi:1:1","e":"A>B:makes|A>C:makes"}
+```
+
+`__init__` runs when an object is made. `self.name` stores a value on that object.
+
+```python
+class Account:
+    def __init__(self, owner, balance):
+        self.owner = owner
+        self.balance = balance
+
+a = Account("Asha", 500)
+b = Account("Ravi", 80)
+print(a.owner, a.balance)  # Asha 500
+print(b.owner, b.balance)  # Ravi 80
+```
+
+Each object keeps its own values. **Try changing** Ravi's balance.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| forgetting `self.` | the value is lost when `__init__` ends |
+| `Account` when you mean an object | call it: `Account("Asha", 500)` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 2. Methods and self
+
+A `method` is a function that belongs to an object, and `self` is that object. **Where you would use this:** depositing into one account only.
+
+#### 1. Each knows its own
+
+> **Imagine:** Every cookie knows its own icing, and not the others'.
+
+```sequence
+{"p":"Y:You|A:account","m":"Y>A:deposit 100|A>A:add to own balance|A>Y:~new balance"}
+```
+
+`a.deposit(100)` passes `a` in as `self`.
+
+```python
+class Account:
+    def __init__(self):
+        self.balance = 0
+
+    def deposit(self, amount):
+        self.balance += amount
+
+a = Account()
+a.deposit(100)
+a.deposit(50)
+print(a.balance)  # 150
+```
+
+Both calls changed the same object. **Try changing** an amount.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| leaving `self` out of the `def` | every method takes it first |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 3. Inheritance and composition
+
+`Inheritance` makes a special kind of a class, and `composition` puts one object inside another. **Where you would use this:** drawing several shapes that share behaviour.
+
+#### 1. A family trait
+
+> **Imagine:** A child has the family nose and also a talent of their own.
+
+```diagram
+{"n":"A:Shape:0:0|B:!Square:0:1","e":"A>B:is a kind of"}
+```
+
+`Square(Shape)` gets everything `Shape` has and can replace parts.
+
+```python
+class Shape:
+    def area(self):
+        return 0
+
+    def describe(self):
+        print(f"area {self.area()}")
+
+class Square(Shape):
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side ** 2
+
+Square(3).describe()
+# area 9
+```
+
+`describe` came from `Shape` but used the `area` of `Square`. **Try changing** the side.
+
+#### 2. A fitted part
+
+> **Imagine:** A car has an engine. It is not a kind of engine.
+
+```diagram
+{"n":"A:Car:0:0|B:!Engine:0:1","e":"A>B:has a"}
+```
+
+Store the other object as a value.
+
+```python
+class Engine:
+    def start(self):
+        return "vroom"
+
+class Car:
+    def __init__(self):
+        self.engine = Engine()
+
+print(Car().engine.start())  # vroom
+```
+
+The car asks its engine to do the work. **Try changing** the sound.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| inheriting just to reuse one method | prefer a part inside |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 4. Dataclasses
+
+A `dataclass` writes the repetitive set-up of a data class for you. **Where you would use this:** holding the details of an order.
+
+#### 1. A printed form
+
+> **Imagine:** A form already has the boxes; you only fill them.
+
+```diagram
+{"n":"A:fields you list:0:0|B:!ready-made init, print and compare:0:1","e":"A>B:dataclass"}
+```
+
+List each field with its type.
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class Order:
+    item: str
+    qty: int = 1
+
+o = Order("tea", 2)
+print(o)                      # Order(item='tea', qty=2)
+print(o == Order("tea", 2))   # True
+```
+
+Printing and comparing work with no extra code. **Try changing** `qty`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| a list as a default | use `field(default_factory=list)` |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `dataclass` | 3.7 |
+
+### 5. Special methods
+
+`Special methods`, named with double underscores, let your object work with `print`, `len` and more. **Where you would use this:** making a basket that can say how full it is.
+
+#### 1. Teach it to answer
+
+> **Imagine:** You teach a new helper to answer "how big?" the same way everyone else does.
+
+```diagram
+{"n":"A:len(basket):0:0|B:!basket.__len__():0:1","e":"A>B:calls"}
+```
+
+`__len__` answers `len` and `__str__` answers `print`.
+
+```python
+class Basket:
+    def __init__(self):
+        self.items = []
+
+    def __len__(self):
+        return len(self.items)
+
+    def __str__(self):
+        return ", ".join(self.items)
+
+b = Basket()
+b.items += ["tea", "bun"]
+print(len(b))  # 2
+print(b)       # tea, bun
+```
+
+Python called your methods for you. **Try changing** the items.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `__str__` that prints | it must return text |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 6. Type hints
+
+A `type hint` says what kind of value is expected. Python does not enforce it. **Where you would use this:** helping your editor catch mistakes early.
+
+#### 1. Labels on jars
+
+> **Imagine:** A jar labelled sugar can still hold salt; the label helps the cook notice.
+
+```diagram
+{"n":"A:hinted code:0:0|B:checker such as mypy:0:1|C:!warning before running:0:2","e":"A>B:reads|B>C:reports"}
+```
+
+Write `: type` after a parameter and `->` for the result.
+
+```python
+def total(prices: list[int]) -> int:
+    return sum(prices)
+
+print(total([10, 20]))  # 30
+```
+
+The hints document the function. **Try changing** a price to text and read the error from `sum`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| expecting hints to block wrong values | check the value yourself or run a checker |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `list[int]` | 3.9 |

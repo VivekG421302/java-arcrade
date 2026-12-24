@@ -1,0 +1,24 @@
+id: py-order-record
+module: 7
+after: 4
+title: An order record
+level: Easy
+@@ task
+Make a dataclass `Order` with `item` and `price`, then print an order for a `bun` at `20`.
+@@ hint
+Hint 1: import `dataclass`.
+Hint 2: put `@dataclass` above the class.
+Hint 3: list `item: str` and `price: int`.
+@@ expect
+Order(item='bun', price=20)
+@@ starter
+# make the dataclass and print one order
+@@ solution
+from dataclasses import dataclass
+
+@dataclass
+class Order:
+    item: str
+    price: int
+
+print(Order("bun", 20))

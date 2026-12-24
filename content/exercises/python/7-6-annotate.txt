@@ -1,0 +1,23 @@
+id: py-annotate
+module: 7
+after: 6
+title: Annotate a function
+level: Easy
+@@ task
+Add type hints saying `name` is text, `times` is a whole number and the result is text. Then print the function's hints as shown.
+@@ hint
+Hint 1: hints go after each name.
+Hint 2: the result uses `->`.
+Hint 3: `def repeat(name: str, times: int) -> str:`
+@@ expect
+['name', 'times', 'return']
+@@ starter
+def repeat(name, times):
+    return name * times
+
+print(list(repeat.__annotations__))
+@@ solution
+def repeat(name: str, times: int) -> str:
+    return name * times
+
+print(list(repeat.__annotations__))

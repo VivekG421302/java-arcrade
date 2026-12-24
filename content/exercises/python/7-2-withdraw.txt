@@ -1,0 +1,43 @@
+id: py-withdraw
+module: 7
+after: 2
+title: Deposit and withdraw
+level: Easy
+@@ task
+Add `withdraw`. It takes money only if the balance is enough.
+@@ hint
+Hint 1: it looks like `deposit`.
+Hint 2: check before subtracting.
+Hint 3: `if amount <= self.balance: self.balance -= amount`
+@@ expect
+120
+@@ starter
+class Account:
+    def __init__(self, balance):
+        self.balance = balance
+
+    def deposit(self, amount):
+        self.balance += amount
+
+a = Account(100)
+a.deposit(50)
+a.withdraw(30)
+a.withdraw(500)
+print(a.balance)
+@@ solution
+class Account:
+    def __init__(self, balance):
+        self.balance = balance
+
+    def deposit(self, amount):
+        self.balance += amount
+
+    def withdraw(self, amount):
+        if amount <= self.balance:
+            self.balance -= amount
+
+a = Account(100)
+a.deposit(50)
+a.withdraw(30)
+a.withdraw(500)
+print(a.balance)

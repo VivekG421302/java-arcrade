@@ -296,6 +296,13 @@ export const PYTHON_TESTS: Record<number, TestQ[]> = {
     mcq("Why name the error in except?", ["So other bugs are not hidden", "It runs faster", "Python cannot run without it", "To print colour"], 0, "A bare except swallows everything."),
     mcq("What is a path?", ["The address of a file or folder", "A loop", "A kind of error", "A list"], 0, "It says where something is."),
   ],
+  7: [
+    mcq("What is an object?", ["One thing made from a class", "A kind of loop", "A file", "A module"], 0, "The class is the plan; the object is one built from it."),
+    mcq("What is self in a method?", ["The object it was called on", "The class name", "A global", "The return value"], 0, "Python passes it in."),
+    mcq("\"A car has an engine\" is which idea?", ["Composition", "Inheritance", "Recursion", "Scope"], 0, "One object inside another."),
+    mcq("What does a dataclass write for you?", ["The set-up, printing and comparing", "The tests", "A database", "Type checks at run time"], 0, "It removes repetitive code."),
+    mcq("Are type hints enforced by Python when running?", ["No", "Yes", "Only for int", "Only in classes"], 0, "Checkers and editors use them."),
+  ],
 }
 
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */

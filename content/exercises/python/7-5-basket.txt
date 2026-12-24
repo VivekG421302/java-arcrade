@@ -1,0 +1,28 @@
+id: py-basket
+module: 7
+after: 5
+title: A printable basket
+level: Easy
+@@ task
+Make `len(b)` work so this prints `3`.
+@@ hint
+Hint 1: `len` looks for a special method.
+Hint 2: it is named `__len__`.
+Hint 3: `return len(self.items)`
+@@ expect
+3
+@@ starter
+class Basket:
+    def __init__(self):
+        self.items = ["a", "b", "c"]
+
+print(len(Basket()))
+@@ solution
+class Basket:
+    def __init__(self):
+        self.items = ["a", "b", "c"]
+
+    def __len__(self):
+        return len(self.items)
+
+print(len(Basket()))

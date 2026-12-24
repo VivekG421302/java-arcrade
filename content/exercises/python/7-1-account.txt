@@ -1,0 +1,29 @@
+id: py-account
+module: 7
+after: 1
+title: A bank account
+level: Easy
+@@ task
+Give `Account` an `owner` as well, then print the owner and the balance.
+@@ hint
+Hint 1: add a parameter to `__init__`.
+Hint 2: store it with `self.owner = owner`.
+Hint 3: make `Account("Asha", 500)` and print `a.owner`, `a.balance`.
+@@ expect
+Asha
+500
+@@ starter
+class Account:
+    def __init__(self, balance):
+        self.balance = balance
+
+# add an owner, make one account and print both
+@@ solution
+class Account:
+    def __init__(self, owner, balance):
+        self.owner = owner
+        self.balance = balance
+
+a = Account("Asha", 500)
+print(a.owner)
+print(a.balance)

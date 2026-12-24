@@ -1,0 +1,40 @@
+id: py-lab-shared-cart
+module: 7
+after: 6
+kind: lab
+title: Every cart has the same items
+level: Medium
+@@ task
+Each customer should have their own cart. The output should be `1` and `0`, but both carts fill up.
+@@ hint
+Hint 1: where is the list created?
+Hint 2: a list on the class is shared by all objects.
+Hint 3: create `self.items = []` inside `__init__`.
+@@ expect
+1
+0
+@@ starter
+class Cart:
+    items = []
+
+    def add(self, item):
+        self.items.append(item)
+
+a = Cart()
+b = Cart()
+a.add("tea")
+print(len(a.items))
+print(len(b.items))
+@@ solution
+class Cart:
+    def __init__(self):
+        self.items = []
+
+    def add(self, item):
+        self.items.append(item)
+
+a = Cart()
+b = Cart()
+a.add("tea")
+print(len(a.items))
+print(len(b.items))
