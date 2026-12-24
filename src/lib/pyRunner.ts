@@ -24,11 +24,27 @@ function start(): Promise<void> {
 /** Begin loading Python in the background (call when the Python IDE opens) so the first Run is quick. */
 export function warmPython() { start().catch(() => undefined) }
 
+type PyResult = RunResult & { asked?: boolean }
+
+/** Run a program; each time it needs an answer for input(), ask for it in a prompt box and run again with the answers so far. */
 export async function runPython(source: string): Promise<RunResult> {
+  const answers: string[] = []
+  const seed = Math.floor(Math.random() * 1e9)
+  for (;;) {
+    const r = await runOnce(source, answers, seed)
+    if (!r.asked) return r
+    const question = r.stdout.slice(r.stdout.lastIndexOf('\n') + 1).trim()
+    const answer = window.prompt(question || 'The program is waiting for your answer (input).')
+    if (answer === null) return { ...r, status: 'Stopped', stderr: 'Stopped: the question was not answered.\n' }
+    answers.push(answer)
+  }
+}
+
+async function runOnce(source: string, answers: string[], seed: number): Promise<PyResult> {
   await start()
   const w = worker!
   const id = ++seq
-  return new Promise<RunResult>((resolve, reject) => {
+  return new Promise<PyResult>((resolve, reject) => {
     const timer = window.setTimeout(() => {
       stop()
       resolve({ stdout: '', compile: '', time: (LIMIT_MS / 1000).toFixed(2), memory: null, status: 'Time Limit Exceeded',
@@ -39,8 +55,8 @@ export async function runPython(source: string): Promise<RunResult> {
       if (d.id !== id) return
       window.clearTimeout(timer)
       if (d.type === 'fatal') { stop(); reject(new Error(d.message)) }
-      else resolve({ stdout: d.stdout, stderr: d.stderr, compile: '', status: d.ok ? 'Accepted' : 'Error', time: (d.ms / 1000).toFixed(2), memory: null })
+      else resolve({ stdout: d.stdout, stderr: d.stderr, compile: '', status: d.state === 'error' ? 'Error' : 'Accepted', asked: d.state === 'need', time: (d.ms / 1000).toFixed(2), memory: null })
     }
-    w.postMessage({ type: 'run', id, source })
+    w.postMessage({ type: 'run', id, source, answers, seed })
   })
 }

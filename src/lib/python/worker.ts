@@ -5,7 +5,7 @@ import { HARNESS } from './harness'
 const MAX_OUT = 100_000   // characters; a print inside an endless loop must not eat the browser's memory
 
 let out = '', err = ''
-let run: (source: string) => boolean
+let run: (source: string, answers: string, seed: number) => 'ok' | 'error' | 'need'
 
 const writer = (add: (s: string) => void) => {
   const dec = new TextDecoder()
@@ -16,7 +16,6 @@ async function init() {
   const py = await loadPyodide({ indexURL: `${self.location.origin}${import.meta.env.BASE_URL}pyodide/` })
   py.setStdout(writer((s) => { if (out.length < MAX_OUT) out += s }))
   py.setStderr(writer((s) => { if (err.length < MAX_OUT) err += s }))
-  py.setStdin({ stdin: () => null })   // no keyboard input yet: input() raises EOFError
   const ns = py.globals.get('dict')()
   py.runPython(HARNESS, { globals: ns })
   run = ns.get('run')
@@ -28,9 +27,9 @@ self.onmessage = async (e: MessageEvent) => {
     if (d.type === 'init') { await init(); self.postMessage({ type: 'ready' }); return }
     out = ''; err = ''
     const t = performance.now()
-    const ok = run(d.source)
+    const state = run(d.source, JSON.stringify(d.answers), d.seed)
     const cut = out.length >= MAX_OUT ? '\n… output cut off here\n' : ''
-    self.postMessage({ type: 'done', id: d.id, ok, stdout: out + cut, stderr: err, ms: performance.now() - t })
+    self.postMessage({ type: 'done', id: d.id, state, stdout: out + cut, stderr: err, ms: performance.now() - t })
   } catch (x) {
     self.postMessage({ type: 'fatal', id: d.id, message: x instanceof Error ? x.message : String(x) })
   }

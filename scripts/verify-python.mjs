@@ -1,5 +1,6 @@
 // Checks the Python course on the same Pyodide the app ships: every exercise's solution solves it, its untouched starter does not,
 // and every python block in the lessons runs and prints what its `print(...)  # output` comments say.
+// input() answers are written in the code as `# you type: ...` lines.
 // Usage: npm run verify:python
 import fs from 'node:fs'
 import { loadPyodide } from 'pyodide'
@@ -11,11 +12,12 @@ const py = await loadPyodide()
 let out = ''
 py.setStdout({ batched: (s) => { out += s + '\n' } })
 py.setStderr({ batched: () => {} })
-py.setStdin({ stdin: () => null })
 const ns = py.globals.get('dict')()
 py.runPython(HARNESS, { globals: ns })
 const harness = ns.get('run')
-const run = (code) => { out = ''; const ok = harness(code); return { stdout: out, status: ok ? 'Accepted' : 'Error' } }
+// Answers for input() come from `# you type: ...` comment lines in the code being run.
+const typed = (code) => JSON.stringify([...code.matchAll(/^# you type: (.*)$/gm)].map((m) => m[1].trim()))
+const run = (code, answers = typed(code)) => { out = ''; const state = harness(code, answers, 1); return { stdout: out, status: state === 'ok' ? 'Accepted' : 'Error' } }
 
 let checks = 0, bad = 0
 const check = (ok, what) => { checks++; if (!ok) { bad++; console.log('FAIL', what) } }
