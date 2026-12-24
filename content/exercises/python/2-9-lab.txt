@@ -1,0 +1,26 @@
+id: py-lab-wrong-bill
+module: 2
+after: 6
+kind: lab
+title: The wrong bill
+level: Medium
+@@ task
+A customer buys `3` teas at `15` each and should pay `45`. The program first fails with `TypeError: can't multiply sequence by non-int of type 'str'`. After that, check the amount too: a program can run and still be wrong. Type `3` when asked.
+@@ hint
+Hint 1: what kind of value does `input` give back?
+Hint 2: turn the answer into a number, then check the sum sign.
+Hint 3: use `int(input(...))` and `*`, not `+`.
+@@ expect
+Pay Rs 45
+@@ starter
+# you type: 3
+price = "15"
+cups = input("Cups? ")
+total = price * cups
+print(f"Pay Rs {total}")
+@@ solution
+# you type: 3
+price = 15
+cups = int(input("Cups? "))
+total = price * cups
+print(f"Pay Rs {total}")

@@ -1,0 +1,24 @@
+id: py-lab-shop-sign
+module: 1
+after: 4
+kind: lab
+title: The broken shop sign
+level: Medium
+@@ task
+The sign program crashes. You will see `SyntaxError: unterminated string literal`, and after that fix, more errors. Fix it one message at a time until all three lines show.
+@@ hint
+Hint 1: read the last line of the message, then look at the line number.
+Hint 2: check quotes and capital letters.
+Hint 3: close the quote on line 1, use a small `p` on line 2, and add quotes around Welcome.
+@@ expect
+Ravi Stores
+Open today
+Welcome
+@@ starter
+print("Ravi Stores)
+Print("Open today")
+print(Welcome)
+@@ solution
+print("Ravi Stores")
+print("Open today")
+print("Welcome")

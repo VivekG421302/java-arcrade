@@ -13,7 +13,7 @@ export function loadExercises(dir) {
     for (const k of ['id', 'module', 'after', 'title']) if (!meta[k]) throw new Error(`${f}: missing ${k}`)
     for (const k of ['task', 'expect', 'starter', 'solution']) if (!sec[k]) throw new Error(`${f}: missing @@ ${k}`)
     return {
-      id: meta.id, module: Number(meta.module), after: Number(meta.after), title: meta.title, level: meta.level || 'Medium',
+      id: meta.id, module: Number(meta.module), after: Number(meta.after), title: meta.title, level: meta.level || 'Medium', ...(meta.kind ? { kind: meta.kind } : {}),
       task: sec.task, hint: sec.hint || '', expect: sec.expect.split('\n').map((l) => [l]), starter: sec.starter + '\n', solution: sec.solution + '\n',
     }
   })

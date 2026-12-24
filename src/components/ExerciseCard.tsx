@@ -21,7 +21,7 @@ export default function ExerciseCard({ ex }: { ex: Exercise }) {
   return (
     <aside aria-label={`Exercise: ${ex.title}`} className={`my-8 rounded-2xl border-l-4 bg-white p-5 shadow-lg ring-1 ring-slate-200 dark:bg-[#1e222a] dark:ring-white/10 ${done ? 'border-l-emerald-500' : 'border-l-sky-500'}`}>
       <div className="flex flex-wrap items-center gap-2 font-sans text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-        <Code2 size={15} aria-hidden className="text-sky-600 dark:text-sky-400" /> Try it in the IDE
+        <Code2 size={15} aria-hidden className="text-sky-600 dark:text-sky-400" /> {ex.kind === 'lab' ? 'Fix-the-bug lab' : 'Try it in the IDE'}
         <span className={`rounded-full px-2 py-0.5 normal-case tracking-normal ${LEVEL[ex.level] ?? LEVEL.Medium}`}>{ex.level}</span>
         {done && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 normal-case tracking-normal text-emerald-700 dark:text-emerald-400"><CircleCheck size={13} aria-hidden /> Done</span>}
       </div>
