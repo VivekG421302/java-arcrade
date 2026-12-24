@@ -9,9 +9,9 @@ import DevOpsChrome from '../components/DevOpsChrome'
 export default function DevOpsShell() {
   const onStage = !!useMatch('/devops/stage/:n')
   const body = <Suspense fallback={<p className="p-8 text-center text-slate-500" role="status">Loading…</p>}><Outlet /></Suspense>
-  if (onStage) return <div className="relative flex h-full flex-col">{body}</div>
+  if (onStage) return <div className="dv-touch relative flex h-full flex-col">{body}</div>
   return (
-    <div className="relative flex h-full flex-col">
+    <div className="dv-touch relative flex h-full flex-col">
       <DevOpsChrome><div className="h-full overflow-y-auto overscroll-contain">{body}</div></DevOpsChrome>
     </div>
   )

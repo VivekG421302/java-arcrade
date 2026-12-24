@@ -23,8 +23,8 @@ function useWidth(ref: RefObject<HTMLElement>) {
   return w
 }
 
-const pill = (on: boolean) => `relative inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-medium ring-1 ${on ? 'bg-sky-600 text-white ring-sky-600' : 'text-slate-700 ring-slate-300 hover:bg-slate-200/70 dark:text-slate-300 dark:ring-white/15 dark:hover:bg-white/10'}`
-const iconTab = (on: boolean) => `relative grid h-11 w-11 shrink-0 place-items-center rounded-lg ring-1 ${on ? 'bg-sky-600 text-white ring-sky-600' : 'text-slate-700 ring-slate-300 hover:bg-slate-200/70 dark:text-slate-300 dark:ring-white/15 dark:hover:bg-white/10'}`
+const pill = (on: boolean) => `relative inline-flex h-11 min-w-0 max-md:h-[44px] max-md:min-w-[44px] max-md:justify-center max-md:!px-2 items-center gap-1.5 rounded-lg px-3 text-sm font-medium ring-1 ${on ? 'bg-sky-600 text-white ring-sky-600' : 'text-slate-700 ring-slate-300 hover:bg-slate-200/70 dark:text-slate-300 dark:ring-white/15 dark:hover:bg-white/10'}`
+const iconTab = (on: boolean) => `relative grid h-11 w-11 max-md:h-[44px] max-md:w-[44px] shrink-0 place-items-center rounded-lg ring-1 ${on ? 'bg-sky-600 text-white ring-sky-600' : 'text-slate-700 ring-slate-300 hover:bg-slate-200/70 dark:text-slate-300 dark:ring-white/15 dark:hover:bg-white/10'}`
 const card = 'overflow-hidden rounded-2xl bg-slate-100 shadow-lg ring-1 ring-slate-300/70 dark:bg-[#181b22] dark:ring-white/10'
 
 /**
@@ -82,7 +82,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
 
   const tabBtn = (id: ZoneTab, Icon: LucideIcon, text: string, tip: string) => (
     <button key={id} role="tab" type="button" id={`zone-tab-${id}`} aria-selected={tab === id} aria-controls={`zone-panel-${id}`} aria-label={text} data-tip={tip} onClick={() => setTab(id)} className={pill(tab === id)}>
-      <Icon size={16} aria-hidden /><span className={tab === id || !compact ? '' : 'hidden'}>{text}</span>
+      <Icon size={16} aria-hidden /><span className={tab === id || !compact ? 'truncate' : 'hidden'}>{text}</span>
     </button>
   )
   const toggleBtn = (which: 'view' | 'hint', Icon: LucideIcon, text: string, tip: string, on: boolean, dot = false) => (
@@ -101,7 +101,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
 
   const footer = (
     <div className={`flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400 ${grid ? '' : 'border-t border-slate-200 dark:border-white/10'}`}>
-      <span>Runs entirely in your browser. Nothing is sent to a server.</span>
+      <span className={compact ? 'sr-only' : ''}>Runs entirely in your browser. Nothing is sent to a server.</span>
       <button type="button" onClick={() => { if (window.confirm('Reset the simulated laptop and server to their starting state? Your lab progress is kept.')) { sim.reset(); tracker.focus(tracker.p.focus ?? { kind: 'lab', id: tracker.stage.labs[0].id }) } }} className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded px-2 hover:bg-slate-200 dark:hover:bg-white/10"><RotateCcw size={13} aria-hidden />Reset simulator</button>
     </div>
   )
@@ -110,7 +110,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
 
   return (
     <section ref={rootRef} id="playground" aria-label="Practice server" className="flex h-full min-h-0 min-w-0 flex-col px-2 pb-2">
-      <header className="flex h-14 shrink-0 items-center gap-2">
+      <header className="flex h-14 shrink-0 items-center gap-2 max-md:gap-1">
         {lead}
         {grid
           ? (
@@ -123,7 +123,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
             </>
           )
           : (
-            <div role="tablist" aria-label="Practice zones" className="flex min-w-0 flex-1 items-center gap-2">
+            <div role="tablist" aria-label="Practice zones" className="flex min-w-0 flex-1 items-center gap-2 max-md:gap-1">
               {tabBtn('ftp', FolderSync, 'FileZilla', 'FileZilla: send files to the server')}
               {tabBtn('term', SquareTerminal, 'Terminal', 'Terminal zone: terminals, view and hint')}
               <span className="flex-1" />
@@ -137,8 +137,8 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
       <div ref={gridRef} style={grid ? { gridTemplateColumns: `${termW ? `${termW}px` : 'minmax(0,1.15fr)'} 8px minmax(0,1fr)` } : undefined} className={grid ? 'grid min-h-0 flex-1' : `flex min-h-0 flex-1 flex-col ${card}`}>
         {/* Terminal zone: View + Hint share a collapsible strip on top, the terminal sits below */}
         <div key="term" ref={termRef} id="zone-panel-term" role={grid ? undefined : 'tabpanel'} aria-labelledby={grid ? undefined : 'zone-tab-term'} className={zoneCls(showTerm)}>
-          <div key="strip" style={{ height: stripH }} className={`${stripOpen ? 'flex' : 'hidden'} max-h-[55dvh] min-h-[96px] [@media(max-height:520px)]:max-h-[38dvh] shrink-0 flex-col`}>
-            <div role="tablist" aria-label="View and hint" className="flex h-10 shrink-0 items-center gap-1 bg-slate-200/60 px-2 dark:bg-white/5">
+          <div key="strip" style={{ height: stripH }} className={`${stripOpen ? 'flex' : 'hidden'} max-h-[55dvh] max-md:max-h-[34dvh] min-h-[96px] [@media(max-height:520px)]:max-h-[38dvh] shrink-0 flex-col`}>
+            <div role="tablist" aria-label="View and hint" className="flex h-10 [@media(pointer:coarse)]:h-auto shrink-0 items-center gap-1 bg-slate-200/60 px-2 dark:bg-white/5">
               {stripTabBtn('view', Eye, 'View')}
               {stripTabBtn('hint', Lightbulb, 'Hint', hintDot)}
               <span className="flex-1" />

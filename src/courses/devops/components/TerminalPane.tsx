@@ -15,6 +15,9 @@ function Ansi({ text }: { text: string }) {
   })}</>
 }
 
+// two or more column gaps = a table row (kubectl, docker ps): wrapping it would destroy the columns
+const TABLE_ROW = /\S {2,}\S.*\S {2,}\S/
+
 const lineClass: Record<TermLine['t'], string> = { cmd: 'text-slate-100', out: 'text-slate-300', err: 'text-rose-300', sys: 'text-sky-300 italic' }
 
 /** One terminal tab: scrollback + prompt. Mounted for every tab (hidden when inactive) so typed text and scroll position survive tab switches. */
@@ -87,7 +90,7 @@ export default function TerminalPane({ tabId, visible }: { tabId: number; visibl
         {tab.lines.map((l, i) => {
           const delay = shown.current.has(l) ? null : Math.min(fresh++, 12) * 40
           return (
-            <div key={i} style={delay === null ? undefined : { animationDelay: `${delay}ms` }} className={`whitespace-pre-wrap break-words ${lineClass[l.t]} ${delay === null ? '' : 'dvx-line'}`}>
+            <div key={i} style={delay === null ? undefined : { animationDelay: `${delay}ms` }} className={`${l.t === 'out' && TABLE_ROW.test(l.s) ? 'whitespace-pre' : 'whitespace-pre-wrap break-words'} ${lineClass[l.t]} ${delay === null ? '' : 'dvx-line'}`}>
               {l.t === 'cmd' ? <><span className="text-emerald-400">{l.prompt}</span>{l.s}</> : <Ansi text={l.s || ' '} />}
             </div>
           )
@@ -98,11 +101,11 @@ export default function TerminalPane({ tabId, visible }: { tabId: number; visibl
             <button type="button" onClick={(e) => { e.stopPropagation(); sim.interrupt(tabId) }} className="inline-flex min-h-[36px] items-center gap-1.5 rounded bg-rose-600 px-3 text-sm font-medium text-white hover:bg-rose-500"><Square size={13} aria-hidden />Stop (Ctrl+C)</button>
           </div>
         ) : (
-          <label className="flex items-baseline">
+          <label className="flex flex-wrap items-baseline">
             <span className="shrink-0 whitespace-pre text-emerald-400">{prompt}</span>
             <input ref={input} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onKey} type={tab.secret ? 'password' : 'text'} disabled={tab.busy}
               aria-label={`Command line, prompt ${prompt}`} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} enterKeyHint="send"
-              className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-slate-100 caret-emerald-400 outline-none" />
+              className="min-w-[14ch] flex-1 bg-transparent font-mono text-[12.5px] text-slate-100 caret-emerald-400 outline-none" />
           </label>
         )}
       </div>

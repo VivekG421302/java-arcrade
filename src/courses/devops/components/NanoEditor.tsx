@@ -16,7 +16,7 @@ export default function NanoEditor({ req, initial, onSave, onClose }: { req: Edi
   }
   const btn = 'min-h-[40px] rounded px-3 text-sm font-medium bg-slate-200 text-slate-900 hover:bg-white'
   return (
-    <div role="dialog" aria-label={`Editing ${req.path}`} className="absolute inset-0 z-10 flex flex-col bg-[#0b0d11] text-slate-100">
+    <div role="dialog" aria-label={`Editing ${req.path}`} className="absolute inset-0 z-10 max-md:fixed max-md:z-50 flex flex-col bg-[#0b0d11] text-slate-100">
       <div className="flex items-center justify-between bg-slate-200 px-3 py-1 font-mono text-xs text-slate-900"><span>GNU nano (simplified)</span><span className="truncate pl-3">{req.sudo ? '[root] ' : ''}{req.path}{text !== saved ? ' (modified)' : ''}</span></div>
       <textarea ref={ta} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="File contents"
         className="min-h-0 flex-1 resize-none bg-transparent p-3 font-mono text-[13px] leading-snug outline-none" />
@@ -24,7 +24,7 @@ export default function NanoEditor({ req, initial, onSave, onClose }: { req: Edi
       <div className="flex gap-2 border-t border-white/10 p-2">
         <button type="button" onClick={save} className={btn}>^O Write Out</button>
         <button type="button" onClick={exit} className={btn}>^X Exit</button>
-        {!req.sudo && <span className="self-center text-xs text-slate-400">Opened without sudo: saving root-owned files will be refused.</span>}
+        {!req.sudo && <span className="self-center text-xs text-slate-400 max-md:sr-only">Opened without sudo: saving root-owned files will be refused.</span>}
       </div>
     </div>
   )

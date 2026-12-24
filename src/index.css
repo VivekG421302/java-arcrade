@@ -301,3 +301,6 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 .dvx-arrived { animation: dvx-arrived 1.8s ease-out; }
 @keyframes dvx-arrived { from { transform: translateX(-12px); } 0%, 40% { background-color: rgb(16 185 129 / 0.4); } 15% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .dvx-arrived { animation: none; } }
+
+/* DevOps on touch screens: every control is at least 44px (fixed px, so large text does not inflate it further). Mouse layouts are unchanged. */
+@media (pointer: coarse) { .dv-touch :is(button, [role=tab]) { min-height: 44px; min-width: 44px; } }

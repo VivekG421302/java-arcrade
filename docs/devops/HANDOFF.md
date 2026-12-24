@@ -60,13 +60,13 @@ A new course module, "Full-Stack Deployment & DevOps Mastery: Spring Boot + Post
 
 ## 4. What to do next: ask the owner
 
-All eight stages in the spec are built and live. Not built: the 50 break-fix scenarios (spec line 1300) and the capstones (spec line 1358), the MySQL track, interactive `docker exec -it` shells, a real phone/browser pass of the whole module, and the Stage 8 differences listed at the end of section 3. Ask the owner which comes next. `devopsAccess.unlockAll` in `src/courses/devops/config.ts` is still `true` for testing: set it to `false` before real learners use the course.
+All eight stages in the spec are built and live. Not built: the 50 break-fix scenarios (spec line 1300) and the capstones (spec line 1358), the MySQL track, interactive `docker exec -it` shells, a test on a physical phone (on-screen keyboard), and the Stage 8 differences listed at the end of section 3. Ask the owner which comes next. `devopsAccess.unlockAll` in `src/courses/devops/config.ts` is still `true` for testing: set it to `false` before real learners use the course.
 
 ## 5. Known gaps and ideas (not started)
 
 - **MySQL track** (the course title says PostgreSQL/MySQL): Stage 1 and 2 are PostgreSQL only; `apt install mysql-*` prints "coming in a later phase". Offer it as a contained follow-up phase.
 - Stage 3 script gaps (none block the labs): no here-doc, `printf`, `while`/`case`/`trap`/`read`, `[[ a && b ]]`; `$(...)` output is not word-split when unquoted. `mysqldump`/`mysql` (the MySQL track) are not simulated.
-- Never tested in a real browser or on a phone: only jsdom smoke tests. If a Playwright browser can be installed in the session, do a visual and touch pass (terminal input on mobile, FileZilla pane, sticky playground on desktop, dark/light).
+- Browser pass done in headless Chromium (Playwright): hub and 8 stages at 1440x900 and 390x844, text 100/150% (phone also 200%), plus editor, map, FileZilla, chaos and SSH by touch. Fixed on phones: header button pushed off screen, nano squeezed to a sliver (now full screen), tiny typing box, wrapped kubectl tables, controls under 44px (`.dv-touch`, coarse pointers only). Not tested: a physical phone and its on-screen keyboard, Safari, light theme. The live map is wider than a phone and has to be panned.
 - No "mini browser with padlock" from the spec (curl shows `HTTP/2 200` instead).
 - Progress is localStorage only (no Supabase sync) by design.
 - Tab completion lists no candidates; no `vim`; `nano` is a simplified overlay (Ctrl+O/Ctrl+X, accepts paste).

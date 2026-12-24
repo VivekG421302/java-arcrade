@@ -25,7 +25,7 @@ export default function StagePage() {
 }
 
 const sideBtn = `${barBtn} !flex !w-auto items-center gap-1.5 px-2.5 text-sm font-medium`
-const zoneBtn = 'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-slate-100'
+const zoneBtn = 'inline-flex h-11 max-md:h-[44px] max-md:!px-2 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-slate-100'
 
 function StageBody({ no }: { no: number }) {
   const t = useTracker()
