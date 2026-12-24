@@ -4,9 +4,44 @@ import { listensOn } from '../engine/nginx'
 import { appProc, pgAccepting, ufwBlocks, type World } from '../engine/world'
 import type { HealthBadge, TopologyNode } from '../types'
 
-const W = 640, H = 236, BW = 144, BH = 54
-const px = (x: number) => 78 + ((x - 10) / 66) * 484
-const py = (y: number) => 40 + ((y - 16) / 58) * 156
+const BW = 140, BH = 70
+
+/** Splits a long name or line label into two balanced lines, so boxes and gaps can stay narrow. */
+function wrap(t: string, max: number): string[] {
+  if (t.length <= max) return [t]
+  const cuts = [...t].flatMap((c, i) => (c === ' ' ? [i] : []))
+  if (!cuts.length) return [t]
+  const i = cuts.reduce((a, b) => (Math.abs(b - t.length / 2) < Math.abs(a - t.length / 2) ? b : a))
+  return [t.slice(0, i), t.slice(i + 1)]
+}
+const textW = (t: string, per: number) => Math.max(...wrap(t, per === 6.2 ? 12 : 18).map((l) => l.length)) * per
+
+/** Node x/y in the stage data only say which column and row a node is in; the spacing comes from the text. */
+function layout(nodes: TopologyNode[]) {
+  const group = (v: number[]) => [...new Set(v)].sort((a, b) => a - b).reduce<number[][]>((g, n) => {
+    if (g.length && n - g[g.length - 1][0] < 12) g[g.length - 1].push(n)
+    else g.push([n])
+    return g
+  }, [])
+  const cols = group(nodes.map((n) => n.x)), rows = group(nodes.map((n) => n.y))
+  const col = (n: TopologyNode) => cols.findIndex((c) => c.includes(n.x))
+  const row = (n: TopologyNode) => rows.findIndex((r) => r.includes(n.y))
+  const bw = Math.max(BW, ...nodes.map((n) => Math.ceil(textW(n.name, 7.4)) + 16))
+  const gaps = cols.slice(1).map(() => 40)
+  for (const n of nodes) for (const e of n.edges) {
+    const t = nodes.find((x) => x.id === e.to)!
+    const a = Math.min(col(n), col(t)), b = Math.max(col(n), col(t))
+    if (b - a === 1) gaps[a] = Math.max(gaps[a], Math.ceil(textW(e.label ?? '', 6.2)) + (row(n) === row(t) ? 22 : 10))
+  }
+  const xs = gaps.reduce((v, g) => [...v, v[v.length - 1] + bw + g], [bw / 2 + 6])
+  const step = rows.length > 2 ? 100 : 150
+  return {
+    bw,
+    W: xs[xs.length - 1] + bw / 2 + 6,
+    H: (rows.length - 1) * step + BH + 16,
+    at: (n: TopologyNode): [number, number] => [xs[col(n)], BH / 2 + 8 + row(n) * step],
+  }
+}
 
 type Edge = 'live' | 'broken' | 'idle'
 const edgeClass: Record<Edge, string> = {
@@ -56,32 +91,39 @@ export default function TopologyMap({ world, nodes }: { world: World; nodes: Top
   const badges = deriveBadges(world)
   const badgeOf = (id: string): HealthBadge => (badges as Record<string, HealthBadge>)[id] ?? 'PENDING'
   const root = useRef<HTMLDivElement>(null)
+  const { W, H, bw, at } = layout(nodes)
   const changed = useChanged(root, new Map(nodes.map((n) => [n.id, badgeOf(n.id)])))
   const summary = `Topology health. ${nodes.map((n) => `${n.name} ${BADGE_META[badgeOf(n.id)].label}`).join(', ')}.`
   return (
     <div ref={root} className="dz overflow-x-auto px-2 pt-2">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} className="h-auto w-full">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} className="mx-auto block h-auto w-full" style={{ minWidth: W * 0.75, maxWidth: W * 1.3 }}>
         <title>{summary}</title>
         {nodes.flatMap((n) => n.edges.map((e) => {
           const t = nodes.find((x) => x.id === e.to)!
-          const [x1, y1, x2, y2] = [px(n.x), py(n.y), px(t.x), py(t.y)]
+          const [x1, y1] = at(n), [x2, y2] = at(t)
+          const lines = wrap(e.label ?? '', 12)
           const st = edgeState(world, n.id, e.to)
           return (
             <g key={`${n.id}>${e.to}`}>
               <line x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={st === 'live' ? 2.5 : 2} className={`${edgeClass[st]} ${st === 'broken' ? 'dvx-broken' : ''}`} />
               {st === 'live' && <line aria-hidden x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth="5" strokeLinecap="round" className="dvx-flow stroke-emerald-400" />}
-              <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 6} textAnchor="middle" fontSize="11" strokeWidth="5" paintOrder="stroke" className="fill-slate-600 stroke-white dark:fill-slate-300 dark:stroke-[#181b22]">{e.label}</text>
+              <text textAnchor="middle" fontSize="11" strokeWidth="5" paintOrder="stroke" className="fill-slate-600 stroke-white dark:fill-slate-300 dark:stroke-[#181b22]">
+                {lines.map((l, i) => <tspan key={i} x={(x1 + x2) / 2} y={(y1 + y2) / 2 + (i - lines.length + 1) * 13 - 6 + (lines.length > 1 ? 13 : 0)}>{l}</tspan>)}
+              </text>
             </g>
           )
         }))}
         {nodes.map((n) => {
           const b = badgeOf(n.id), m = BADGE_META[b]
-          const x = px(n.x) - BW / 2, y = py(n.y) - BH / 2
+          const [cx, cy] = at(n), x = cx - bw / 2, y = cy - BH / 2
+          const name = wrap(n.name, 18)
           return (
             <g key={n.id}>
-              <rect x={x} y={y} width={BW} height={BH} rx="10" strokeWidth="2" className={`fill-white dark:fill-[#22252d] ${nodeRing[m.tone]} ${changed.has(n.id) ? `dvx-node dvx-node-${m.tone}` : ''}`} />
-              <text x={x + BW / 2} y={y + 21} textAnchor="middle" fontSize="12.5" fontWeight="600" className="fill-slate-800 dark:fill-slate-100">{n.name}</text>
-              <text x={x + BW / 2} y={y + 40} textAnchor="middle" fontSize="11.5" fontWeight="600" className={badgeText[m.tone]}>{m.emoji} {m.label}</text>
+              <rect x={x} y={y} width={bw} height={BH} rx="10" strokeWidth="2" className={`fill-white dark:fill-[#22252d] ${nodeRing[m.tone]} ${changed.has(n.id) ? `dvx-node dvx-node-${m.tone}` : ''}`} />
+              <text textAnchor="middle" fontSize="12.5" fontWeight="600" className="fill-slate-800 dark:fill-slate-100">
+                {name.map((l, i) => <tspan key={i} x={cx} y={y + (name.length > 1 ? 19 + i * 16 : 28)}>{l}</tspan>)}
+              </text>
+              <text x={cx} y={y + 57} textAnchor="middle" fontSize="11.5" fontWeight="600" className={badgeText[m.tone]}>{m.emoji} {m.label}</text>
             </g>
           )
         })}
