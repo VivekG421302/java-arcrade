@@ -11,6 +11,7 @@
     "verify:devops": "node scripts/verify-devops.mjs",
     "verify:dw": "node scripts/verify-dataweave.mjs",
     "verify:mule": "node scripts/verify-mulelab.mjs",
+    "verify:python": "node --experimental-strip-types scripts/verify-python.mjs",
     "verify:diagrams": "node scripts/check-diagrams.mjs content/roadmap.md content/rust/roadmap.md content/postgres/roadmap.md content/mulesoft/roadmap.md content/mulesoft/projects.md content/python/roadmap.md"
   },
   "dependencies": {

@@ -257,9 +257,9 @@ const python = {
 
 fs.writeFileSync('src/content.json', JSON.stringify({ java, rust, postgres, mulesoft, python }))
 // Hands-on exercises placed between roadmap sections: src/exercises.json = { java: [...], rust: [...], postgres: [...] }
-const exercises = { java: loadExercises('content/exercises/java'), rust: loadExercises('content/exercises/rust'), postgres: loadExercises('content/exercises/postgres'), mulesoft: loadExercises('content/exercises/mulesoft') }
+const exercises = { java: loadExercises('content/exercises/java'), rust: loadExercises('content/exercises/rust'), postgres: loadExercises('content/exercises/postgres'), mulesoft: loadExercises('content/exercises/mulesoft'), python: loadExercises('content/exercises/python') }
 fs.writeFileSync('src/exercises.json', JSON.stringify(exercises))
-console.log(`exercises: java=${exercises.java.length} rust=${exercises.rust.length} postgres=${exercises.postgres.length} mulesoft=${exercises.mulesoft.length}`)
+console.log(`exercises: java=${exercises.java.length} rust=${exercises.rust.length} postgres=${exercises.postgres.length} mulesoft=${exercises.mulesoft.length} python=${exercises.python.length}`)
 const sum = (c) => `phases=${c.phases.length} sections=${c.phases.reduce((s, p) => s + p.sections.length, 0)} questions=${c.questions.length} antiPatterns=${c.antiPatterns.length}+${c.antiMatrix.length} scenarios=${c.scenarios.length}+${c.scenarioMatrix.length} projects=${c.projects.length}`
 console.log('java: ' + sum(java))
 console.log('rust: ' + sum(rust))

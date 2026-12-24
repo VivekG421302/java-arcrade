@@ -1,0 +1,26 @@
+id: py-tea-bill
+module: 1
+after: 2
+title: Put the tea bill in order
+level: Easy
+@@ task
+These four lines work out a tea stall bill, but they are in the wrong order. Move the lines so the screen shows the number of cups and then the amount to pay. Do not change any line, only the order.
+
+Tip: `Alt` + the up or down arrow moves a line. On a phone, cut the line and paste it where it belongs.
+@@ hint
+Hint 1: Python runs from the top, so a value must be given before it is used.
+Hint 2: the order is input, then steps, then output.
+Hint 3: start with `cups = 4`, then work out `total`, then the two `print` lines.
+@@ expect
+4
+60
+@@ starter
+print(total)
+total = cups * 15
+print(cups)
+cups = 4
+@@ solution
+cups = 4
+total = cups * 15
+print(cups)
+print(total)

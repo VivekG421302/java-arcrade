@@ -1,0 +1,23 @@
+id: py-three-typos
+module: 1
+after: 4
+title: Fix three typos
+level: Easy
+@@ task
+This program has three mistakes. Press Run, read the **last line** of the message, fix that one mistake and run again.
+@@ hint
+Hint 1: each message gives a line number. Look there first.
+Hint 2: check the quotes, the brackets and the spelling of `print`.
+Hint 3: line 1 is missing a quote, line 2 misspells `print`, and line 3 is missing a closing bracket.
+@@ expect
+Good morning
+Tea is ready
+3 cups
+@@ starter
+print("Good morning)
+prnt("Tea is ready")
+print("3 cups"
+@@ solution
+print("Good morning")
+print("Tea is ready")
+print("3 cups")

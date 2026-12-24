@@ -1,0 +1,24 @@
+id: py-greeting
+module: 1
+after: 3
+title: Print a greeting
+level: Easy
+@@ task
+Show these two lines on the screen:
+
+1. the words `Hello, Asha`
+2. the answer to `7 + 5`, worked out by Python
+@@ hint
+Hint 1: you need the instruction that shows something on the screen, twice.
+Hint 2: words go inside quotes, a sum does not.
+Hint 3: the first line is `print("Hello, Asha")`. Write the second one the same way, without quotes around the sum.
+@@ expect
+Hello, Asha
+12
+@@ starter
+# Line 1: show the words Hello, Asha
+
+# Line 2: show the answer to 7 + 5
+@@ solution
+print("Hello, Asha")
+print(7 + 5)

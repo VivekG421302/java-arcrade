@@ -1,25 +1,8 @@
 // Python (Pyodide, CPython compiled to WebAssembly) in a Web Worker: started on demand, each run gets fresh variables.
 import { loadPyodide } from 'pyodide'
+import { HARNESS } from './harness'
 
 const MAX_OUT = 100_000   // characters; a print inside an endless loop must not eat the browser's memory
-
-// Runs the learner's file as main.py and prints a traceback that starts at their own code.
-const HARNESS = `
-def run(source):
-    import linecache, sys, traceback
-    linecache.cache['main.py'] = (len(source), None, source.splitlines(True), 'main.py')
-    try:
-        exec(compile(source, 'main.py', 'exec'), {'__name__': '__main__'})
-        return True
-    except SystemExit:
-        return True
-    except BaseException as e:
-        traceback.print_exception(type(e), e, e.__traceback__.tb_next)
-        return False
-    finally:
-        sys.stdout.flush()
-        sys.stderr.flush()
-`
 
 let out = '', err = ''
 let run: (source: string) => boolean

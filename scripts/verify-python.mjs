@@ -1,0 +1,37 @@
+// Checks the Python course on the same Pyodide the app ships: every exercise's solution solves it, its untouched starter does not,
+// and every python block in the lessons runs and prints what its `print(...)  # output` comments say.
+// Usage: npm run verify:python
+import fs from 'node:fs'
+import { loadPyodide } from 'pyodide'
+import { HARNESS } from '../src/lib/python/harness.ts'
+import { isSolved } from '../src/lib/solved.ts'
+import { loadExercises } from './exercises.mjs'
+
+const py = await loadPyodide()
+let out = ''
+py.setStdout({ batched: (s) => { out += s + '\n' } })
+py.setStderr({ batched: () => {} })
+py.setStdin({ stdin: () => null })
+const ns = py.globals.get('dict')()
+py.runPython(HARNESS, { globals: ns })
+const harness = ns.get('run')
+const run = (code) => { out = ''; const ok = harness(code); return { stdout: out, status: ok ? 'Accepted' : 'Error' } }
+
+let checks = 0, bad = 0
+const check = (ok, what) => { checks++; if (!ok) { bad++; console.log('FAIL', what) } }
+
+for (const e of loadExercises('content/exercises/python')) {
+  check(isSolved(e, e.solution, run(e.solution)), `${e.id}: solution does not solve it`)
+  check(!isSolved(e, e.starter, run(e.starter)), `${e.id}: untouched starter already solves it`)
+}
+
+const lessons = fs.readFileSync('content/python/roadmap.md', 'utf8')
+let n = 0
+for (const [, code] of lessons.matchAll(/```python\n([\s\S]*?)```/g)) {
+  const want = [...code.matchAll(/^print\(.*\)[ \t]+# (.*)$/gm)].map((m) => m[1].trim())
+  const r = run(code)
+  check(r.status === 'Accepted' && r.stdout.trimEnd() === want.join('\n'), `lesson block ${++n}: printed ${JSON.stringify(r.stdout)}, comments say ${JSON.stringify(want)}`)
+}
+
+console.log(bad ? `${bad} of ${checks} checks failed` : `All ${checks} checks passed ✓`)
+process.exit(bad ? 1 : 0)
