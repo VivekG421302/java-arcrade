@@ -247,7 +247,15 @@ const mulesoft = {
   projects: loadProjects('content/mulesoft/projects.md'),
 }
 
-fs.writeFileSync('src/content.json', JSON.stringify({ java, rust, postgres, mulesoft }))
+// Python: roadmap only for now (module tests live in src/lib/tests.ts); the IDE stays hidden until Pyodide is wired in.
+const pyRoad = parseRoadmap('content/python/roadmap.md', 'py')
+const python = {
+  phases: pyRoad.phases, questions: [],
+  antiPatterns: pyRoad.antiPatterns, antiMatrix: pyRoad.antiMatrix, scenarios: pyRoad.scenarios, scenarioMatrix: pyRoad.scenarioMatrix,
+  projects: loadProjects('content/python/projects.md'),
+}
+
+fs.writeFileSync('src/content.json', JSON.stringify({ java, rust, postgres, mulesoft, python }))
 // Hands-on exercises placed between roadmap sections: src/exercises.json = { java: [...], rust: [...], postgres: [...] }
 const exercises = { java: loadExercises('content/exercises/java'), rust: loadExercises('content/exercises/rust'), postgres: loadExercises('content/exercises/postgres'), mulesoft: loadExercises('content/exercises/mulesoft') }
 fs.writeFileSync('src/exercises.json', JSON.stringify(exercises))
@@ -257,3 +265,4 @@ console.log('java: ' + sum(java))
 console.log('rust: ' + sum(rust))
 console.log('postgres: ' + sum(postgres))
 console.log('mulesoft: ' + sum(mulesoft))
+console.log('python: ' + sum(python))

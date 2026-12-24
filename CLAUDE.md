@@ -25,7 +25,7 @@ npm run verify:diagrams # every ```diagram / ```sequence block in every roadmap 
 
 ## Repo orientation
 
-- Python course: design only so far, in `docs/python/python-course-design.md` (content rules, 11-module map, sample lessons, build plan). Nothing is wired into the app.
+- Python course: design in `docs/python/python-course-design.md`. Build plan step 1 is done (`python` CourseId, progress offset 601+, Module 1 lessons in `content/python/roadmap.md`, `PYTHON_TESTS`). `ide: false` until step 2 (Pyodide in a worker); exercises and `verify:python` are step 3.
 
 - `CourseId` (`java | rust | postgres | mulesoft`) is a closed union wired into `content.json` (generated from `content/*.md` by `scripts/build-content.mjs`), Supabase progress offsets and many `Record<CourseId, …>` maps. **Do not add new ids to it** for modules that do not come from that markdown pipeline.
 - `src/App.tsx`: routes. Course pages live under `<Layout />`; the DevOps module is a sibling `devops/*` route.

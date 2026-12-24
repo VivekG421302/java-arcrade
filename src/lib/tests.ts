@@ -253,6 +253,16 @@ export const MULESOFT_TESTS: Record<number, TestQ[]> = {
   ],
 }
 
+export const PYTHON_TESTS: Record<number, TestQ[]> = {
+  1: [
+    mcq('Why can a beginner often guess what a line of Python does?', ['It uses ordinary words and is written to be read', 'It only allows one line per program', 'It corrects mistakes by itself', 'It is written in pictures'], 0, 'Python favours readable words such as print, much like a recipe.'),
+    mcq('In what order does Python run the lines of a simple program?', ['From top to bottom, one at a time', 'Shortest line first', 'All at the same moment', 'From bottom to top'], 0, 'A program is a list of instructions followed in order, so changing the order changes the result.'),
+    mcq('What does print("2 + 3") show?', ['2 + 3', '5', '23', 'Nothing'], 0, 'Quotes make it text, so it is shown as written. Without quotes it would be worked out.'),
+    mcq('Python says NameError: name \'prnt\' is not defined. What does it mean?', ['It does not know the word prnt', 'A bracket is missing', 'The computer has no printer', 'Text and a number were mixed'], 0, 'A NameError means "I do not know that word". Here print is misspelt.'),
+    { type: 'code', q: 'Which instruction shows text on the screen (one word)?', lang: 'python', code: '___("Hello")', accept: ['print'], why: 'print shows whatever is inside its brackets.' },
+  ],
+}
+
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */
 export const shuffleOptions = (qs: TestQ[]): TestQ[] =>
   qs.map((q) => {
@@ -262,7 +272,7 @@ export const shuffleOptions = (qs: TestQ[]): TestQ[] =>
     return { ...q, opts: order.map((i) => q.opts[i]), answer: order.indexOf(q.answer) }
   })
 
-export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : JAVA_TESTS)
+export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : JAVA_TESTS)
 
 /** The test of a module. Tests are written per module key (the stable number a module keeps when modules are reordered), not per position. */
 export const testOf = (course: CourseId, phase: { id: number; key?: number }): TestQ[] | undefined => testsFor(course)[phase.key ?? phase.id]

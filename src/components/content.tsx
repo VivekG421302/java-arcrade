@@ -10,6 +10,7 @@ import 'prismjs/components/prism-bash'
 import 'prismjs/components/prism-yaml'
 import 'prismjs/components/prism-properties'
 import 'prismjs/components/prism-json'
+import 'prismjs/components/prism-python'
 import Diagram from './Diagram'
 
 // IDE-style Java colouring: variables/fields light blue, control-flow keywords purple (VS Code Dark+).
