@@ -59,7 +59,7 @@ engine/             Framework-free simulator (no React)
   awscmds.ts        the aws command (and the tools inside an instance)
   k8s.ts            Stage 8: the Kubernetes cluster model and control loop
   k8scmds.ts        kubectl and chaos-load
-  stage8world.ts    Stage 8 manifests (world builder in 8b)
+  stage8world.ts    Stage 8 manifests, enterStage8 and the Kubernetes incident builders
   ci.ts             Stage 7: git history, pipeline runs, secrets, registry
   workflow.ts       the GitHub-Actions-style pipeline runner
   gitcmds.ts        git and gh
@@ -150,7 +150,8 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 7c (done, Stage 7 is live):** `data/stage7.ts` (lab 7.1, chaos 7.1 to 7.3, quiz, gate). Verifier: 946 checks.
 - **Phase 8a (done, engine only):** `k8s.ts` (cluster model + control loop + pod behaviour), `k8scmds.ts` (`kubectl`, `chaos-load`), `parseYamlAll`, `hooks.k8sHttp`; manifests in `stage8world.ts`. Verifier: 992 checks.
 - **Phase 8b (done):** `stage8world.ts` (`enterStage8`, incidents `secretTypo()`, `wrongTag()`, `pendingPods()`, `impatientProbe()`), `k8sfacts.ts`, `k8sBadges` / `k8sEdgeState`. Verifier: 1021 checks.
-- **Next:** Phase 8c (content `data/stage8.ts`, catalog live, walkthrough). See HANDOFF section 4.
+- **Phase 8c (done, Stage 8 is live):** `data/stage8.ts`, registered in `runtime.ts` and `catalog.ts`; fixed the missing `~/shop-app/k8s/` folder and the HPA overshoot. Verifier: 1182 checks.
+- **Next:** all eight stages are done. See HANDOFF section 4 for what is not built. `devopsAccess.unlockAll` is still `true`.
 
 ## MuleSoft course (`content/mulesoft/`, `src/courses/mulesoft/`)
 
