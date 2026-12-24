@@ -33,6 +33,10 @@ npm run verify:diagrams # every ```diagram / ```sequence block in every roadmap 
 - `src/lib/sqlRunner.ts`: `runSql(source)` runs a script in the in-browser PostgreSQL (PGlite worker, ~15 MB first load, resets per run). Reuse it; do not add a second SQL engine.
 - Scripts that share TS code with Node use bundling (`scripts/verify-devops.mjs` uses esbuild, already a Vite dependency) or `node --experimental-strip-types`.
 
+## GitHub Actions course "Timeline Keeper" (design stage)
+
+Design: `docs/github-actions/course-design.md`. **Waiting for the owner's approval; do not build before it.** Task rules from the owner: check current official GitHub docs before writing lessons or simulator rules; say in the app what is simulated; show a copyable real workflow for each; one commit per step or module; test desktop and phone width in a real browser and say what was not tested; add `npm run verify:gha`.
+
 ## DevOps Mastery module (`src/courses/devops/`)
 
 Practical-zone animations (`dvx-*` classes at the end of index.css, each with a reduced-motion override): TopologyMap moves dots on live links, blinks broken ones and flashes a node whose badge changed. TerminalPane prints new output line by line. StepBar pops on a pass and shakes on a miss. FileZillaPane lights up a file that just arrived.
