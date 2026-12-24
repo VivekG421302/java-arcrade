@@ -1,0 +1,20 @@
+id: py-lookup
+module: 11
+after: 7
+title: Speed up a lookup
+level: Easy
+@@ task
+Turn the list of pairs into a dictionary, then print the price of `item999`.
+@@ hint
+Hint 1: a dictionary finds keys directly.
+Hint 2: `dict(pairs)`.
+Hint 3: `prices = dict(pairs)` and `print(prices["item999"])`
+@@ expect
+999
+@@ starter
+pairs = [(f"item{i}", i) for i in range(1000)]
+# build a dictionary and print one price
+@@ solution
+pairs = [(f"item{i}", i) for i in range(1000)]
+prices = dict(pairs)
+print(prices["item999"])

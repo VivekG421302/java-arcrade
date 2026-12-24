@@ -1,0 +1,31 @@
+id: py-lab-remembers
+module: 11
+after: 8
+kind: lab
+title: The function that remembers too much
+level: Medium
+@@ task
+Each call should return a list with one item, but the second call shows both.
+@@ hint
+Hint 1: when is a default value created?
+Hint 2: once, so the list is shared.
+Hint 3: use `bag=None` and create the list inside.
+@@ expect
+['tea']
+['bun']
+@@ starter
+def add(item, bag=[]):
+    bag.append(item)
+    return bag
+
+print(add("tea"))
+print(add("bun"))
+@@ solution
+def add(item, bag=None):
+    if bag is None:
+        bag = []
+    bag.append(item)
+    return bag
+
+print(add("tea"))
+print(add("bun"))

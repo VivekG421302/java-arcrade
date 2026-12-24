@@ -324,6 +324,13 @@ export const PYTHON_TESTS: Record<number, TestQ[]> = {
     mcq("What does assert do when the condition is false?", ["Raises an error", "Prints true", "Skips the file", "Retries"], 0, "That is how tests fail."),
     mcq("Where must input be validated?", ["On the server", "Only in the browser", "Nowhere", "In the database name"], 0, "Clients can send anything."),
   ],
+  11: [
+    mcq("What does Python turn source into before running it?", ["Bytecode", "A text file", "A database", "HTML"], 0, "The interpreter runs bytecode."),
+    mcq("What does a generator do?", ["Gives values one at a time", "Creates all values first", "Sorts values", "Deletes values"], 0, "It pauses at each yield."),
+    mcq("In the usual build, what does the GIL limit?", ["Running Python code in several threads at once", "The number of files", "Memory size", "Network speed"], 0, "One thread runs Python code at a time."),
+    mcq("Which suits many waiting network calls?", ["async", "A single loop that sleeps", "Sorting", "A decorator"], 0, "Waits can overlap."),
+    mcq("What should you do before optimising?", ["Measure", "Rewrite everything", "Add threads", "Delete tests"], 0, "Find the slow part first."),
+  ],
 }
 
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */

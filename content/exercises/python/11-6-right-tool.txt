@@ -1,0 +1,21 @@
+id: py-right-tool
+module: 11
+after: 6
+title: Choose the right tool
+level: Easy
+@@ task
+For each job print `async` if it mostly waits, or `processes` if it mostly calculates.
+@@ hint
+Hint 1: look at the second value.
+Hint 2: waiting goes to `async`.
+Hint 3: `print("async" if waits else "processes")`
+@@ expect
+async
+processes
+@@ starter
+jobs = [("download pages", True), ("resize photos", False)]
+# print a tool for each job
+@@ solution
+jobs = [("download pages", True), ("resize photos", False)]
+for name, waits in jobs:
+    print("async" if waits else "processes")

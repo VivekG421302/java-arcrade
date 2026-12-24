@@ -1,0 +1,37 @@
+id: py-trace-decorator
+module: 11
+after: 4
+title: A counting decorator
+level: Easy
+@@ task
+Make the decorator print `call` before running the function.
+@@ hint
+Hint 1: the wrapper does the extra work.
+Hint 2: print first, then call.
+Hint 3: `print("call"); return fn(*args)`
+@@ expect
+call
+9
+@@ starter
+def announce(fn):
+    def wrapper(*args):
+        return fn(*args)
+    return wrapper
+
+@announce
+def square(n):
+    return n * n
+
+print(square(3))
+@@ solution
+def announce(fn):
+    def wrapper(*args):
+        print("call")
+        return fn(*args)
+    return wrapper
+
+@announce
+def square(n):
+    return n * n
+
+print(square(3))

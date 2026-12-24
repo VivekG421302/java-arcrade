@@ -1,0 +1,30 @@
+id: py-huge-file
+module: 11
+after: 3
+title: Read a huge file
+level: Easy
+@@ task
+Write a generator that yields only the lines containing `ERR`.
+@@ hint
+Hint 1: use `yield`, not a list.
+Hint 2: check each line with `in`.
+Hint 3: `if "ERR" in line: yield line`
+@@ expect
+ERR disk
+ERR net
+@@ starter
+lines = ["ok", "ERR disk", "ok", "ERR net"]
+def errors(rows):
+    return []
+
+for e in errors(lines):
+    print(e)
+@@ solution
+lines = ["ok", "ERR disk", "ok", "ERR net"]
+def errors(rows):
+    for line in rows:
+        if "ERR" in line:
+            yield line
+
+for e in errors(lines):
+    print(e)

@@ -2756,3 +2756,331 @@ Put `fastapi[standard]` in `requirements.txt`.
 | Feature | Applies from |
 | --- | --- |
 | `fastapi`, `pytest` | packages you install |
+
+## Module 11: Under the hood and concurrency
+
+Before reading on, guess what this prints.
+
+```predict
+a = [1]
+b = a
+b += [2]
+print(a, a is b)
+```
+
+### 1. How Python runs your code
+
+Python first turns your file into `bytecode`, then an interpreter runs it. **Where you would use this:** understanding why a typo stops the file before it starts.
+
+#### 1. A translator
+
+> **Imagine:** A translator first turns a letter into simple notes, then reads the notes aloud one at a time.
+
+```diagram
+{"n":"A:your source:0:0|B:bytecode:0:1|C:!interpreter runs it:0:2","e":"A>B:compile|B>C:"}
+```
+
+`dis` shows the bytecode. The exact names differ between versions.
+
+```python
+import dis
+
+code = compile("x = 1 + 2", "demo", "exec")
+print(len(code.co_code) > 0)  # True
+```
+
+The line became bytes for the interpreter. **Try changing** the line and add `dis.dis(code)`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| expecting bytecode to be the same everywhere | it can change with each version |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 2. Names, references, mutability
+
+Names refer to objects. A `mutable` object can change under every name that refers to it. **Where you would use this:** avoiding a list that changes unexpectedly.
+
+#### 1. Two labels, one box
+
+> **Imagine:** Stick two labels on one box; whatever goes in is found under both.
+
+```diagram
+{"n":"A:a:0:0|B:b:1:0|C:!one list:0:1","e":"A>C:|B>C:"}
+```
+
+`is` asks whether two names mean the same object.
+
+```python
+a = [1, 2]
+b = a
+c = a.copy()
+b.append(3)
+print(a)       # [1, 2, 3]
+print(c)       # [1, 2]
+print(a is b)  # True
+```
+
+`b` shared the list; `c` got its own. **Try changing** `b = a` to `b = list(a)`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `[[0] * 2] * 3` | the rows are one list; use a comprehension |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 3. Iterators and generators
+
+A `generator` hands out values one at a time and remembers where it was. **Where you would use this:** reading a file too large to hold at once.
+
+#### 1. A ticket dispenser
+
+> **Imagine:** The dispenser gives the next ticket only when someone pulls one.
+
+```sequence
+{"p":"L:Loop|G:Generator","m":"L>G:next|G>L:~value 1|L>G:next|G>L:~value 2"}
+```
+
+`yield` gives a value and pauses.
+
+```python
+def tickets(n):
+    for i in range(1, n + 1):
+        yield i
+
+gen = tickets(3)
+print(next(gen))  # 1
+print(list(gen))  # [2, 3]
+```
+
+The first ticket was already used. **Try changing** 3 to 5.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| using a generator twice | it is empty after one pass |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 4. Decorators
+
+A `decorator` wraps a function to add behaviour around it. **Where you would use this:** logging or timing many functions.
+
+#### 1. Gift wrap with a card
+
+> **Imagine:** The gift is unchanged; the wrapping adds something around it.
+
+```diagram
+{"n":"A:call:0:0|B:wrapper does extra:0:1|C:!original function:0:2","e":"A>B:|B>C:"}
+```
+
+`@name` above a `def` applies the decorator.
+
+```python
+from functools import wraps
+
+def shout(fn):
+    @wraps(fn)
+    def wrapper(*args):
+        return fn(*args).upper()
+    return wrapper
+
+@shout
+def greet(name):
+    return f"hi {name}"
+
+print(greet("asha"))  # HI ASHA
+```
+
+`greet` now passes through `wrapper`. **Try changing** `upper` to `title`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| forgetting to return the result | the decorated function gives `None` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 5. async and await
+
+`async` code can wait for many slow things at once on a single thread. **Where you would use this:** calling three services together.
+
+#### 1. One waiter, many tables
+
+> **Imagine:** A waiter takes an order and serves another table while the kitchen cooks.
+
+```sequence
+{"p":"W:Waiter|K:Kitchen","m":"W>K:order A|W>K:order B|K>W:~A ready|K>W:~B ready"}
+```
+
+`await` pauses one task so another can run. In this app `asyncio.run` handles timers and tasks only.
+
+```python
+import asyncio
+
+async def fetch(name):
+    await asyncio.sleep(0.2)
+    return name
+
+async def main():
+    print(await asyncio.gather(fetch("a"), fetch("b"), fetch("c")))
+
+asyncio.run(main())
+# ['a', 'b', 'c']
+```
+
+The three waits overlap, so it takes about 0.2 seconds, not 0.6. **Try changing** 0.2 to 1.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `time.sleep` inside async code | it blocks everyone; use `await asyncio.sleep` |
+| forgetting `await` | you get a coroutine object, not the result |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 6. Threads, processes, the GIL
+
+`Threads` share memory, `processes` do not. In the usual build, the `GIL` lets one thread run Python code at a time. **Where you would use this:** choosing how to speed up a slow job.
+
+#### 1. One knife or many
+
+> **Imagine:** Cooks sharing one knife take turns; cooks with their own kitchens work at once.
+
+```diagram
+{"n":"A:mostly waiting?:0:0|B:threads or async:1:0|C:!processes:0:1","e":"A>B:yes|A>C:no"}
+```
+
+Threads help with waiting. Processes help with heavy calculation. A free-threaded build of 3.14 can run without the GIL.
+
+*Runs on your computer, not in this app.*
+
+```py
+from concurrent.futures import ThreadPoolExecutor
+
+with ThreadPoolExecutor() as pool:
+    print(list(pool.map(len, ["tea", "coffee"])))
+```
+
+On your computer it prints `[3, 6]`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| threads to speed up heavy sums in the usual build | use processes |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| free-threaded build officially supported | 3.14 |
+
+### 7. Performance
+
+Measure first, then change the slow part. **Where you would use this:** fixing a report that takes minutes.
+
+#### 1. Find the slow queue
+
+> **Imagine:** A shop manager watches which queue is slow before hiring anyone.
+
+```diagram
+{"n":"A:measure:0:0|B:change one thing:0:1|C:!measure again:0:2","e":"A>B:|B>C:"}
+```
+
+A `set` or `dict` finds an item without checking every entry. `timeit` measures.
+
+```python
+import timeit
+
+setup = "data = list(range(20000)); fast = set(data)"
+slow = timeit.timeit("19999 in data", setup, number=200)
+quick = timeit.timeit("19999 in fast", setup, number=200)
+print(quick < slow)  # True
+```
+
+The set was quicker for this lookup. **Try changing** 20000 to 200.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| guessing what is slow | profile with `cProfile` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 8. New in 3.14 and 3.15
+
+Recent versions add tools that older code does not have. **Where you would use this:** reading new code without surprise.
+
+#### 1. A renovated house
+
+> **Imagine:** The house is familiar, with a few new fittings.
+
+```diagram
+{"n":"A:3.14 t-strings:0:0|B:!3.15 lazy imports:0:1","e":"A>B:then"}
+```
+
+A `t-string` keeps the text and the values apart, so code can check them before joining.
+
+```python
+name = "Asha"
+t = t"Hi {name}!"
+print(t.strings)                 # ('Hi ', '!')
+print(t.interpolations[0].value)  # Asha
+```
+
+Unlike an f-string, nothing is joined yet. **Try changing** `name`.
+
+#### 2. Three changes in 3.15
+
+> **Imagine:** New fittings that you use only when you need them.
+
+```diagram
+{"n":"A:lazy import:0:0|B:frozendict:0:1|C:!UTF-8 by default:0:2","e":"A>B:|B>C:"}
+```
+
+`lazy import` waits to load a module until first use, and `frozendict` is a dictionary that cannot change. This app runs 3.14, so try these on 3.15.
+
+*Runs on your computer, not in this app.*
+
+```py
+lazy import json
+
+prices = frozendict(tea=15)
+print(json.dumps(dict(prices)))
+```
+
+It prints the price as JSON.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| using new syntax on an old Python | check the version first |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| t-strings | 3.14 |
+| `lazy import`, `frozendict`, UTF-8 default | 3.15 |

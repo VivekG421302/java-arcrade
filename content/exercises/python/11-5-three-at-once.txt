@@ -1,0 +1,35 @@
+id: py-three-at-once
+module: 11
+after: 5
+title: Fetch three at once
+level: Easy
+@@ task
+Fetch 1, 2 and 3 together and print the list of results.
+@@ hint
+Hint 1: one call starts them all.
+Hint 2: `asyncio.gather`.
+Hint 3: `print(await asyncio.gather(fetch(1), fetch(2), fetch(3)))`
+@@ expect
+[10, 20, 30]
+@@ starter
+import asyncio
+
+async def fetch(n):
+    await asyncio.sleep(0.1)
+    return n * 10
+
+async def main():
+    pass
+
+asyncio.run(main())
+@@ solution
+import asyncio
+
+async def fetch(n):
+    await asyncio.sleep(0.1)
+    return n * 10
+
+async def main():
+    print(await asyncio.gather(fetch(1), fetch(2), fetch(3)))
+
+asyncio.run(main())

@@ -1,0 +1,26 @@
+id: py-shared-list
+module: 11
+after: 2
+title: Fix a shared list
+level: Easy
+@@ task
+Adding to `b` must not change `a`. Fix one line.
+@@ hint
+Hint 1: both names mean one list.
+Hint 2: make a copy.
+Hint 3: `b = a.copy()`
+@@ expect
+[1, 2]
+[1, 2, 3]
+@@ starter
+a = [1, 2]
+b = a
+b.append(3)
+print(a)
+print(b)
+@@ solution
+a = [1, 2]
+b = a.copy()
+b.append(3)
+print(a)
+print(b)
