@@ -5,6 +5,7 @@ import { HARNESS } from './harness'
 const MAX_OUT = 100_000   // characters; a print inside an endless loop must not eat the browser's memory
 
 let out = '', err = ''
+let trace: (source: string) => string
 let run: (source: string, answers: string, seed: number) => 'ok' | 'error' | 'need'
 
 const writer = (add: (s: string) => void) => {
@@ -19,12 +20,14 @@ async function init() {
   const ns = py.globals.get('dict')()
   py.runPython(HARNESS, { globals: ns })
   run = ns.get('run')
+  trace = ns.get('trace')
 }
 
 self.onmessage = async (e: MessageEvent) => {
   const d = e.data
   try {
     if (d.type === 'init') { await init(); self.postMessage({ type: 'ready' }); return }
+    if (d.type === 'trace') { self.postMessage({ type: 'done', id: d.id, json: trace(d.source) }); return }
     out = ''; err = ''
     const t = performance.now()
     const state = run(d.source, JSON.stringify(d.answers), d.seed)

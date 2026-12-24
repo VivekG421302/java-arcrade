@@ -37,5 +37,14 @@ for (const [, code] of lessons.matchAll(/```python\n([\s\S]*?)```/g)) {
   check(r.status === 'Accepted' && r.stdout.trimEnd() === want.join('\n'), `lesson block ${++n}: printed ${JSON.stringify(r.stdout)}, comments say ${JSON.stringify(want)}`)
 }
 
+// predict cards and visualiser blocks must run cleanly, and a visualiser must finish within its step limit
+const trace = ns.get('trace')
+let w = 0
+for (const [, kind, code] of lessons.matchAll(/```(predict|visualise)\n([\s\S]*?)```/g)) {
+  w++
+  if (kind === 'predict') check(run(code).status === 'Accepted', `predict block ${w}: does not run`)
+  else { const t = JSON.parse(trace(code)); check(!t.error && t.steps.length > 1, `visualise block ${w}: ${t.error ?? 'no steps'}`) }
+}
+
 console.log(bad ? `${bad} of ${checks} checks failed` : `All ${checks} checks passed ✓`)
 process.exit(bad ? 1 : 0)

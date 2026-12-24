@@ -40,23 +40,41 @@ export async function runPython(source: string): Promise<RunResult> {
   }
 }
 
-async function runOnce(source: string, answers: string[], seed: number): Promise<PyResult> {
+/** Send one job to the worker and wait for its answer; null means it ran too long and Python was restarted. */
+async function ask(job: Record<string, unknown>): Promise<any> {
   await start()
   const w = worker!
   const id = ++seq
-  return new Promise<PyResult>((resolve, reject) => {
-    const timer = window.setTimeout(() => {
-      stop()
-      resolve({ stdout: '', compile: '', time: (LIMIT_MS / 1000).toFixed(2), memory: null, status: 'Time Limit Exceeded',
-        stderr: `The program ran for more than ${LIMIT_MS / 1000} seconds and was stopped. Look for a loop that never ends.\n` })
-    }, LIMIT_MS)
-    w.onmessage = (e: MessageEvent) => {
+  return new Promise((resolve, reject) => {
+    const done = () => { window.clearTimeout(timer); w.removeEventListener('message', on) }
+    const on = (e: MessageEvent) => {
       const d = e.data
       if (d.id !== id) return
-      window.clearTimeout(timer)
-      if (d.type === 'fatal') { stop(); reject(new Error(d.message)) }
-      else resolve({ stdout: d.stdout, stderr: d.stderr, compile: '', status: d.state === 'error' ? 'Error' : 'Accepted', asked: d.state === 'need', time: (d.ms / 1000).toFixed(2), memory: null })
+      done()
+      if (d.type === 'fatal') { stop(); reject(new Error(d.message)) } else resolve(d)
     }
-    w.postMessage({ type: 'run', id, source, answers, seed })
+    const timer = window.setTimeout(() => { done(); stop(); resolve(null) }, LIMIT_MS)
+    w.addEventListener('message', on)
+    w.postMessage({ ...job, id })
   })
+}
+
+async function runOnce(source: string, answers: string[], seed: number): Promise<PyResult> {
+  const d = await ask({ type: 'run', source, answers, seed })
+  if (!d) return { stdout: '', compile: '', time: (LIMIT_MS / 1000).toFixed(2), memory: null, status: 'Time Limit Exceeded',
+    stderr: `The program ran for more than ${LIMIT_MS / 1000} seconds and was stopped. Look for a loop that never ends.\n` }
+  return { stdout: d.stdout, stderr: d.stderr, compile: '', status: d.state === 'error' ? 'Error' : 'Accepted', asked: d.state === 'need', time: (d.ms / 1000).toFixed(2), memory: null }
+}
+
+export type PyValue = { v?: string; ref?: string }
+export type PyStep = {
+  line: number; out: string; note: string | null
+  frames: { name: string; vars: [string, PyValue][] }[]
+  heap: Record<string, { type: string; items: [string, string][]; more: number }>
+}
+
+/** Run a program and get the state before each line, for the step-through visualiser. */
+export async function tracePython(source: string): Promise<{ steps: PyStep[]; error: string | null }> {
+  const d = await ask({ type: 'trace', source })
+  return d ? JSON.parse(d.json) : { steps: [], error: 'The program ran too long and was stopped.' }
 }

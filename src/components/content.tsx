@@ -1,3 +1,4 @@
+import { Visualiser, Predict } from './PythonWidgets'
 import { Check, CheckCircle2, Copy, XCircle } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
@@ -64,6 +65,8 @@ const components: Components = {
     const m = /language-(\w+)/.exec(className || '')
     const txt = String(children).replace(/\n$/, '')
     if (m && (m[1] === 'diagram' || m[1] === 'sequence')) return <Diagram kind={m[1]} spec={txt} />
+    if (m && m[1] === 'visualise') return <Visualiser code={txt.trimEnd()} />
+    if (m && m[1] === 'predict') return <Predict code={txt.trimEnd()} />
     return m || txt.includes('\n') ? <CodeBlock code={txt} lang={m?.[1]} /> : <InlineCode>{children}</InlineCode>
   },
   p: ({ children }) => <p className="my-4 max-w-[72ch] leading-8">{children}</p>,

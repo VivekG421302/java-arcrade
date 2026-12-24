@@ -6,6 +6,13 @@
 
 `Python` is a language for giving a computer instructions, written so that people can read them. **Where you would use this:** renaming 200 files, adding up a spreadsheet, or running a website.
 
+Before reading on, guess what this prints.
+
+```predict
+print("2" + "2")
+print(2 + 2)
+```
+
 #### 1. Written to be read
 
 > **Imagine:** A recipe says "add two eggs", not a page of kitchen engineering. Anyone who can read can follow it.
@@ -40,6 +47,15 @@ Guido van Rossum began it over Christmas 1989. `Python 3` fixed old design probl
 | explore data and draw charts | a very good fit |
 | build a web service | a good fit |
 | write a phone game with heavy graphics | usually not the first choice |
+
+Watch the values change one line at a time.
+
+```visualise
+price = 40
+quantity = 3
+total = price * quantity
+print(total)
+```
 
 #### Common mistakes
 
@@ -250,6 +266,15 @@ The exact wording of messages differs between versions; newer ones are usually m
 
 A `variable` is a name stuck on a value so you can use it again. **Where you would use this:** remembering a price while you work out a bill.
 
+Before reading on, guess what this prints.
+
+```predict
+a = 5
+b = a
+a = 8
+print(a, b)
+```
+
 #### 1. A name for a value
 
 > **Imagine:** A sticky label on a jar. You ask for the label and get what is inside.
@@ -291,6 +316,15 @@ The old value is used once, to make the new one. **Try changing** `+ 1` to `* 10
 | `total_price` | `t` | says what it holds |
 | `age` | `2age` | a name cannot start with a digit |
 | `first_name` | `first name` | a name cannot contain a space |
+
+Watch the values change one line at a time.
+
+```visualise
+score = 1
+best = score
+score = score + 1
+print(score, best)
+```
 
 #### Common mistakes
 
@@ -599,6 +633,13 @@ Everything here works in every Python 3 version.
 
 An `if` statement runs some lines only when a condition is true. **Where you would use this:** deciding a ticket price by age.
 
+Before reading on, guess what this prints.
+
+```predict
+for n in range(3):
+    print(n * 2)
+```
+
 #### 1. One choice
 
 > **Imagine:** A road sign says turn left only if you are heading to the station.
@@ -745,6 +786,15 @@ print(total)  # 70
 
 `print` is outside the loop, so it shows once. **Try changing** a price.
 
+Watch the values change one line at a time.
+
+```visualise
+total = 0
+for price in [20, 35, 15]:
+    total = total + price
+print(total)
+```
+
 #### Common mistakes
 
 | Mistake | Fix |
@@ -875,6 +925,15 @@ Only one case runs. **Try changing** `command` to `"hello"`.
 
 A `list` holds several values in order, and you can change it. **Where you would use this:** a queue of customers.
 
+Before reading on, guess what this prints.
+
+```predict
+first = [1, 2]
+second = first
+second.append(3)
+print(first)
+```
+
 #### 1. An editable list
 
 > **Imagine:** A shopping list on paper: you add to the bottom and cross things off.
@@ -912,6 +971,17 @@ print(queue)   # ['Ravi']
 ```
 
 The list is now shorter. **Try changing** `pop(0)` to `pop()`.
+
+Watch the values change one line at a time.
+
+```visualise
+queue = ["Asha", "Ravi"]
+same = queue
+copy = list(queue)
+same.append("Meena")
+print(queue)
+print(copy)
+```
 
 #### Common mistakes
 
@@ -1176,6 +1246,16 @@ Everything here works in every Python 3 version.
 
 A `function` is a named set of steps you can run again and again. **Where you would use this:** working out tax on many bills.
 
+Before reading on, guess what this prints.
+
+```predict
+def add(a, b=10):
+    return a + b
+
+print(add(1))
+print(add(1, 2))
+```
+
 #### 1. Press a button
 
 > **Imagine:** A coffee machine button: one press runs every step for you.
@@ -1217,6 +1297,17 @@ print(result)
 ```
 
 `shout` showed text but handed nothing back. **Try changing** `print` to `return`.
+
+Watch the values change one line at a time.
+
+```visualise
+def double(n):
+    result = n * 2
+    return result
+
+x = double(4)
+print(x)
+```
 
 #### Common mistakes
 
@@ -1411,6 +1502,16 @@ Everything here works in every Python 3 version.
 ### 1. Reading and writing files
 
 A `file` keeps information after the program ends. **Where you would use this:** saving a list of expenses. In this app files live in the browser's memory and vanish on reload.
+
+Before reading on, guess what this prints.
+
+```predict
+try:
+    print(int("3") + 1)
+    print(int("x"))
+except ValueError:
+    print("oops")
+```
 
 #### 1. Open, use, close
 
