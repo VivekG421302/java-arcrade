@@ -1,0 +1,22 @@
+id: py-requirements
+module: 5
+after: 5
+title: Read a requirements list
+level: Easy
+@@ task
+Each line is `name==version`. Print just the names.
+@@ hint
+Hint 1: go through the lines.
+Hint 2: text has `split`.
+Hint 3: `print(line.split("==")[0])`
+@@ expect
+requests
+rich
+@@ starter
+text = "requests==2.32\nrich==13.9"
+for line in text.splitlines():
+    print(line)
+@@ solution
+text = "requests==2.32\nrich==13.9"
+for line in text.splitlines():
+    print(line.split("==")[0])

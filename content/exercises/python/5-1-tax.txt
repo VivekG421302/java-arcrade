@@ -1,0 +1,23 @@
+id: py-tax
+module: 5
+after: 1
+title: Tax calculator
+level: Easy
+@@ task
+Write `with_tax(amount)` that **returns** the amount plus 5 percent.
+@@ hint
+Hint 1: the function must hand a value back.
+Hint 2: 5 percent is `amount * 5 / 100`.
+Hint 3: `return amount + amount * 5 / 100`
+@@ expect
+210.0
+@@ starter
+def with_tax(amount):
+    pass
+
+print(with_tax(200))
+@@ solution
+def with_tax(amount):
+    return amount + amount * 5 / 100
+
+print(with_tax(200))

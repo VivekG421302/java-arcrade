@@ -282,6 +282,13 @@ export const PYTHON_TESTS: Record<number, TestQ[]> = {
     mcq("Which cannot be changed after it is made?", ["tuple", "list", "dict", "set"], 0, "A tuple is fixed."),
     mcq("What does list.append give back?", ["None", "The new list", "The item", "The length"], 0, "It changes the list in place."),
   ],
+  5: [
+    mcq("What does a function give back with no return?", ["None", "0", "An error", "Its name"], 0, "It returns None."),
+    mcq("Where can a name made inside a function be seen?", ["Only inside it", "Everywhere", "Only outside", "In other files"], 0, "That is its scope."),
+    mcq("In def greet(name, word=\"Hi\"), what is \"Hi\"?", ["A default value", "A required value", "A comment", "A module"], 0, "Used when no word is passed."),
+    mcq("What is pip for?", ["Installing packages", "Running files", "Sorting lists", "Deleting modules"], 0, "pip installs packages."),
+    mcq("What does key= in sorted() tell Python?", ["What to compare", "Which item to delete", "The list name", "How many to keep"], 0, "The key function picks the value."),
+  ],
 }
 
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */

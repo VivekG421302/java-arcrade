@@ -1169,3 +1169,239 @@ Each line picks the container that fits its job.
 #### Which Python version?
 
 Everything here works in every Python 3 version.
+
+## Module 5: Functions and modules
+
+### 1. Functions
+
+A `function` is a named set of steps you can run again and again. **Where you would use this:** working out tax on many bills.
+
+#### 1. Press a button
+
+> **Imagine:** A coffee machine button: one press runs every step for you.
+
+```diagram
+{"n":"A:input:0:0|B:function:0:1|C:!result:0:2","e":"A>B:goes in|B>C:return"}
+```
+
+`def` creates it. The value after `return` comes back to the caller.
+
+```python
+def double(number):
+    return number * 2
+
+print(double(4))   # 8
+print(double(10))  # 20
+```
+
+The steps are written once and used twice. **Try changing** `* 2` to `* 3`.
+
+#### 2. Return or print
+
+> **Imagine:** A waiter can hand you the dish, or only shout its name.
+
+```diagram
+{"n":"A:return hands a value back:0:0|B:!print only shows it:0:1","e":"A>B:not the same"}
+```
+
+Without `return`, a function gives back `None`.
+
+```python
+def shout():
+    print("Tea")
+
+result = shout()
+print(result)
+# Tea
+# None
+```
+
+`shout` showed text but handed nothing back. **Try changing** `print` to `return`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| calling `double` without brackets | write `double(4)` |
+| code after `return` | it never runs |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 2. Arguments and defaults
+
+An `argument` is a value you hand to a function, and a `default` is used when you hand none. **Where you would use this:** greeting people in different ways.
+
+#### 1. The usual
+
+> **Imagine:** At a sandwich counter, "the usual" bread is used unless you say otherwise.
+
+```diagram
+{"n":"A:greet(Asha):0:0|B:word is Hello:0:1|C:!Hello Asha:0:2","e":"A>B:none given|B>C:"}
+```
+
+Put `=` after a name in `def` to give it a default. You can name an argument when calling.
+
+```python
+def greet(name, word="Hello"):
+    print(f"{word}, {name}")
+
+greet("Asha")
+greet("Ravi", word="Hi")
+# Hello, Asha
+# Hi, Ravi
+```
+
+The second call replaced the default. **Try changing** the default word.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| a default before a plain name | put defaults last |
+| `[]` as a default | the list is shared between calls; use `None` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 3. Scope
+
+`Scope` is where a name can be seen. **Where you would use this:** understanding why a name is not found.
+
+#### 1. Stays in the room
+
+> **Imagine:** What is said inside a closed room is not heard outside.
+
+```diagram
+{"n":"A:outside names:0:0|B:!inside the function:0:1","e":"A>B:can be read inside"}
+```
+
+A name made inside a function lives only there. Return it to use it outside.
+
+```python
+def make():
+    secret = 42
+    return secret
+
+value = make()
+print(value)  # 42
+```
+
+`secret` is gone after the call, but its value was returned. **Try changing** the last line to print `secret` and read the `NameError`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| using an inner name outside | return it |
+| changing an outer number inside | pass it in and return the new one |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 4. Imports
+
+`import` brings in code that someone already wrote. **Where you would use this:** finding the number of days between two dates.
+
+#### 1. Borrow a tool
+
+> **Imagine:** You borrow a drill from a neighbour instead of building one.
+
+```diagram
+{"n":"A:your file:0:0|B:!datetime module:0:1","e":"A>B:import"}
+```
+
+A file of ready code is a `module`. Python comes with many.
+
+```python
+from datetime import date
+import math
+
+gap = date(2026, 1, 10) - date(2026, 1, 1)
+print(gap.days)       # 9
+print(math.sqrt(16))  # 4.0
+```
+
+`from` picks one thing; `import math` brings the whole module. **Try changing** a date.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| naming your file `math.py` | it hides the real module; rename it |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 5. Packages, venv, pip
+
+A `package` is code you install, `pip` installs it and a `venv` keeps each project's packages apart. **Where you would use this:** setting up a project on your own computer.
+
+#### 1. A toolbox per job
+
+> **Imagine:** A plumber and a painter keep separate toolboxes so nothing gets mixed up.
+
+```diagram
+{"n":"A:project one with its venv:0:0|B:project two with its venv:1:0|C:!one Python:0:1","e":"C>A:|C>B:"}
+```
+
+These commands are typed in your computer's terminal, not in this app.
+
+```text
+python -m venv .venv
+source .venv/bin/activate      (Windows: .venv\Scripts\activate)
+pip install requests
+pip freeze > requirements.txt
+```
+
+The last command writes down what is installed, so someone else can install the same.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| installing without activating | activate the venv first |
+| sharing the `.venv` folder | share `requirements.txt` |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `venv` built in | 3.3 |
+
+### 6. Lambdas and sorting
+
+A `lambda` is a tiny function written in one line, often used to say how to sort. **Where you would use this:** listing products from cheapest to dearest.
+
+#### 1. A note on the pile
+
+> **Imagine:** A note on a pile of files says: sort these by date.
+
+```diagram
+{"n":"A:items:0:0|B:key picks the value:0:1|C:!sorted list:0:2","e":"A>B:each|B>C:order"}
+```
+
+`sorted` returns a new list. `key` tells it what to compare.
+
+```python
+items = [("tea", 15), ("juice", 40), ("water", 10)]
+by_price = sorted(items, key=lambda item: item[1])
+print(by_price[0])   # ('water', 10)
+print(by_price[-1])  # ('juice', 40)
+```
+
+The lambda takes one item and gives its price. **Try changing** `item[1]` to `item[0]`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| expecting `sorted` to change the list | it makes a new one; `.sort()` changes it |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.

@@ -1,0 +1,26 @@
+id: py-scope-fix
+module: 5
+after: 3
+title: Fix the name error
+level: Easy
+@@ task
+The program raises `NameError`. Fix it so it prints `15`.
+@@ hint
+Hint 1: the name lives only inside the function.
+Hint 2: hand it back.
+Hint 3: `return total`, then `total = add()`.
+@@ expect
+15
+@@ starter
+def add():
+    total = 5 + 10
+
+add()
+print(total)
+@@ solution
+def add():
+    total = 5 + 10
+    return total
+
+total = add()
+print(total)

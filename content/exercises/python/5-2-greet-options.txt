@@ -1,0 +1,26 @@
+id: py-greet-options
+module: 5
+after: 2
+title: Greet with options
+level: Easy
+@@ task
+Give `greet` a second parameter `punct` whose default is `.`.
+@@ hint
+Hint 1: a default goes in the `def` line.
+Hint 2: `punct="."`.
+Hint 3: use `{punct}` at the end of the f-string.
+@@ expect
+Hi Asha.
+Hi Ravi!
+@@ starter
+def greet(name):
+    print(f"Hi {name}")
+
+greet("Asha")
+greet("Ravi", "!")
+@@ solution
+def greet(name, punct="."):
+    print(f"Hi {name}{punct}")
+
+greet("Asha")
+greet("Ravi", "!")

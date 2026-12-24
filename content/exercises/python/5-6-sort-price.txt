@@ -1,0 +1,22 @@
+id: py-sort-price
+module: 5
+after: 6
+title: Sort by price
+level: Easy
+@@ task
+Print the names from cheapest to dearest, one per line.
+@@ hint
+Hint 1: sort first, then loop.
+Hint 2: use `key=lambda p: p[1]`.
+Hint 3: `for name, price in sorted(items, key=lambda p: p[1]): print(name)`
+@@ expect
+water
+tea
+juice
+@@ starter
+items = [("tea", 15), ("juice", 40), ("water", 10)]
+# print names, cheapest first
+@@ solution
+items = [("tea", 15), ("juice", 40), ("water", 10)]
+for name, price in sorted(items, key=lambda p: p[1]):
+    print(name)

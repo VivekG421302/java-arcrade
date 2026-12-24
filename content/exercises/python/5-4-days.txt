@@ -1,0 +1,18 @@
+id: py-days
+module: 5
+after: 4
+title: Days between
+level: Easy
+@@ task
+Use `datetime` to print how many days are between 1 March 2026 and 25 March 2026.
+@@ hint
+Hint 1: import `date`.
+Hint 2: subtract the earlier date from the later.
+Hint 3: `print((date(2026, 3, 25) - date(2026, 3, 1)).days)`
+@@ expect
+24
+@@ starter
+# import what you need, then print the days
+@@ solution
+from datetime import date
+print((date(2026, 3, 25) - date(2026, 3, 1)).days)

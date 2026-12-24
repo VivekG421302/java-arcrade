@@ -1,0 +1,25 @@
+id: py-lab-discount
+module: 5
+after: 6
+kind: lab
+title: The discount that returns nothing
+level: Medium
+@@ task
+A bill of `200` with 10 percent off should print `Pay 180.0`. It first fails with a `TypeError` about missing arguments, then shows the wrong thing.
+@@ hint
+Hint 1: read how many values the function expects.
+Hint 2: give `percent` a default, then check what comes back.
+Hint 3: `percent=10` and `return` the result.
+@@ expect
+Pay 180.0
+@@ starter
+def discount(amount, percent):
+    result = amount - amount * percent / 100
+
+print("Pay", discount(200))
+@@ solution
+def discount(amount, percent=10):
+    result = amount - amount * percent / 100
+    return result
+
+print("Pay", discount(200))
