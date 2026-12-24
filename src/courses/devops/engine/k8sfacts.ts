@@ -1,6 +1,6 @@
 // Derived facts for Stage 8 lab rules (read as `x.d.k8s*`): what the cluster holds and how the shop's pods are doing.
 import { k8s } from './k8s'
-import type { World } from './world'
+import { LOCAL_PROJECT, type World } from './world'
 
 export function deriveK8s(w: World) {
   const k = w.x.k8s
@@ -32,5 +32,12 @@ export function deriveK8s(w: World) {
   const nu = app ? k.rs.find((r) => r.deploy === 'shop-app' && r.hash === app.hash) : undefined
   const old = k.rs.filter((r) => r.deploy === 'shop-app' && r.hash !== app?.hash).reduce((n, r) => n + r.replicas, 0)
   d.k8sRolloutDone = !!app && !!nu && nu.replicas === app.replicas && old === 0 && pods.filter((p) => p.owner === nu.name && p.ready).length === app.replicas && app.replicas > 0
+  // what the files on the laptop say (so a rule can tell that the learner fixed the manifest before applying it)
+  const f = (n: string) => w.fs.local[`${LOCAL_PROJECT}/k8s/${n}`]?.content ?? ''
+  d.k8sSecretFileOk = /\bDB_PASSWORD:/.test(f('secret.yaml'))
+  d.k8sAppFileTagOk = /shop:1\.0\.0-(baseline|slowboot)\b/.test(f('app.yaml'))
+  d.k8sAppFileCpuOk = /cpu:\s*100m/.test(f('app.yaml'))
+  d.k8sAppFileStartup = /startupProbe:/.test(f('app.yaml'))
+  d.k8sHpaFile = /kind:\s*HorizontalPodAutoscaler/.test(f('hpa.yaml'))
   void k8s
 }

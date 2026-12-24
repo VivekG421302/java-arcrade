@@ -75,6 +75,7 @@ export interface Extras {
     subnetCount?: number; igwAttached?: boolean; pubMapIp?: number; rtbCount?: number; natCount?: number; privNat?: number; sgCount?: number; sgAlbOpen?: boolean; sgAppFromAlb?: boolean; rdsAvailable?: boolean; instanceCount?: number; albExists?: boolean; tgExists?: boolean; listenerExists?: boolean; bucketCount?: number
     workflowOk?: boolean; workflowPinned?: boolean; secretsOk?: boolean; secretCount?: number; runCount?: number; lastRun?: string; testFails?: boolean; healthBroken?: boolean; npeBug?: boolean
     prodTag?: string; prodMatchesHead?: boolean; prodTagIsSha?: boolean; prodLatest?: boolean; composePinned?: boolean; pullPolicyAlways?: boolean; commitCount?: number; unpushed?: number
+    k8sSecretFileOk?: boolean; k8sAppFileTagOk?: boolean; k8sAppFileCpuOk?: boolean; k8sAppFileStartup?: boolean; k8sHpaFile?: boolean
     k8sCm?: boolean; k8sSecretKeys?: string; k8sSecretHasDbPassword?: boolean; k8sDbReady?: boolean; k8sAppDesired?: number; k8sAppReady?: number; k8sAppCrash?: number; k8sAppPending?: number; k8sAppPullFail?: number
     k8sAppRestarts?: number; k8sAppImage?: string; k8sHasHpa?: boolean; k8sHpaReplicas?: number; k8sHasIngress?: boolean; k8sStartupProbe?: boolean; k8sRolloutDone?: boolean; k8sPvcPending?: number; k8sAppCpu?: number; k8sDbPods?: number
     cloudVpc?: boolean; vpcDns?: boolean; pubSubnets?: number; privSubnets?: number; natReady?: boolean; sgChainOk?: boolean; appPublicIps?: number; rdsHardened?: boolean
