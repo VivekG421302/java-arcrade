@@ -2,6 +2,32 @@
 // input() takes the next of the answers given so far; when there is none left, run() returns 'need' so the app can ask and run again.
 // The same seed on every re-run keeps random numbers the same between questions.
 export const HARNESS = `
+import asyncio, asyncio.events, time
+
+# The browser has no network selector or threads, so asyncio.run() uses a small loop that handles tasks and timers only.
+class _Loop(asyncio.BaseEventLoop):
+    class _Waiter:
+        def select(self, timeout):
+            time.sleep(timeout or 0)
+            return []
+    def __init__(self):
+        super().__init__()
+        self._selector = self._Waiter()
+    def _process_events(self, events):
+        pass
+
+def _run_async(coro, **_):
+    loop = _Loop()
+    outer = asyncio.events._get_running_loop()
+    asyncio.events._set_running_loop(None)
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        asyncio.events._set_running_loop(outer)
+        loop.close()
+
+asyncio.run = _run_async
+
 class NeedInput(BaseException):
     pass
 
