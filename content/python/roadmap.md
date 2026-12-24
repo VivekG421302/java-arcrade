@@ -868,3 +868,304 @@ Only one case runs. **Try changing** `command` to `"hello"`.
 | Feature | Applies from |
 | --- | --- |
 | `match` | 3.10 |
+
+## Module 4: Collections
+
+### 1. Lists
+
+A `list` holds several values in order, and you can change it. **Where you would use this:** a queue of customers.
+
+#### 1. An editable list
+
+> **Imagine:** A shopping list on paper: you add to the bottom and cross things off.
+
+```diagram
+{"n":"A:0 milk:0:0|B:1 bread:0:1|C:!2 eggs added:0:2","e":"A>B:|B>C:append"}
+```
+
+Square brackets make a list. Positions start at 0.
+
+```python
+items = ["milk", "bread"]
+items.append("eggs")
+print(items)     # ['milk', 'bread', 'eggs']
+print(items[0])  # milk
+```
+
+`append` changes the same list. **Try changing** `0` to `2`.
+
+#### 2. Taking out
+
+> **Imagine:** The person at the front of the queue is served and leaves.
+
+```diagram
+{"n":"A:Asha, Ravi:0:0|B:!Ravi:0:1","e":"A>B:pop(0)"}
+```
+
+`pop(0)` removes the first item and gives it to you.
+
+```python
+queue = ["Asha", "Ravi"]
+served = queue.pop(0)
+print(served)  # Asha
+print(queue)   # ['Ravi']
+```
+
+The list is now shorter. **Try changing** `pop(0)` to `pop()`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `items = items.append(x)` | `append` returns `None`; just call it |
+| position past the end | check `len` first |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 2. Tuples
+
+A `tuple` is a fixed group of values. **Where you would use this:** keeping a seat row and number together.
+
+#### 1. Printed and fixed
+
+> **Imagine:** A printed train ticket: you can read it, not rewrite it.
+
+```diagram
+{"n":"A:coach B2:0:0|B:!seat 14:0:1","e":"A>B:kept together"}
+```
+
+Round brackets make a tuple. You can unpack it into names.
+
+```python
+ticket = ("B2", 14)
+coach, seat = ticket
+print(coach)  # B2
+print(seat)   # 14
+```
+
+Each name takes one part, in order. **Try changing** the seat number.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `ticket[1] = 15` | a tuple cannot change; make a new one |
+| `(5)` as a one item tuple | write `(5,)` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 3. Dictionaries
+
+A `dict` finds a value by its key. **Where you would use this:** looking up a price by item name.
+
+#### 1. Look it up by name
+
+> **Imagine:** A phone book: you search a name and read the number.
+
+```diagram
+{"n":"A:tea:0:0|B:!15:1:0|C:coffee:0:1|D:!25:1:1","e":"A>B:|C>D:"}
+```
+
+Curly brackets hold `key: value` pairs.
+
+```python
+prices = {"tea": 15, "coffee": 25}
+print(prices["tea"])          # 15
+print(prices.get("milk", 0))  # 0
+```
+
+`get` gives a fallback instead of an error. **Try changing** `"milk"` to `"coffee"`.
+
+#### 2. Adding and walking
+
+> **Imagine:** You write a new entry, then read the book page by page.
+
+```diagram
+{"n":"A:Add a key:0:0|B:!Loop over items:0:1","e":"A>B:then"}
+```
+
+Assign to a new key to add it. `items()` gives each pair.
+
+```python
+stock = {"pen": 4}
+stock["book"] = 2
+for name, count in stock.items():
+    print(name, count)
+# pen 4
+# book 2
+```
+
+Pairs come out in the order added. **Try changing** a count.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `prices["milk"]` when missing | it raises `KeyError`; use `get` |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| dictionaries keep insertion order | 3.7 |
+
+### 4. Sets
+
+A `set` keeps each value once. **Where you would use this:** finding who signed up twice.
+
+#### 1. No repeats
+
+> **Imagine:** A guest list: writing a name twice still means one guest.
+
+```diagram
+{"n":"A:asha, ravi, asha:0:0|B:!asha, ravi:0:1","e":"A>B:set"}
+```
+
+`set` removes repeats. It has no positions, so use `sorted` to show it in order.
+
+```python
+names = ["asha", "ravi", "asha"]
+unique = set(names)
+print(len(unique))     # 2
+print(sorted(unique))  # ['asha', 'ravi']
+```
+
+The second `asha` was dropped. **Try changing** it to `meena`.
+
+#### 2. In both
+
+> **Imagine:** Two friend groups: who is in both?
+
+```diagram
+{"n":"A:monday group:0:0|B:friday group:1:0|C:!in both:0:1","e":"A>C:&|B>C:&"}
+```
+
+`&` gives the values found in both sets.
+
+```python
+monday = {"asha", "ravi"}
+friday = {"ravi", "meena"}
+print(monday & friday)  # {'ravi'}
+```
+
+Only Ravi is in both. **Try changing** `&` to `-` to see Monday only.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `{}` for an empty set | that is a dictionary; use `set()` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 5. Slicing
+
+A slice copies part of a list or text. **Where you would use this:** showing the last three orders.
+
+#### 1. Cut a piece
+
+> **Imagine:** Cutting a loaf: you choose where to start and stop cutting.
+
+```diagram
+{"n":"A:10 20 30 40 50:0:0|B:!20 30:0:1","e":"A>B:from 1 up to 3"}
+```
+
+`[start:stop]` includes start and leaves out stop. A negative start counts from the end.
+
+```python
+orders = [10, 20, 30, 40, 50]
+print(orders[1:3])  # [20, 30]
+print(orders[-3:])  # [30, 40, 50]
+```
+
+Position 3 is not included in the first one. **Try changing** `-3` to `-1`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| expecting `[1:3]` to give three items | it gives two |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 6. Comprehensions
+
+A comprehension builds a new list from another in one line. **Where you would use this:** picking the passing marks.
+
+#### 1. Filter and change
+
+> **Imagine:** A sieve keeps what you want, and a stamp marks each piece, in one move.
+
+```diagram
+{"n":"A:all marks:0:0|B:keep 40 and up:0:1|C:!new list:0:2","e":"A>B:if|B>C:collect"}
+```
+
+Read it as: this value, for each item, if it passes.
+
+```python
+marks = [35, 60, 80]
+passed = [m for m in marks if m >= 40]
+print(passed)                   # [60, 80]
+print([m + 5 for m in marks])   # [40, 65, 85]
+```
+
+The original list is untouched. **Try changing** 40 to 70.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| very long comprehensions | use a normal loop when it is hard to read |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 7. Which one to use
+
+Choose a collection by what you need to do with it. **Where you would use this:** designing a small shop program.
+
+#### 1. The right container
+
+> **Imagine:** A kitchen has jars, trays and labelled tins, each good for one thing.
+
+```diagram
+{"n":"A:Need to look up by name?:0:0|B:dict:1:0|C:Need no repeats?:0:1|D:set:1:1|E:!list, or tuple if fixed:0:2","e":"A>B:yes|A>C:no|C>D:yes|C>E:no"}
+```
+
+Ask the questions in the diagram from the top.
+
+```python
+menu = {"tea": 15}       # look up a price
+visitors = {"asha"}      # no repeats
+queue = ["ravi"]         # order matters
+point = (19, 72)         # fixed pair
+print(len(menu), len(visitors), len(queue), len(point))  # 1 1 1 2
+```
+
+Each line picks the container that fits its job.
+
+| Need | Use |
+| --- | --- |
+| order, will change | list |
+| fixed group | tuple |
+| find by name | dict |
+| no repeats | set |
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| searching a long list by name | a dictionary is simpler and faster |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.

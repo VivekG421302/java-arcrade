@@ -1,0 +1,23 @@
+id: py-price
+module: 4
+after: 3
+title: Price lookup
+level: Easy
+@@ task
+Print the price of each item in the order. Unknown items cost `0`.
+@@ hint
+Hint 1: loop over the order.
+Hint 2: use `get` with a fallback.
+Hint 3: `for item in order: print(prices.get(item, 0))`
+@@ expect
+15
+0
+@@ starter
+prices = {"tea": 15}
+order = ["tea", "cake"]
+# print each price
+@@ solution
+prices = {"tea": 15}
+order = ["tea", "cake"]
+for item in order:
+    print(prices.get(item, 0))

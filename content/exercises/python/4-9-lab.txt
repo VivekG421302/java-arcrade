@@ -1,0 +1,30 @@
+id: py-lab-stock
+module: 4
+after: 7
+kind: lab
+title: The stock report crashes
+level: Medium
+@@ task
+This should print `pen 4`, `book 2` and `total 6`. It stops with `KeyError: 'Book'`, and once that is fixed the total is still wrong.
+@@ hint
+Hint 1: keys must match exactly.
+Hint 2: check the capital letter, then where `total` starts.
+Hint 3: use `"book"`, and move `total = 0` above the loop.
+@@ expect
+pen 4
+book 2
+total 6
+@@ starter
+stock = {"pen": 4, "book": 2}
+for name in ["pen", "Book"]:
+    total = 0
+    print(name, stock[name])
+    total = total + stock[name]
+print("total", total)
+@@ solution
+stock = {"pen": 4, "book": 2}
+total = 0
+for name in ["pen", "book"]:
+    print(name, stock[name])
+    total = total + stock[name]
+print("total", total)

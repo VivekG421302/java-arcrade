@@ -1,0 +1,19 @@
+id: py-last-three
+module: 4
+after: 5
+title: Last three orders
+level: Easy
+@@ task
+Print the last three orders as a list.
+@@ hint
+Hint 1: cut a piece from the end.
+Hint 2: a negative start counts from the end.
+Hint 3: `orders[-3:]`
+@@ expect
+[3, 4, 5]
+@@ starter
+orders = [1, 2, 3, 4, 5]
+# print the last three
+@@ solution
+orders = [1, 2, 3, 4, 5]
+print(orders[-3:])

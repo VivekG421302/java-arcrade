@@ -1,0 +1,22 @@
+id: py-two-values
+module: 4
+after: 2
+title: Unpack a ticket
+level: Easy
+@@ task
+Unpack the tuple into two names and print the city, then the fare.
+@@ hint
+Hint 1: two names on the left.
+Hint 2: `a, b = ticket`.
+Hint 3: `city, fare = ticket`, then print both.
+@@ expect
+Pune
+350
+@@ starter
+ticket = ("Pune", 350)
+# unpack and print
+@@ solution
+ticket = ("Pune", 350)
+city, fare = ticket
+print(city)
+print(fare)

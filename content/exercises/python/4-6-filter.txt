@@ -1,0 +1,19 @@
+id: py-filter
+module: 4
+after: 6
+title: Filter names
+level: Easy
+@@ task
+Make a list of the names that start with `A` and print it, using a comprehension.
+@@ hint
+Hint 1: keep some, drop others.
+Hint 2: names have `startswith`.
+Hint 3: `[n for n in names if n.startswith("A")]`
+@@ expect
+['Asha', 'Amit']
+@@ starter
+names = ["Asha", "Ravi", "Amit"]
+# print names starting with A
+@@ solution
+names = ["Asha", "Ravi", "Amit"]
+print([n for n in names if n.startswith("A")])

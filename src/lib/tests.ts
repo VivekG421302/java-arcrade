@@ -275,6 +275,13 @@ export const PYTHON_TESTS: Record<number, TestQ[]> = {
     mcq("Why might a while loop never end?", ["Its condition never becomes false", "It has too many lines", "It uses print", "It has no range"], 0, "Something inside must change."),
     mcq("In match, what does case _ catch?", ["Anything not matched above", "Only an underscore", "Errors", "Empty text"], 0, "It is the catch-all."),
   ],
+  4: [
+    mcq("Which collection finds a value by name?", ["dict", "list", "set", "tuple"], 0, "A dictionary maps keys to values."),
+    mcq("What does orders[1:3] include?", ["Positions 1 and 2", "Positions 1, 2 and 3", "Positions 0 to 3", "Position 3 only"], 0, "The stop position is left out."),
+    mcq("What does a set do with repeats?", ["Keeps one of each", "Counts them", "Raises an error", "Keeps all"], 0, "Sets hold unique values."),
+    mcq("Which cannot be changed after it is made?", ["tuple", "list", "dict", "set"], 0, "A tuple is fixed."),
+    mcq("What does list.append give back?", ["None", "The new list", "The item", "The length"], 0, "It changes the list in place."),
+  ],
 }
 
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */

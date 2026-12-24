@@ -1,0 +1,21 @@
+id: py-serve
+module: 4
+after: 1
+title: Serve the next customer
+level: Easy
+@@ task
+Remove the first name from the queue, print it, then print the queue.
+@@ hint
+Hint 1: you need to take something out.
+Hint 2: look at `pop`.
+Hint 3: `print(queue.pop(0))` then `print(queue)`.
+@@ expect
+Asha
+['Ravi']
+@@ starter
+queue = ["Asha", "Ravi"]
+# serve and print
+@@ solution
+queue = ["Asha", "Ravi"]
+print(queue.pop(0))
+print(queue)

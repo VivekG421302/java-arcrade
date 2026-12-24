@@ -1,0 +1,19 @@
+id: py-duplicates
+module: 4
+after: 4
+title: Count the real guests
+level: Easy
+@@ task
+Print how many different people are on the list.
+@@ hint
+Hint 1: repeats must count once.
+Hint 2: use `set`.
+Hint 3: `print(len(set(guests)))`
+@@ expect
+3
+@@ starter
+guests = ["a", "b", "a", "c", "b"]
+# print the number of different guests
+@@ solution
+guests = ["a", "b", "a", "c", "b"]
+print(len(set(guests)))
