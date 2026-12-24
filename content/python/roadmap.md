@@ -2470,3 +2470,289 @@ Longer bar, bigger value. **Try changing** a number.
 #### Which Python version?
 
 Everything here works in every Python 3 version.
+
+## Module 10: Build web APIs
+
+Before reading on, guess what this prints.
+
+```predict
+codes = {200: "OK", 404: "Not found"}
+print(codes.get(404))
+print(codes.get(500, "Unknown"))
+```
+
+### 1. How the web talks
+
+A program sends a `request` and a server sends back a `response` with a status code. **Where you would use this:** reading why a page failed to load.
+
+#### 1. Letter and reply
+
+> **Imagine:** You post a letter and get a reply that starts with whether it could be done.
+
+```sequence
+{"p":"B:Browser|S:Server","m":"B>S:GET /menu|S>B:~200 and the menu"}
+```
+
+`200` means fine, `404` not found, `422` bad input, `500` the server broke.
+
+```python
+def meaning(status):
+    if status < 300:
+        return "success"
+    if status < 500:
+        return "your request has a problem"
+    return "the server failed"
+
+print(meaning(200))  # success
+print(meaning(404))  # your request has a problem
+```
+
+The first digit tells the family. **Try changing** to 500.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| returning 200 for a failure | send the code that fits |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 2. First API
+
+An `API` is a set of addresses that other programs can call. **Where you would use this:** letting a phone app ask your server for data.
+
+#### 1. A reception desk
+
+> **Imagine:** Each visitor states what they want and the desk sends them to the right person.
+
+```diagram
+{"n":"A:GET /health:0:0|B:the matching function:0:1|C:!JSON reply:0:2","e":"A>B:route|B>C:"}
+```
+
+A `route` joins an address to a function. Save as `main.py`, then run `pip install "fastapi[standard]"` and `fastapi dev main.py`.
+
+*Runs on your computer, not in this app.*
+
+```py
+from fastapi import FastAPI
+
+app = FastAPI()
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+```
+
+Visiting `/health` returns the dictionary as JSON.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| two functions on one address and method | only the first is used |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `fastapi`, `pytest` | packages you install |
+
+### 3. Validation
+
+`Validation` checks input before you use it. **Where you would use this:** refusing an order for minus three items.
+
+#### 1. A ticket checker
+
+> **Imagine:** The checker looks at each ticket before letting anyone in.
+
+```diagram
+{"n":"A:request:0:0|B:valid?:0:1|C:!422 reason:0:2|D:use it:1:2","e":"A>B:|B>C:no|B>D:yes"}
+```
+
+Check each rule and say which one failed. FastAPI does this from type hints using `pydantic` models.
+
+```python
+def check(order):
+    if not order.get("item"):
+        return 422, "item is required"
+    if order.get("qty", 0) < 1:
+        return 422, "qty must be at least 1"
+    return 200, "ok"
+
+print(check({"item": "tea", "qty": 2}))  # (200, 'ok')
+print(check({"item": "tea", "qty": 0}))  # (422, 'qty must be at least 1')
+```
+
+Bad input gets a clear answer. **Try changing** `item` to empty text.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| trusting what the client sends | check on the server |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 4. Database behind the API
+
+The API takes requests, the logic decides and the database keeps. **Where you would use this:** listing and adding shop items.
+
+#### 1. Waiter, kitchen, pantry
+
+> **Imagine:** You speak to the waiter, never to the pantry.
+
+```diagram
+{"n":"A:route:0:0|B:function:0:1|C:!database:0:2","e":"A>B:calls|B>C:query"}
+```
+
+Keep database work in its own functions that routes call.
+
+```python
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.execute("create table items (name text)")
+
+def add_item(name):
+    db.execute("insert into items values (?)", (name,))
+
+def list_items():
+    return [r[0] for r in db.execute("select name from items")]
+
+add_item("tea")
+print(list_items())  # ['tea']
+```
+
+A route would only call these two functions. **Try changing** by adding another item.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| one shared connection across threads on a real server | open one per request |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 5. Login and secrets
+
+A `token` proves who is calling, and a `secret` is kept out of the code. **Where you would use this:** letting only staff add items.
+
+#### 1. A wristband at a fair
+
+> **Imagine:** You show your ticket once, get a wristband and show that at each ride.
+
+```sequence
+{"p":"C:Client|S:Server","m":"C>S:password|S>C:~token|C>S:request with token|S>C:~allowed"}
+```
+
+Read secrets from the environment, and compare them with `hmac.compare_digest`.
+
+```python
+import hmac, os
+
+os.environ["API_KEY"] = "demo-only"
+
+def allowed(sent):
+    return hmac.compare_digest(sent, os.environ["API_KEY"])
+
+print(allowed("demo-only"))  # True
+print(allowed("guess"))      # False
+```
+
+The first line stands in for setting the variable outside the program. A real key is never written in code.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| a key pasted into the code or git | use environment variables, and replace a leaked key |
+| storing passwords as typed | store a salted hash made by a password library |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 6. Tests with pytest
+
+A `test` calls your code and checks the answer. **Where you would use this:** making sure a change broke nothing.
+
+#### 1. Taste before serving
+
+> **Imagine:** The cook tastes the dish before it leaves the kitchen.
+
+```diagram
+{"n":"A:write a test:0:0|B:run it:0:1|C:!fix until it passes:0:2","e":"A>B:|B>C:fails"}
+```
+
+`assert` stops with an error when something is false.
+
+```python
+def total(prices):
+    return sum(prices)
+
+def test_total():
+    assert total([10, 20]) == 30
+    assert total([]) == 0
+
+test_total()
+print("passed")  # passed
+```
+
+On your computer, `pytest` finds and runs every `test_` function. **Try changing** 30 to 31.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| testing only the normal case | test empty and wrong input too |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `fastapi`, `pytest` | packages you install |
+
+### 7. Deploy
+
+`Deploying` puts your program on a server that stays on. **Where you would use this:** letting others use your API.
+
+#### 1. Opening the shop
+
+> **Imagine:** The same recipe, cooked in a kitchen that is open to everyone.
+
+```diagram
+{"n":"A:your code:0:0|B:container image:0:1|C:!running server:0:2","e":"A>B:build|B>C:run"}
+```
+
+A `Dockerfile` lists the steps to build the image.
+
+*Runs on your computer, not in this app.*
+
+```py
+FROM python:3.14-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY . .
+CMD ["fastapi", "run", "main.py", "--port", "8000"]
+```
+
+Put `fastapi[standard]` in `requirements.txt`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| copying secrets into the image | pass them in when it runs |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `fastapi`, `pytest` | packages you install |

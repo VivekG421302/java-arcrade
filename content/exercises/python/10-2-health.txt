@@ -1,0 +1,23 @@
+id: py-health
+module: 10
+after: 2
+title: Health route
+level: Easy
+@@ task
+Write the function a `/health` route would run: it returns a dictionary with `status` set to `ok`.
+@@ hint
+Hint 1: return, do not print.
+Hint 2: a dictionary uses `{}`.
+Hint 3: `return {"status": "ok"}`
+@@ expect
+{'status': 'ok'}
+@@ starter
+def health():
+    pass
+
+print(health())
+@@ solution
+def health():
+    return {"status": "ok"}
+
+print(health())

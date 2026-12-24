@@ -1,0 +1,29 @@
+id: py-reject
+module: 10
+after: 3
+title: Reject bad orders
+level: Easy
+@@ task
+Return `400` when the quantity is below 1 or above 10, else `200`.
+@@ hint
+Hint 1: two ways to be wrong.
+Hint 2: join them with `or`.
+Hint 3: `if qty < 1 or qty > 10: return 400`
+@@ expect
+400
+200
+400
+@@ starter
+def check(qty):
+    return 200
+
+for q in [0, 5, 11]:
+    print(check(q))
+@@ solution
+def check(qty):
+    if qty < 1 or qty > 10:
+        return 400
+    return 200
+
+for q in [0, 5, 11]:
+    print(check(q))

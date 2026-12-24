@@ -317,6 +317,13 @@ export const PYTHON_TESTS: Record<number, TestQ[]> = {
     mcq("Why keep the raw data when cleaning?", ["So mistakes can be undone", "It runs faster", "Python requires it", "To make charts"], 0, "Cleaning can remove too much."),
     mcq("What does \"#\" * 3 give?", ["###", "#3", "3#", "An error"], 0, "Text is repeated."),
   ],
+  10: [
+    mcq("What does status 404 mean?", ["Not found", "Success", "Server crashed", "Redirect"], 0, "The address has nothing there."),
+    mcq("What is a route?", ["An address joined to a function", "A database table", "A test", "A secret"], 0, "It decides which code runs."),
+    mcq("Where should an API key live?", ["In the environment, outside the code", "In the source file", "In the README", "In the page"], 0, "Code gets shared."),
+    mcq("What does assert do when the condition is false?", ["Raises an error", "Prints true", "Skips the file", "Retries"], 0, "That is how tests fail."),
+    mcq("Where must input be validated?", ["On the server", "Only in the browser", "Nowhere", "In the database name"], 0, "Clients can send anything."),
+  ],
 }
 
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */

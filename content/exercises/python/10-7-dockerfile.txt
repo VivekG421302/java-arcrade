@@ -1,0 +1,21 @@
+id: py-dockerfile
+module: 10
+after: 7
+title: Read a Dockerfile
+level: Easy
+@@ task
+Print the image this file starts from (the word after `FROM`).
+@@ hint
+Hint 1: look line by line.
+Hint 2: `startswith("FROM")`.
+Hint 3: `print(line.split()[1])`
+@@ expect
+python:3.14-slim
+@@ starter
+dockerfile = "FROM python:3.14-slim\nWORKDIR /app"
+# print the base image
+@@ solution
+dockerfile = "FROM python:3.14-slim\nWORKDIR /app"
+for line in dockerfile.splitlines():
+    if line.startswith("FROM"):
+        print(line.split()[1])

@@ -1,0 +1,27 @@
+id: py-test-route
+module: 10
+after: 6
+title: Test a route
+level: Easy
+@@ task
+The function has a bug that the test catches. Fix the function, not the test.
+@@ hint
+Hint 1: read the `assert` line that fails.
+Hint 2: what should an empty basket total?
+Hint 3: `return sum(prices)`
+@@ expect
+passed
+@@ starter
+def total(prices):
+    return sum(prices) + 1
+
+assert total([]) == 0
+assert total([2, 3]) == 5
+print("passed")
+@@ solution
+def total(prices):
+    return sum(prices)
+
+assert total([]) == 0
+assert total([2, 3]) == 5
+print("passed")

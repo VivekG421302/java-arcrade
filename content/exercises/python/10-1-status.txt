@@ -1,0 +1,26 @@
+id: py-status
+module: 10
+after: 1
+title: Read status codes
+level: Easy
+@@ task
+Print `ok`, `client` or `server` for each code.
+@@ hint
+Hint 1: compare ranges.
+Hint 2: below 400 is fine here, below 500 is the client.
+Hint 3: use `if`, `elif`, `else` inside the loop.
+@@ expect
+ok
+client
+server
+@@ starter
+for code in [200, 404, 503]:
+    pass
+@@ solution
+for code in [200, 404, 503]:
+    if code < 400:
+        print("ok")
+    elif code < 500:
+        print("client")
+    else:
+        print("server")

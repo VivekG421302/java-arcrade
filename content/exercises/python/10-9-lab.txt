@@ -1,0 +1,31 @@
+id: py-lab-order-api
+module: 10
+after: 7
+kind: lab
+title: The order route lets anything through
+level: Medium
+@@ task
+An order of `-2` should be refused with `422`, but the code crashes with `KeyError: 'quantity'`, then accepts it.
+@@ hint
+Hint 1: check the key name.
+Hint 2: then check the comparison.
+Hint 3: read `qty` and refuse values below 1.
+@@ expect
+422
+200
+@@ starter
+def create(order):
+    if order["quantity"] == 0:
+        return 422
+    return 200
+
+print(create({"qty": -2}))
+print(create({"qty": 3}))
+@@ solution
+def create(order):
+    if order["qty"] < 1:
+        return 422
+    return 200
+
+print(create({"qty": -2}))
+print(create({"qty": 3}))

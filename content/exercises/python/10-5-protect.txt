@@ -1,0 +1,30 @@
+id: py-protect
+module: 10
+after: 5
+title: Protect a route
+level: Easy
+@@ task
+Return `401` without the right key and `200` with it.
+@@ hint
+Hint 1: compare the key sent with the real one.
+Hint 2: an `if` with two returns.
+Hint 3: `return 200 if key == KEY else 401`
+@@ expect
+401
+200
+@@ starter
+KEY = "demo-only"
+
+def secret_route(key):
+    return 200
+
+print(secret_route("x"))
+print(secret_route("demo-only"))
+@@ solution
+KEY = "demo-only"
+
+def secret_route(key):
+    return 200 if key == KEY else 401
+
+print(secret_route("x"))
+print(secret_route("demo-only"))

@@ -1,0 +1,35 @@
+id: py-list-add
+module: 10
+after: 4
+title: List and add items
+level: Easy
+@@ task
+Write `add_item` so both items are stored.
+@@ hint
+Hint 1: it needs an insert.
+Hint 2: use a `?` placeholder.
+Hint 3: `db.execute("insert into items values (?)", (name,))`
+@@ expect
+['tea', 'bun']
+@@ starter
+import sqlite3
+db = sqlite3.connect(":memory:")
+db.execute("create table items (name text)")
+
+def add_item(name):
+    pass
+
+add_item("tea")
+add_item("bun")
+print([r[0] for r in db.execute("select name from items")])
+@@ solution
+import sqlite3
+db = sqlite3.connect(":memory:")
+db.execute("create table items (name text)")
+
+def add_item(name):
+    db.execute("insert into items values (?)", (name,))
+
+add_item("tea")
+add_item("bun")
+print([r[0] for r in db.execute("select name from items")])
