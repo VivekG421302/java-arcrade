@@ -22,7 +22,10 @@ const run = (code, answers = typed(code)) => { out = ''; const state = harness(c
 let checks = 0, bad = 0
 const check = (ok, what) => { checks++; if (!ok) { bad++; console.log('FAIL', what) } }
 
+const ids = new Set()
 for (const e of loadExercises('content/exercises/python')) {
+  check(!ids.has(e.id), `${e.id}: id used by two exercises (progress and the IDE would mix them up)`)
+  ids.add(e.id)
   check(isSolved(e, e.solution, run(e.solution)), `${e.id}: solution does not solve it`)
   check(!isSolved(e, e.starter, run(e.starter)), `${e.id}: untouched starter already solves it`)
 }
