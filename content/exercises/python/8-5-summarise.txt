@@ -1,0 +1,23 @@
+id: py-summarise
+module: 8
+after: 5
+title: Summarise a reply
+level: Easy
+@@ task
+The reply holds a list of orders. Print the number of orders and the total.
+@@ hint
+Hint 1: turn the text into Python data.
+Hint 2: use `json.loads`.
+Hint 3: print `len(data)` and `sum(o["amt"] for o in data)`.
+@@ expect
+2
+70
+@@ starter
+body = '[{"amt": 30}, {"amt": 40}]'
+# print the count and the total
+@@ solution
+import json
+body = '[{"amt": 30}, {"amt": 40}]'
+data = json.loads(body)
+print(len(data))
+print(sum(o["amt"] for o in data))

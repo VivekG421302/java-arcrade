@@ -2034,3 +2034,233 @@ The hints document the function. **Try changing** a price to text and read the e
 | Feature | Applies from |
 | --- | --- |
 | `list[int]` | 3.9 |
+
+## Module 8: Automating everyday work
+
+Before reading on, guess what this prints.
+
+```predict
+files = ["a.jpg", "b.pdf", "c.jpg"]
+print(len([f for f in files if f.endswith(".jpg")]))
+```
+
+### 1. Organising folders
+
+A script can sort files faster than you can drag them. **Where you would use this:** tidying a Downloads folder.
+
+#### 1. A filing clerk
+
+> **Imagine:** A clerk reads each paper's heading and puts it in the matching tray.
+
+```diagram
+{"n":"A:one messy folder:0:0|B:read each ending:0:1|C:!a folder per type:0:2","e":"A>B:|B>C:move"}
+```
+
+`suffix` gives the ending and `rename` moves a file. This app's files are pretend ones in memory.
+
+```python
+from pathlib import Path
+
+box = Path("inbox")
+box.mkdir(exist_ok=True)
+(box / "bill.pdf").write_text("x")
+for f in list(box.iterdir()):
+    if f.is_file():
+        target = box / f.suffix[1:]
+        target.mkdir(exist_ok=True)
+        f.rename(target / f.name)
+print((box / "pdf" / "bill.pdf").exists())  # True
+```
+
+The file now sits in a folder named after its ending. **Try changing** `.pdf` to `.jpg`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| moving without checking first | print the plan before you move |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 2. Spreadsheets
+
+Spreadsheet data saved as CSV can be read and combined by a script. **Where you would use this:** joining a price sheet to a sales sheet.
+
+#### 1. A tireless assistant
+
+> **Imagine:** An assistant looks up each sale in the price list, all day, without slipping.
+
+```diagram
+{"n":"A:prices sheet:0:0|B:sales sheet:1:0|C:!merged totals:0:1","e":"A>C:|B>C:"}
+```
+
+Turn one sheet into a dictionary, then walk the other.
+
+```python
+import csv
+
+prices = ["item,price", "tea,15", "bun,20"]
+sales = ["item,qty", "tea,3", "bun,2"]
+cost = {r["item"]: int(r["price"]) for r in csv.DictReader(prices)}
+for r in csv.DictReader(sales):
+    print(r["item"], int(r["qty"]) * cost[r["item"]])
+# tea 45
+# bun 40
+```
+
+Each sale found its price by name. **Try changing** a quantity.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| item missing from the price list | use `get` and report it |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 3. Dates and schedules
+
+The `datetime` module adds, subtracts and formats dates. **Where you would use this:** reminding someone before a bill is due.
+
+#### 1. A wall calendar
+
+> **Imagine:** You circle a date and count the days back to today.
+
+```diagram
+{"n":"A:today:0:0|B:add days with timedelta:0:1|C:!due date:0:2","e":"A>B:|B>C:"}
+```
+
+`timedelta` is a length of time. `strftime` formats a date.
+
+```python
+from datetime import date, timedelta
+
+sent = date(2026, 3, 1)
+due = sent + timedelta(days=15)
+print(due)                     # 2026-03-16
+print(due.strftime("%d %b"))   # 16 Mar
+```
+
+Python knows how long each month is. **Try changing** 15 to 45.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| comparing date text | convert with `date.fromisoformat` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 4. Text patterns (regex)
+
+A `regular expression` describes the shape of text to find. **Where you would use this:** pulling phone numbers out of messages.
+
+#### 1. A shape detector
+
+> **Imagine:** A metal detector beeps for metal, whatever the object is called.
+
+```diagram
+{"n":"A:message:0:0|B:pattern of 10 digits:0:1|C:!matches:0:2","e":"A>B:search|B>C:"}
+```
+
+`\d` means a digit and `{10}` means ten of them. `\b` marks an edge.
+
+```python
+import re
+
+text = "Call 9876543210 or 9123456780 today"
+print(re.findall(r"\b\d{10}\b", text))  # ['9876543210', '9123456780']
+```
+
+The `r` before the quote keeps backslashes as they are. **Try changing** 10 to 3.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| leaving out the `r` | write patterns as `r"..."` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 5. Calling a web service
+
+A `web service` answers a request with data, often as JSON. **Where you would use this:** showing today's exchange rate.
+
+#### 1. Order from a menu
+
+> **Imagine:** You ask for a dish by name and the kitchen sends it back.
+
+```sequence
+{"p":"P:Program|S:Service","m":"P>S:GET /rate|S>P:~200 and JSON|P>P:read the value"}
+```
+
+This app cannot reach other sites, so the reply is written in. On your computer `urllib.request` or `requests` fetches it.
+
+```python
+import json
+
+status = 200
+body = '{"base": "USD", "rates": {"INR": 90}}'
+if status == 200:
+    data = json.loads(body)
+    print(data["rates"]["INR"])  # 90
+```
+
+Check the status before reading the body. The number is made up. **Try changing** `status` to 404.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| no timeout on a real request | always set one |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 6. Command-line tools
+
+A `command-line tool` takes options typed after its name. **Where you would use this:** making a script others can reuse.
+
+#### 1. A vending machine
+
+> **Imagine:** You choose the item and the quantity with buttons.
+
+```diagram
+{"n":"A:typed options:0:0|B:argparse:0:1|C:!values in your program:0:2","e":"A>B:|B>C:"}
+```
+
+`argparse` reads options. Here we pass a list in place of the terminal.
+
+```python
+import argparse
+
+p = argparse.ArgumentParser()
+p.add_argument("name")
+p.add_argument("--times", type=int, default=1)
+args = p.parse_args(["Asha", "--times", "2"])
+for _ in range(args.times):
+    print("Hi", args.name)
+# Hi Asha
+# Hi Asha
+```
+
+On your computer, `parse_args()` with no list reads what you typed. **Try changing** `2`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| forgetting `type=int` | options arrive as text |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.

@@ -1,0 +1,20 @@
+id: py-emails
+module: 8
+after: 4
+title: Pull out order numbers
+level: Easy
+@@ task
+Order numbers look like `OD-` followed by four digits. Print them as a list.
+@@ hint
+Hint 1: use `re.findall`.
+Hint 2: four digits are `\d{4}`.
+Hint 3: `re.findall(r"OD-\d{4}", text)`
+@@ expect
+['OD-1042', 'OD-2210']
+@@ starter
+text = "Refund OD-1042, ship OD-2210, ignore OD-7"
+# print the order numbers
+@@ solution
+import re
+text = "Refund OD-1042, ship OD-2210, ignore OD-7"
+print(re.findall(r"OD-\d{4}", text))

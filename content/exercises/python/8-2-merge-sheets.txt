@@ -1,0 +1,24 @@
+id: py-merge-sheets
+module: 8
+after: 2
+title: Merge two sheets
+level: Easy
+@@ task
+Add both months per person and print names alphabetically with totals.
+@@ hint
+Hint 1: you need every name from both.
+Hint 2: `sorted(set(jan) | set(feb))`.
+Hint 3: add `jan.get(n, 0) + feb.get(n, 0)`.
+@@ expect
+asha 120
+meena 70
+ravi 50
+@@ starter
+jan = {"asha": 100, "ravi": 50}
+feb = {"asha": 20, "meena": 70}
+# print each name and total
+@@ solution
+jan = {"asha": 100, "ravi": 50}
+feb = {"asha": 20, "meena": 70}
+for n in sorted(set(jan) | set(feb)):
+    print(n, jan.get(n, 0) + feb.get(n, 0))

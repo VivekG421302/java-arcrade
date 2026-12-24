@@ -1,0 +1,25 @@
+id: py-sort-endings
+module: 8
+after: 1
+title: Sort downloads
+level: Easy
+@@ task
+Print how many files there are of each ending, in alphabetical order of ending.
+@@ hint
+Hint 1: count with a dictionary.
+Hint 2: the ending is after the last dot.
+Hint 3: `ext = f.split(".")[-1]`, then loop `sorted(count)`.
+@@ expect
+jpg 2
+pdf 1
+@@ starter
+files = ["a.jpg", "b.pdf", "c.jpg"]
+# print each ending and its count
+@@ solution
+files = ["a.jpg", "b.pdf", "c.jpg"]
+count = {}
+for f in files:
+    ext = f.split(".")[-1]
+    count[ext] = count.get(ext, 0) + 1
+for ext in sorted(count):
+    print(ext, count[ext])

@@ -303,6 +303,13 @@ export const PYTHON_TESTS: Record<number, TestQ[]> = {
     mcq("What does a dataclass write for you?", ["The set-up, printing and comparing", "The tests", "A database", "Type checks at run time"], 0, "It removes repetitive code."),
     mcq("Are type hints enforced by Python when running?", ["No", "Yes", "Only for int", "Only in classes"], 0, "Checkers and editors use them."),
   ],
+  8: [
+    mcq("What does Path.suffix give?", ["The file ending", "The folder", "The file size", "The date"], 0, "For bill.pdf it is .pdf."),
+    mcq("What is timedelta?", ["A length of time", "A time zone", "A file", "A pattern"], 0, "Add it to a date to move forward."),
+    mcq("In a regex, what does \\d match?", ["A digit", "A dot", "A space", "Any word"], 0, "d stands for digit."),
+    mcq("What should you check before reading a web reply?", ["The status code", "The file name", "The font", "The line count"], 0, "200 means it worked."),
+    mcq("What does argparse do?", ["Reads command-line options", "Parses dates", "Sorts files", "Sends email"], 0, "It turns typed options into values."),
+  ],
 }
 
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */

@@ -1,0 +1,26 @@
+id: py-lab-late-fee
+module: 8
+after: 6
+kind: lab
+title: The late fee that is never charged
+level: Medium
+@@ task
+The bill was due on `2026-02-10` and paid on `2026-03-02`, at `5` per late day. It should print `100`, but the program crashes with a `TypeError`, and a second fault hides behind it.
+@@ hint
+Hint 1: you cannot subtract text.
+Hint 2: convert with `date.fromisoformat`, then check the order of subtraction.
+Hint 3: `(paid - due).days * 5`
+@@ expect
+100
+@@ starter
+from datetime import date
+due = "2026-02-10"
+paid = "2026-03-02"
+late = (due - paid).days
+print(max(late, 0) * 5)
+@@ solution
+from datetime import date
+due = date.fromisoformat("2026-02-10")
+paid = date.fromisoformat("2026-03-02")
+late = (paid - due).days
+print(max(late, 0) * 5)

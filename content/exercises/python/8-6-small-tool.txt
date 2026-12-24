@@ -1,0 +1,27 @@
+id: py-small-tool
+module: 8
+after: 6
+title: Build a small tool
+level: Easy
+@@ task
+Add a `--shout` switch so that the greeting prints in capitals.
+@@ hint
+Hint 1: a switch has no value.
+Hint 2: use `action="store_true"`.
+Hint 3: check `args.shout` before printing.
+@@ expect
+HELLO RAVI
+@@ starter
+import argparse
+p = argparse.ArgumentParser()
+p.add_argument("name")
+args = p.parse_args(["Ravi"])
+print("hello", args.name)
+@@ solution
+import argparse
+p = argparse.ArgumentParser()
+p.add_argument("name")
+p.add_argument("--shout", action="store_true")
+args = p.parse_args(["Ravi", "--shout"])
+text = f"hello {args.name}"
+print(text.upper() if args.shout else text)
