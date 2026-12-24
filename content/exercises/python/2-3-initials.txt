@@ -1,0 +1,21 @@
+id: py-initials
+module: 2
+after: 3
+title: Make initials
+level: Easy
+@@ task
+Print the initials of the two names as capitals with no space: `AK`.
+@@ hint
+Hint 1: you need the first letter of each name.
+Hint 2: the first position is 0, and there is a method for capitals.
+Hint 3: join `first[0]` and `last[0]` with `+`, then call `.upper()` on the result.
+@@ expect
+AK
+@@ starter
+first = "asha"
+last = "kumar"
+# print the initials
+@@ solution
+first = "asha"
+last = "kumar"
+print((first[0] + last[0]).upper())

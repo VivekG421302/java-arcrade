@@ -1,0 +1,23 @@
+id: py-split-bill
+module: 2
+after: 2
+title: Split a bill
+level: Easy
+@@ task
+A bill of `1000` rupees is shared by `3` friends in whole rupees. Print what each pays, then what is left over.
+@@ hint
+Hint 1: you need the whole part and the leftover.
+Hint 2: look at `//` and `%`.
+Hint 3: print `bill // friends`, then `bill % friends`.
+@@ expect
+333
+1
+@@ starter
+bill = 1000
+friends = 3
+# print each share, then the leftover
+@@ solution
+bill = 1000
+friends = 3
+print(bill // friends)
+print(bill % friends)

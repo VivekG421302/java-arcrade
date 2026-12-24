@@ -1,0 +1,20 @@
+id: py-months
+module: 2
+after: 6
+title: Age in months
+level: Easy
+@@ task
+Ask for an age in years and print it in months. Press Run and type `10` when asked; the output should end with `120`.
+@@ hint
+Hint 1: the answer from `input` is text.
+Hint 2: turn it into a number with `int`.
+Hint 3: `years = int(input("Age? "))`, then print `years * 12`.
+@@ expect
+120
+@@ starter
+# you type: 10
+# ask for the age, then print the months
+@@ solution
+# you type: 10
+years = int(input("Age? "))
+print(years * 12)

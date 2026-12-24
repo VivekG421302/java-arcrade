@@ -30,7 +30,7 @@ for (const e of loadExercises('content/exercises/python')) {
 const lessons = fs.readFileSync('content/python/roadmap.md', 'utf8')
 let n = 0
 for (const [, code] of lessons.matchAll(/```python\n([\s\S]*?)```/g)) {
-  const want = [...code.matchAll(/^print\(.*\)[ \t]+# (.*)$/gm)].map((m) => m[1].trim())
+  const want = [...code.matchAll(/^(?:print\(|.*\binput\().*\)[ \t]+# (.*)$/gm)].map((m) => m[1].trim())
   const r = run(code)
   check(r.status === 'Accepted' && r.stdout.trimEnd() === want.join('\n'), `lesson block ${++n}: printed ${JSON.stringify(r.stdout)}, comments say ${JSON.stringify(want)}`)
 }

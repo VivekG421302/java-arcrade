@@ -1,0 +1,28 @@
+id: py-eligible
+module: 2
+after: 5
+title: Who may apply?
+level: Easy
+@@ task
+A person may apply if they are at least `18` **and** have passed the test. Replace `False` with a check, so the program prints `True` for Asha and `False` for Ravi.
+@@ hint
+Hint 1: there are two conditions and both must hold.
+Hint 2: use `>=` and `and`.
+Hint 3: `age >= 18 and passed`.
+@@ expect
+True
+False
+@@ starter
+age = 19
+passed = True
+print(False)   # Asha: replace False
+
+age = 17
+print(False)   # Ravi: replace False
+@@ solution
+age = 19
+passed = True
+print(age >= 18 and passed)
+
+age = 17
+print(age >= 18 and passed)

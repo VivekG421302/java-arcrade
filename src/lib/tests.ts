@@ -261,6 +261,13 @@ export const PYTHON_TESTS: Record<number, TestQ[]> = {
     mcq('Python says NameError: name \'prnt\' is not defined. What does it mean?', ['It does not know the word prnt', 'A bracket is missing', 'The computer has no printer', 'Text and a number were mixed'], 0, 'A NameError means "I do not know that word". Here print is misspelt.'),
     { type: 'code', q: 'Which instruction shows text on the screen (one word)?', lang: 'python', code: '___("Hello")', accept: ['print'], why: 'print shows whatever is inside its brackets.' },
   ],
+  2: [
+    mcq('After price = 40 and then price = price + 5, what does price name?', ['45', '40', '405', 'An error'], 0, 'The right side is worked out first, then the name moves to the result.'),
+    mcq('What does 10 // 4 give?', ['2', '2.5', '3', '6'], 0, '// keeps the whole part only.'),
+    mcq('For name = "Asha", what is name[0]?', ['A', 's', 'a', 'Asha'], 0, 'Positions start at zero.'),
+    mcq('What kind of value does input() give back?', ['Text', 'A whole number', 'True or False', 'Whatever was typed decides'], 0, 'It is always text; use int() for a number.'),
+    { type: 'code', q: 'Fill the letter that lets the braces be replaced.', lang: 'python', code: 'print(___"Hi {name}")', accept: ['f', 'F'], why: 'An f before the quote makes it an f-string.' },
+  ],
 }
 
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */

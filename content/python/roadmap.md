@@ -243,3 +243,352 @@ A comma lets `print` show text and a number side by side. **Try changing** the c
 #### Which Python version?
 
 The exact wording of messages differs between versions; newer ones are usually more helpful.
+
+## Module 2: Values and names
+
+### 1. Variables
+
+A `variable` is a name stuck on a value so you can use it again. **Where you would use this:** remembering a price while you work out a bill.
+
+#### 1. A name for a value
+
+> **Imagine:** A sticky label on a jar. You ask for the label and get what is inside.
+
+```diagram
+{"n":"A:price:0:0|B:!40:0:1","e":"A>B:names"}
+```
+
+Say the name, then `=`, then the value. Read `=` as "now names".
+
+```python
+price = 40
+print(price)      # 40
+print(price * 3)  # 120
+```
+
+Python looks up what `price` names each time. **Try changing** 40 to 55.
+
+#### 2. Moving the label
+
+> **Imagine:** You peel a label off one jar and stick it on another. The label now means the new jar.
+
+```diagram
+{"n":"A:score = 1:0:0|B:score = score + 1:0:1|C:!score names 2:0:2","e":"A>B:then|B>C:gives"}
+```
+
+The right side is worked out first, then the name is moved to the result.
+
+```python
+score = 1
+score = score + 1
+print(score)  # 2
+```
+
+The old value is used once, to make the new one. **Try changing** `+ 1` to `* 10`.
+
+| Good name | Poor name | Why |
+| --- | --- | --- |
+| `total_price` | `t` | says what it holds |
+| `age` | `2age` | a name cannot start with a digit |
+| `first_name` | `first name` | a name cannot contain a space |
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `40 = price` | the name goes on the left |
+| `Price` and `price` mixed up | capitals make them different names |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 2. Numbers and money
+
+Python has whole numbers, called `int`, and numbers with a decimal point, called `float`. **Where you would use this:** splitting a restaurant bill.
+
+#### 1. Two kinds of number
+
+> **Imagine:** You count people in whole numbers, but you measure milk in part litres.
+
+```diagram
+{"n":"N:!Number:0:0|I:int, whole:0:1|F:float, with a point:1:1","e":"N>I:kind|N>F:kind"}
+```
+
+`type` tells you which kind a value is.
+
+```python
+print(type(7))    # <class 'int'>
+print(type(7.5))  # <class 'float'>
+```
+
+The decimal point is what makes a `float`. **Try changing** 7 to 7.0.
+
+#### 2. Dividing and sharing
+
+> **Imagine:** Ten sweets for four children. You can cut sweets, or give whole ones and count what is left.
+
+```diagram
+{"n":"A:10 shared by 4:0:0|B:/ gives 2.5:0:1|C:!// gives 2 and % gives 2:0:2","e":"A>B:exact|B>C:whole"}
+```
+
+`/` divides exactly, `//` gives the whole part, and `%` gives what is left over.
+
+```python
+print(10 / 4)   # 2.5
+print(10 // 4)  # 2
+print(10 % 4)   # 2
+```
+
+Each sweet-sharing question has its own sign. **Try changing** 10 to 11.
+
+#### 3. Small rounding surprises
+
+> **Imagine:** A ruler marked only in halves and quarters cannot show one tenth exactly.
+
+```diagram
+{"n":"A:You type 0.1 + 0.2:0:0|B:Stored in binary:0:1|C:!A tiny error appears:0:2","e":"A>B:|B>C:"}
+```
+
+A `float` is very close but not always exact. `round` tidies it for showing.
+
+```python
+print(0.1 + 0.2)            # 0.30000000000000004
+print(round(0.1 + 0.2, 2))  # 0.3
+```
+
+For money, you can also count in paise as whole numbers. **Try changing** the 2 in `round` to 1.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| expecting `10 / 2` to show `5` | `/` always gives a float, so it shows `5.0` |
+| writing `1,000` | write `1000` or `1_000` |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `/` gives a float for whole numbers | 3.0 |
+| `1_000` in code | 3.6 |
+
+### 3. Text
+
+Text is a `string`: characters in a fixed order. **Where you would use this:** tidying names typed into a form.
+
+#### 1. Positions start at zero
+
+> **Imagine:** Beads on a string, numbered from the knot. The first bead is zero steps away.
+
+```diagram
+{"n":"A:0 is A:0:0|B:1 is s:0:1|C:2 is h:0:2|D:3 is a:0:3","e":"A>B:|B>C:|C>D:"}
+```
+
+Square brackets pick a character by its position. `-1` means the last one.
+
+```python
+name = "Asha"
+print(name[0])    # A
+print(name[-1])   # a
+print(len(name))  # 4
+```
+
+`len` counts 4 characters, so the last position is 3. **Try changing** `name` to your own.
+
+#### 2. Making new text
+
+> **Imagine:** You cannot repaint one bead, but you can thread a new string.
+
+```diagram
+{"n":"A:asha:0:0|B:!ASHA:0:1","e":"A>B:upper makes a copy"}
+```
+
+Methods such as `upper` give back new text. `+` joins pieces.
+
+```python
+name = "asha"
+print(name.upper())    # ASHA
+print(name)            # asha
+print("Ms " + name)    # Ms asha
+```
+
+The original is unchanged. **Try changing** `upper` to `title`.
+
+| Method | Turns `" ravi "` into |
+| --- | --- |
+| `.strip()` | `"ravi"` |
+| `.upper()` | `" RAVI "` |
+| `.title()` | `" Ravi "` |
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `name[4]` for a 4 letter name | the last position is 3 |
+| `name.upper` without brackets | add `()` to run it |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 4. f-strings
+
+An `f-string` is text with blanks that Python fills in. **Where you would use this:** printing a receipt or a greeting.
+
+#### 1. Filling the blanks
+
+> **Imagine:** A printed letter with a gap after "Dear", filled in for each person.
+
+```diagram
+{"n":"A:Text with blanks:0:0|B:Values:0:1|C:!Finished line:0:2","e":"A>B:takes|B>C:makes"}
+```
+
+Put `f` before the quote and the name inside `{ }`.
+
+```python
+item = "Tea"
+cups = 3
+print(f"{item} x {cups} = {cups * 15}")  # Tea x 3 = 45
+```
+
+Whatever is inside the braces is worked out first. **Try changing** `cups` to 5.
+
+#### 2. Two decimal places
+
+> **Imagine:** A shop writes 5.50, never 5.5.
+
+```diagram
+{"n":"A:5.5:0:0|B:!5.50:0:1","e":"A>B:shown with .2f"}
+```
+
+Add `:.2f` after the value to show two decimals.
+
+```python
+price = 5.5
+print(f"Rs {price:.2f}")  # Rs 5.50
+```
+
+The value stays 5.5; only its look changes. **Try changing** `.2f` to `.1f`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| forgetting the `f` | the braces are shown as typed |
+| the same quote inside and outside | use `'` inside `"` |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| f-strings | 3.6 |
+
+### 5. True, False, None
+
+`True` and `False` answer yes or no questions, and `None` means there is no value. **Where you would use this:** checking whether someone may apply for a licence.
+
+#### 1. Yes or no
+
+> **Imagine:** A light switch is on or off.
+
+```diagram
+{"n":"A:Is age at least 18?:0:0|B:!True or False:0:1","e":"A>B:answer"}
+```
+
+A comparison gives a `bool`. `and` needs both sides true; `or` needs one.
+
+```python
+age = 20
+has_id = False
+print(age >= 18)             # True
+print(age >= 18 and has_id)  # False
+```
+
+The second line fails because one side is false. **Try changing** `has_id` to `True`.
+
+| `a` | `b` | `a and b` | `a or b` |
+| --- | --- | --- | --- |
+| True | True | True | True |
+| True | False | False | True |
+| False | False | False | False |
+
+#### 2. Nothing yet
+
+> **Imagine:** An empty chair is not a person called zero.
+
+```diagram
+{"n":"A:winner:0:0|B:!None:0:1","e":"A>B:names"}
+```
+
+`None` marks a value you do not have yet. Test it with `is None`.
+
+```python
+winner = None
+print(winner is None)  # True
+print(0 is None)       # False
+```
+
+Zero is a number, so it is not `None`. **Try changing** `None` to `"Asha"`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `=` to compare | use `==` |
+| writing `true` | use `True` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 6. Asking the user
+
+`input` shows a question and waits for a typed answer. **Where you would use this:** any small tool that needs a name or a number.
+
+#### 1. Ask and keep
+
+> **Imagine:** A form at a counter: the clerk asks, you answer, they write it down.
+
+```sequence
+{"p":"P:Program|Y:You","m":"P>Y:Your name?|Y>P:~Asha|P>Y:Hello, Asha"}
+```
+
+In this app the question appears in a box. The line `# you type` shows the answer used in the example.
+
+```python
+# you type: Asha
+name = input("Your name? ")  # Your name? Asha
+print(f"Hello, {name}")      # Hello, Asha
+```
+
+The answer is kept in `name`. **Try changing** the question.
+
+#### 2. Answers are text
+
+> **Imagine:** A number written on a form is still ink until someone reads it as a number.
+
+```diagram
+{"n":"A:Typed 5:0:0|B:Text 5:0:1|C:!Number 5:0:2","e":"A>B:input gives|B>C:int turns"}
+```
+
+`input` always gives text. `int` turns it into a whole number.
+
+```python
+# you type: 5
+cups = int(input("How many cups? "))  # How many cups? 5
+print(cups * 15)                      # 75
+```
+
+Without `int`, `* 15` would repeat the text 15 times. **Try changing** the price.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| adding a number to an answer | wrap it in `int(...)` first |
+| typing `five` for `int` | it raises `ValueError`, so type digits |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.

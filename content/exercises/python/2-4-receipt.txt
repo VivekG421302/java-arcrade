@@ -1,0 +1,23 @@
+id: py-receipt
+module: 2
+after: 4
+title: Print a receipt
+level: Easy
+@@ task
+Print exactly `Samosa x 4 = Rs 48.00` using the three names given.
+@@ hint
+Hint 1: use one f-string.
+Hint 2: the total needs two decimal places.
+Hint 3: `f"{item} x {count} = Rs {count * price:.2f}"`.
+@@ expect
+Samosa x 4 = Rs 48.00
+@@ starter
+item = "Samosa"
+count = 4
+price = 12
+# print the receipt line
+@@ solution
+item = "Samosa"
+count = 4
+price = 12
+print(f"{item} x {count} = Rs {count * price:.2f}")

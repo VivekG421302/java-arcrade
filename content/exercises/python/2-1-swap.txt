@@ -1,0 +1,30 @@
+id: py-swap
+module: 2
+after: 1
+title: Swap two cups
+level: Easy
+@@ task
+`left` holds tea and `right` holds coffee by mistake. Swap them, using a third name, so the output shows `coffee` then `tea`. Change only the lines between the comments.
+@@ hint
+Hint 1: if you move one label straight away, you lose the other value.
+Hint 2: keep one value under a third name.
+Hint 3: `spare = left`, then `left = right`, then `right = spare`.
+@@ expect
+coffee
+tea
+@@ starter
+left = "tea"
+right = "coffee"
+# swap below
+
+# swap above
+print(left)
+print(right)
+@@ solution
+left = "tea"
+right = "coffee"
+spare = left
+left = right
+right = spare
+print(left)
+print(right)
