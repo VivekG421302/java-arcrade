@@ -32,7 +32,7 @@ type Props = {
   onFocusChange?: (focused: boolean) => void
   fontSize?: number
   wrap?: boolean
-  lang?: 'java' | 'rust' | 'sql' | 'dataweave'
+  lang?: 'java' | 'rust' | 'sql' | 'dataweave' | 'python'
   onSuggest?: (r: Result | null) => void   // the current suggestions (the mobile bar shows them)
   popup?: boolean                          // show the suggestion popup at the caret (desktop)
 }
@@ -78,6 +78,13 @@ function codeMask(v: string): Uint8Array {
     }
     i++
   }
+  return m
+}
+
+/** Same as codeMask for Python: `#` comments, 'strings', "strings" and triple-quoted blocks. */
+function pyMask(v: string): Uint8Array {
+  const m = new Uint8Array(v.length).fill(1)
+  for (const x of v.matchAll(/#[^\n]*|("""|''')[\s\S]*?(\1|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?/g)) m.fill(0, x.index, x.index! + x[0].length)
   return m
 }
 
@@ -167,7 +174,7 @@ const CodeEditor = forwardRef<EditorApi, Props>(function CodeEditor({ value, onC
   const inner = useRef<HTMLDivElement>(null)
   const overlay = useRef<HTMLDivElement>(null)
   const rows = useMemo(() => splitLines(highlight(value, lang)), [value, lang])
-  const mask = useMemo(() => (lang === 'sql' ? sqlMask(value) : lang === 'dataweave' ? dwMask(value) : codeMask(value)), [value, lang])
+  const mask = useMemo(() => (lang === 'sql' ? sqlMask(value) : lang === 'dataweave' ? dwMask(value) : lang === 'python' ? pyMask(value) : codeMask(value)), [value, lang])
   const errSet = useMemo(() => new Set(errorLines), [errorLines])
   const lh = Math.round(fontSize * 1.85)
   const gutter = Math.ceil(String(rows.length).length * fontSize * 0.62) + 28
@@ -189,7 +196,7 @@ const CodeEditor = forwardRef<EditorApi, Props>(function CodeEditor({ value, onC
 
   // ---- suggestions for the caret position
   useEffect(() => { try { loadUsage(JSON.parse(localStorage.getItem(USAGE_KEY) || '{}')) } catch { /* ignore */ } }, [])
-  const sug = useMemo(() => (caret && caret.s === caret.e && !extra.length && caret.s <= value.length && lang !== 'sql' && lang !== 'dataweave' ? suggest(value, caret.s, lang) : null), [value, caret, extra.length, lang])
+  const sug = useMemo(() => (caret && caret.s === caret.e && !extra.length && caret.s <= value.length && lang !== 'sql' && lang !== 'dataweave' && lang !== 'python' ? suggest(value, caret.s, lang) : null), [value, caret, extra.length, lang])
   useEffect(() => { onSuggest?.(sug) }, [sug]) // eslint-disable-line react-hooks/exhaustive-deps
   const sigKey = `${value.length}:${caret?.s ?? -1}`
   const popItems = useMemo<Sug[]>(() => {
@@ -460,9 +467,11 @@ const CodeEditor = forwardRef<EditorApi, Props>(function CodeEditor({ value, onC
     const body = lines.filter((l) => l.trim())
     if (!body.length) return
     const sql = lang === 'sql'   // SQL comments start with --
-    const un = body.every((l) => (sql ? /^\s*--/ : /^\s*\/\//).test(l))
+    const mark = sql ? '--' : lang === 'python' ? '#' : '//'
+    const esc = mark === '//' ? '\\/\\/' : mark
+    const un = body.every((l) => l.trim().startsWith(mark))
     const ind = Math.min(...body.map((l) => (l.match(/^\s*/) as RegExpMatchArray)[0].length))
-    const out = lines.map((l) => (un ? l.replace(sql ? /^(\s*)-- ?/ : /^(\s*)\/\/ ?/, '$1') : l.trim() ? `${l.slice(0, ind)}${sql ? '--' : '//'} ${l.slice(ind)}` : l))
+    const out = lines.map((l) => (un ? l.replace(new RegExp(`^(\\s*)${esc} ?`), '$1') : l.trim() ? `${l.slice(0, ind)}${mark} ${l.slice(ind)}` : l))
     const d0 = out[0].length - lines[0].length
     const total = out.join('\n').length - (be - bs)
     const ns = Math.max(bs, s + d0)
@@ -564,7 +573,7 @@ const CodeEditor = forwardRef<EditorApi, Props>(function CodeEditor({ value, onC
         const mid = '\n' + indent + '    '
         return edit(s, en, mid + '\n' + indent, s + mid.length)
       }
-      return edit(s, en, '\n' + indent + (prev === '{' ? '    ' : ''))
+      return edit(s, en, '\n' + indent + (prev === '{' || (lang === 'python' && /[:([{]\s*$/.test(v.slice(lineStart, s))) ? '    ' : ''))
     }
 
     if (PAIRS[e.key] && s === en && !e.ctrlKey && !e.metaKey) {
@@ -638,7 +647,7 @@ const CodeEditor = forwardRef<EditorApi, Props>(function CodeEditor({ value, onC
           }} onKeyDown={onKeyDown}
           onSelect={sync} onMouseDown={onMouseDown} onMouseUp={onMouseUp} onPaste={onPaste} onCopy={(e) => onCopyCut(e, false)} onCut={(e) => onCopyCut(e, true)}
           onFocus={() => onFocusChange?.(true)} onBlur={() => onFocusChange?.(false)}
-          id="ide-editor" spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" wrap={wrap ? 'soft' : 'off'} aria-label={`${lang === 'rust' ? 'Rust' : lang === 'sql' ? 'SQL' : lang === 'dataweave' ? 'DataWeave' : 'Java'} code editor`}
+          id="ide-editor" spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" wrap={wrap ? 'soft' : 'off'} aria-label={`${lang === 'rust' ? 'Rust' : lang === 'sql' ? 'SQL' : lang === 'python' ? 'Python' : lang === 'dataweave' ? 'DataWeave' : 'Java'} code editor`}
           className={`absolute bottom-0 right-0 top-0 resize-none overflow-hidden bg-transparent py-4 pr-8 font-mono text-transparent caret-slate-900 dark:caret-white outline-none selection:bg-sky-500/30 ${wrapCls}`}
           style={{ left: gutter, fontSize, lineHeight: `${lh}px`, tabSize: 4 }}
         />

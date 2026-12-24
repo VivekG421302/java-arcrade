@@ -26,6 +26,9 @@ const instant = { duration: 0 } as const
 const MIN_PHONE = 320, MIN_IDE = 560, MIN_PANE = 96
 const GAP = 12
 const SCRATCH = {
+  python: `name = "Python"
+print("Hello,", name)
+`,
   java: `import java.util.*;
 
 public class Main {
@@ -132,9 +135,9 @@ function IdePanel({ narrow }: { narrow: boolean }) {
   const exDone = useExercises()
   const [taskOpen, setTaskOpen] = usePersisted('ide:taskOpen', true)
   const q = !ex && qn ? content.questions.find((x) => x.n === qn) : undefined
-  const lang = meta.lang === 'rust' ? 'rust' : meta.lang === 'sql' ? 'sql' : meta.lang === 'dataweave' ? 'dataweave' : 'java'   // the languages the IDE can run
+  const lang = meta.lang === 'rust' ? 'rust' : meta.lang === 'sql' ? 'sql' : meta.lang === 'dataweave' ? 'dataweave' : meta.lang === 'python' ? 'python' : 'java'   // the languages the IDE can run
   const starter = ex?.starter ?? q?.starter ?? SCRATCH[lang]
-  const key = ex ? `code:ex:${ex.id}` : `code:${course === 'rust' ? 'rust:' : course === 'mulesoft' ? 'mule:' : ''}${qn ?? 'scratch'}`          // Java keys keep their old names
+  const key = ex ? `code:ex:${ex.id}` : `code:${course === 'rust' ? 'rust:' : course === 'mulesoft' ? 'mule:' : course === 'python' ? 'py:' : ''}${qn ?? 'scratch'}`          // Java keys keep their old names
   const read = () => { try { return localStorage.getItem(key) ?? starter } catch { return starter } }
   const [code, setCode] = useState(read)
   const [res, setRes] = useState<Res>({ state: 'idle' })
@@ -150,7 +153,7 @@ function IdePanel({ narrow }: { narrow: boolean }) {
   const swap = useRef<number>()
   const touchy = useMedia(`${NARROW}, (pointer: coarse)`)
   const inset = useKeyboardInset(touchy && focused)
-  useEffect(() => { if (lang === 'sql') import('../lib/sqlRunner').then((m) => m.warmSql()) }, [lang])   // start PostgreSQL loading while you read the task
+  useEffect(() => { if (lang === 'sql') import('../lib/sqlRunner').then((m) => m.warmSql()); if (lang === 'python') import('../lib/pyRunner').then((m) => m.warmPython()) }, [lang])   // start PostgreSQL loading while you read the task
   useEffect(() => { setCode(read()); setRes({ state: 'idle' }); setErrLines([]); setVerdict(null) }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => window.clearTimeout(swap.current), [])
 
@@ -425,8 +428,8 @@ function ViewOptions({ autoTerm, onAutoTerm, fontSize, wrap, onFont, onFontReset
 function Linked({ text, onJump }: { text: string; onJump: (line: number) => void }) {
   return (
     <>
-      {text.split(/((?:Main\.java|main\.rs|query\.sql):\d+)/g).map((part, i) => {
-        const m = part.match(/^(?:Main\.java|main\.rs|query\.sql):(\d+)$/)
+      {text.split(/((?:Main\.java|main\.rs|query\.sql):\d+|File "main\.py", line \d+)/g).map((part, i) => {
+        const m = part.match(/^(?:Main\.java:|main\.rs:|query\.sql:|File "main\.py", line )(\d+)$/)
         return m
           ? <button key={i} type="button" aria-label={`Go to line ${m[1]}`} onClick={() => onJump(Number(m[1]))} className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-red-900 dark:hover:text-red-300">{part}</button>
           : part
@@ -444,8 +447,8 @@ function Terminal({ meta, res, verdict, onClear, onJump }: { meta: CourseMeta; r
         {res.state !== 'idle' && <button type="button" onClick={onClear} aria-label="Clear terminal" className="rounded px-2 py-1 hover:bg-slate-900/5 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-white">Clear</button>}
       </div>
       <pre tabIndex={0} className="m-0 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-4 pb-4 font-mono leading-6 text-slate-800 outline-none dark:text-[#d4d4d4]" aria-live="polite">
-        {res.state === 'idle' && <span className={dim}>Press Run ({keyLabel('run')}) to {meta.lang === 'sql' || meta.lang === 'dataweave' ? 'run' : 'compile and run'} {meta.file}</span>}
-        {res.state === 'running' && <><span className="text-emerald-700 dark:text-emerald-400">$ </span>{meta.build}{'\n'}<span className={dim}>{meta.lang === 'sql' ? 'Running… (the first run downloads PostgreSQL, about 15 MB)' : meta.lang === 'dataweave' ? 'Running…' : 'Compiling and running…'}</span></>}
+        {res.state === 'idle' && <span className={dim}>Press Run ({keyLabel('run')}) to {meta.lang === 'sql' || meta.lang === 'dataweave' || meta.lang === 'python' ? 'run' : 'compile and run'} {meta.file}</span>}
+        {res.state === 'running' && <><span className="text-emerald-700 dark:text-emerald-400">$ </span>{meta.build}{'\n'}<span className={dim}>{meta.lang === 'sql' ? 'Running… (the first run downloads PostgreSQL, about 15 MB)' : meta.lang === 'dataweave' ? 'Running…' : meta.lang === 'python' ? 'Running… (the first run downloads Python, about 6 MB)' : 'Compiling and running…'}</span></>}
         {res.state === 'error' && <span className="text-red-700 dark:text-red-400">{res.message}</span>}
         {res.state === 'done' && (
           <>
