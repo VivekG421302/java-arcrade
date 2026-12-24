@@ -1,0 +1,25 @@
+id: py-guess
+module: 3
+after: 4
+title: Guess the number
+level: Easy
+@@ task
+Keep asking until the guess is `7`, then print `Got it`. When asked, try `3` and then `7`.
+@@ hint
+Hint 1: you do not know how many tries there will be.
+Hint 2: use `while guess != 7:`.
+Hint 3: inside the loop, ask again with `int(input("Guess? "))`.
+@@ expect
+Got it
+@@ starter
+# you type: 3
+# you type: 7
+guess = 0
+# ask until the guess is 7
+@@ solution
+# you type: 3
+# you type: 7
+guess = 0
+while guess != 7:
+    guess = int(input("Guess? "))
+print("Got it")

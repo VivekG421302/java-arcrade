@@ -1,0 +1,24 @@
+id: py-ticket
+module: 3
+after: 1
+title: Ticket price
+level: Easy
+@@ task
+Set the price by age: under `5` pays `0`, under `60` pays `100`, everyone else `50`. Print the price for the given age.
+@@ hint
+Hint 1: there are three choices.
+Hint 2: use `if`, `elif`, `else`.
+Hint 3: test `age < 5` first, then `age < 60`.
+@@ expect
+50
+@@ starter
+age = 65
+# print the price
+@@ solution
+age = 65
+if age < 5:
+    print(0)
+elif age < 60:
+    print(100)
+else:
+    print(50)

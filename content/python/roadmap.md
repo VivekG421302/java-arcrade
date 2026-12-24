@@ -592,3 +592,279 @@ Without `int`, `* 15` would repeat the text 15 times. **Try changing** the price
 #### Which Python version?
 
 Everything here works in every Python 3 version.
+
+## Module 3: Decisions and repeating
+
+### 1. if, elif, else
+
+An `if` statement runs some lines only when a condition is true. **Where you would use this:** deciding a ticket price by age.
+
+#### 1. One choice
+
+> **Imagine:** A road sign says turn left only if you are heading to the station.
+
+```diagram
+{"n":"A:Is it raining?:0:0|B:!Take umbrella:0:1|C:Carry on:0:2","e":"A>B:yes|A>C:either way"}
+```
+
+End the line with `:` and move the lines that depend on it four spaces right. That is called `indentation`.
+
+```python
+rain = True
+if rain:
+    print("Take an umbrella")  # Take an umbrella
+print("Go out")                # Go out
+```
+
+The last line is not indented, so it always runs. **Try changing** `True` to `False`.
+
+#### 2. Several choices
+
+> **Imagine:** At a junction you take the first sign that matches your destination, and only one road.
+
+```diagram
+{"n":"A:age under 5:0:0|B:else under 60:0:1|C:!else:0:2","e":"A>B:no|B>C:no"}
+```
+
+`elif` means "otherwise, if". `else` catches the rest.
+
+```python
+age = 30
+if age < 5:
+    print("Free")
+elif age < 60:
+    print("Full fare")  # Full fare
+else:
+    print("Senior fare")
+```
+
+Only the first true branch runs. **Try changing** `age` to 70.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| missing `:` | add it at the end of the `if` line |
+| mixed indentation | use four spaces each time |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 2. and, or, not
+
+These words join or flip conditions. **Where you would use this:** a login that needs both a name and a password.
+
+#### 1. Two keys
+
+> **Imagine:** A bank locker opens only with your key and the bank's key.
+
+```diagram
+{"n":"A:name correct:0:0|B:password correct:0:1|C:!open:0:2","e":"A>C:and|B>C:and"}
+```
+
+`and` needs both sides true. `or` needs at least one.
+
+```python
+name_ok = True
+pin_ok = False
+print(name_ok and pin_ok)  # False
+print(name_ok or pin_ok)   # True
+```
+
+One wrong key stops `and` but not `or`. **Try changing** `pin_ok`.
+
+#### 2. The opposite
+
+> **Imagine:** A sign that says closed is simply not open.
+
+```diagram
+{"n":"A:is_open False:0:0|B:!not is_open is True:0:1","e":"A>B:not"}
+```
+
+`not` flips `True` and `False`.
+
+```python
+is_open = False
+if not is_open:
+    print("Closed")  # Closed
+```
+
+The condition becomes true because the value was false. **Try changing** `is_open`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `x == 1 or 2` | write `x == 1 or x == 2` |
+| using `&&` | Python uses the word `and` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 3. for loops
+
+A `for` loop does the same steps once for each item. **Where you would use this:** adding up every price in a basket.
+
+#### 1. Once for each
+
+> **Imagine:** Stamping every letter in a pile, one after another, until the pile is gone.
+
+```diagram
+{"n":"A:Take next item:0:0|B:!Do the steps:0:1|C:Finished:0:2","e":"A>B:item|B>A:more|A>C:none left"}
+```
+
+The name after `for` takes each value in turn.
+
+```python
+for fruit in ["apple", "mango"]:
+    print(fruit)
+# apple
+# mango
+```
+
+The indented line ran twice. **Try changing** the list by adding a fruit.
+
+#### 2. Counting and totals
+
+> **Imagine:** A shopkeeper keeps a running total while scanning items.
+
+```diagram
+{"n":"A:total = 0:0:0|B:add each price:0:1|C:!print total:0:2","e":"A>B:start|B>C:after the loop"}
+```
+
+`range(3)` gives 0, 1, 2. To total, start at zero before the loop.
+
+```python
+total = 0
+for price in [20, 35, 15]:
+    total = total + price
+print(total)  # 70
+```
+
+`print` is outside the loop, so it shows once. **Try changing** a price.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| `total = 0` inside the loop | put it above the loop |
+| expecting `range(3)` to include 3 | it stops before 3 |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 4. while loops
+
+A `while` loop repeats as long as a condition stays true. **Where you would use this:** asking again until the password is right.
+
+#### 1. Until it is done
+
+> **Imagine:** You stir a sauce while it is still thin, and stop when it thickens.
+
+```diagram
+{"n":"A:Condition true?:0:0|B:Do the steps:0:1|C:!Stop:0:2","e":"A>B:yes|B>A:check again|A>C:no"}
+```
+
+Something inside the loop must move towards making the condition false.
+
+```python
+left = 3
+while left > 0:
+    print(left)
+    left = left - 1
+# 3
+# 2
+# 1
+```
+
+`left` shrinks until the test fails. **Try changing** 3 to 5.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| nothing changes inside the loop | it never ends; update the value |
+| using `while` to walk a list | `for` is simpler |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 5. break and continue
+
+`break` leaves a loop and `continue` skips to the next item. **Where you would use this:** stopping a search when you find it.
+
+#### 1. Skip or stop
+
+> **Imagine:** Sorting apples: you skip a bad one, and you stop when the bag is full.
+
+```diagram
+{"n":"A:Next apple:0:0|B:Bad? continue:0:1|C:!Bag full? break:0:2","e":"A>B:check|B>C:good"}
+```
+
+Use them inside an `if` in the loop.
+
+```python
+for n in [1, 2, 3, 4]:
+    if n == 2:
+        continue
+    if n == 4:
+        break
+    print(n)
+# 1
+# 3
+```
+
+2 was skipped and 4 ended the loop. **Try changing** which number breaks.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| using them outside a loop | they only work inside `for` or `while` |
+
+#### Which Python version?
+
+Everything here works in every Python 3 version.
+
+### 6. match
+
+`match` compares one value against several cases. **Where you would use this:** handling a menu command.
+
+#### 1. Sorting by label
+
+> **Imagine:** A post room drops each letter into the tray for its label, with one tray for the unknown.
+
+```diagram
+{"n":"A:command:0:0|B:case add:0:1|C:case quit:1:1|D:!case _ anything else:0:3","e":"A>B:|A>C:|B>D:otherwise"}
+```
+
+The first matching `case` runs. `_` means anything else.
+
+```python
+command = "add"
+match command:
+    case "add":
+        print("Adding")  # Adding
+    case "quit":
+        print("Bye")
+    case _:
+        print("Unknown")
+```
+
+Only one case runs. **Try changing** `command` to `"hello"`.
+
+#### Common mistakes
+
+| Mistake | Fix |
+| --- | --- |
+| forgetting `case _` | unknown values then do nothing |
+
+#### Which Python version?
+
+| Feature | Applies from |
+| --- | --- |
+| `match` | 3.10 |

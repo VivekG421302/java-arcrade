@@ -30,7 +30,9 @@ for (const e of loadExercises('content/exercises/python')) {
 const lessons = fs.readFileSync('content/python/roadmap.md', 'utf8')
 let n = 0
 for (const [, code] of lessons.matchAll(/```python\n([\s\S]*?)```/g)) {
-  const want = [...code.matchAll(/^(?:print\(|.*\binput\().*\)[ \t]+# (.*)$/gm)].map((m) => m[1].trim())
+  // expected output: comments beside print/input lines (also indented ones), then any comment-only lines that close the block (loop output)
+  const tail = code.trimEnd().match(/(?:\n# .*)+$/)?.[0].split('\n# ').slice(1) ?? []
+  const want = [...[...code.matchAll(/^[ \t]*(?:print\(|.*\binput\().*\)[ \t]+# (.*)$/gm)].map((m) => m[1]), ...tail].map((x) => x.trim())
   const r = run(code)
   check(r.status === 'Accepted' && r.stdout.trimEnd() === want.join('\n'), `lesson block ${++n}: printed ${JSON.stringify(r.stdout)}, comments say ${JSON.stringify(want)}`)
 }

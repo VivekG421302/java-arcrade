@@ -268,6 +268,13 @@ export const PYTHON_TESTS: Record<number, TestQ[]> = {
     mcq('What kind of value does input() give back?', ['Text', 'A whole number', 'True or False', 'Whatever was typed decides'], 0, 'It is always text; use int() for a number.'),
     { type: 'code', q: 'Fill the letter that lets the braces be replaced.', lang: 'python', code: 'print(___"Hi {name}")', accept: ['f', 'F'], why: 'An f before the quote makes it an f-string.' },
   ],
+  3: [
+    mcq("Which branch runs in an if / elif / else chain?", ["The first one whose condition is true", "Every true one", "Always the last", "None"], 0, "Python stops at the first match."),
+    mcq("What numbers does range(3) give?", ["0, 1, 2", "1, 2, 3", "0, 1, 2, 3", "3 only"], 0, "It starts at 0 and stops before 3."),
+    mcq("What does break do?", ["Leaves the loop", "Skips one item", "Restarts the loop", "Ends the whole program"], 0, "continue skips; break leaves."),
+    mcq("Why might a while loop never end?", ["Its condition never becomes false", "It has too many lines", "It uses print", "It has no range"], 0, "Something inside must change."),
+    mcq("In match, what does case _ catch?", ["Anything not matched above", "Only an underscore", "Errors", "Empty text"], 0, "It is the catch-all."),
+  ],
 }
 
 /** A fresh copy of a test with each multiple-choice question's options in a random order (the right answer is re-pointed), so no position is ever the answer by habit. */

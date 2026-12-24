@@ -1,0 +1,22 @@
+id: py-first-big
+module: 3
+after: 5
+title: Stop at the first match
+level: Easy
+@@ task
+Print only the first number bigger than `50`, then stop looking.
+@@ hint
+Hint 1: you can leave a loop early.
+Hint 2: use `break`.
+Hint 3: inside `if n > 50:` print, then `break`.
+@@ expect
+72
+@@ starter
+numbers = [12, 72, 9, 88]
+# print the first one over 50
+@@ solution
+numbers = [12, 72, 9, 88]
+for n in numbers:
+    if n > 50:
+        print(n)
+        break

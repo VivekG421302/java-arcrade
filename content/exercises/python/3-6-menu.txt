@@ -1,0 +1,25 @@
+id: py-menu
+module: 3
+after: 6
+title: Menu command
+level: Easy
+@@ task
+Use `match` to print `Tea` for `"t"`, `Coffee` for `"c"` and `Not on the menu` for anything else.
+@@ hint
+Hint 1: compare one value with several cases.
+Hint 2: the last case is `case _:`.
+Hint 3: `match choice:` then `case "t":`.
+@@ expect
+Coffee
+@@ starter
+choice = "c"
+# use match
+@@ solution
+choice = "c"
+match choice:
+    case "t":
+        print("Tea")
+    case "c":
+        print("Coffee")
+    case _:
+        print("Not on the menu")

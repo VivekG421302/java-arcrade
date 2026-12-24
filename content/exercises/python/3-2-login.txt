@@ -1,0 +1,24 @@
+id: py-login
+module: 3
+after: 2
+title: Login rule
+level: Easy
+@@ task
+Print `Welcome` only if the name is `asha` **and** the pin is `1234`, otherwise `Try again`.
+@@ hint
+Hint 1: two things must be true.
+Hint 2: use `==` and `and`.
+Hint 3: `if name == "asha" and pin == 1234:`
+@@ expect
+Welcome
+@@ starter
+name = "asha"
+pin = 1234
+# print Welcome or Try again
+@@ solution
+name = "asha"
+pin = 1234
+if name == "asha" and pin == 1234:
+    print("Welcome")
+else:
+    print("Try again")

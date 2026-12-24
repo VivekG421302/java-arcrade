@@ -1,0 +1,22 @@
+id: py-basket
+module: 3
+after: 3
+title: Total a basket
+level: Easy
+@@ task
+Add up the prices with a loop and print the total.
+@@ hint
+Hint 1: keep a running total.
+Hint 2: start at 0 before a `for` loop.
+Hint 3: `total = total + price` inside, `print(total)` after.
+@@ expect
+150
+@@ starter
+prices = [40, 60, 50]
+# total them and print
+@@ solution
+prices = [40, 60, 50]
+total = 0
+for price in prices:
+    total = total + price
+print(total)
