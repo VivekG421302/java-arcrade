@@ -8,8 +8,19 @@ export const build = (lines: string[]) => lines.reduce((r, l) => run(r, l).repo,
 const merged = (r: Repo, b: string) => !!r.branches[b] && ancestors(r, r.branches.main).has(r.branches[b])
 const conflictSetup = [...start, 'git switch -c apollo', 'echo "moonLanding = 1969 July" > events.txt', 'git commit -am "Add month"', 'git switch main', 'echo "moonLanding = 1969 NASA" > events.txt', 'git commit -am "Add agency"']
 
+const add = (file: string, msg: string) => [`echo "${msg}" >> ${file}.txt`, 'git add .', `git commit -m "${msg}"`]
+const demo = [
+  ...start,
+  'git switch -c feature/ui', ...add('ui', 'Draw the map'), ...add('ui', 'Add labels'),
+  'git switch main', ...add('log', 'Log an entry'), 'git merge --no-ff feature/ui',
+  'git switch -c fix/auth', ...add('auth', 'Check the seal'), ...add('auth', 'Lock the gate'),
+  'git switch main', ...add('log', 'Note the age'), 'git merge --no-ff fix/auth',
+  'git switch -c feature/api', ...add('api', 'Open the Archive'),
+  'git switch main', ...add('log', 'Another entry'),
+]
+
 export const TASKS: Task[] = [
-  { id: 'free', title: 'Free sandbox', goal: 'Try anything. Nothing here can break.', hint: 'Make a branch, commit on it, then merge it.', setup: start, solution: [], done: () => false },
+  { id: 'free', title: 'Free sandbox', goal: 'Try anything. Nothing here can break.', hint: 'Make a branch, commit on it, then merge it.', setup: demo, solution: [], done: () => false },
   { id: 'branch', title: 'Open a timeline', goal: 'Create a branch called apollo and commit on it. Leave main unchanged.', hint: 'git switch -c apollo, change a file, commit.', setup: start,
     solution: ['git switch -c apollo', 'echo crew >> events.txt', 'git commit -am "Crew"'],
     done: (r) => !!r.branches.apollo && r.branches.apollo !== r.branches.main && ancestors(r, r.branches.apollo).has(r.branches.main) && Object.keys(r.commits).length > 1 && ancestors(r, r.branches.main).size === 1 },

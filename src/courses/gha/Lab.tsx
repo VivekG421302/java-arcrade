@@ -1,13 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { run } from './engine/git'
 import { build, TASKS } from './engine/tasks'
-import { byTime, ancestors, filesAt, short, subject, changedPaths, type Repo } from './engine/repo'
-import { decorations } from './engine/git'
+import { byTime, ancestors, filesAt, short, subject, changedPaths, headId, type Repo } from './engine/repo'
 import { diffLines } from './engine/diff3'
 
-const COLORS = ['#10b981', '#0ea5e9', '#f59e0b', '#a78bfa', '#f472b6']
-const KEY = 'gha:v1:lab:'
+const COLORS = ['#8b7cf6', '#38bdf8', '#f472b6', '#fbbf24', '#34d399']
+const KEY = 'gha:v2:lab:'
 const load = (id: string): Repo => {
   try { const s = localStorage.getItem(KEY + id); if (s) return JSON.parse(s) as Repo } catch { /* start fresh */ }
   return build(TASKS.find((t) => t.id === id)!.setup)
@@ -27,25 +26,73 @@ function layout(r: Repo) {
   }
   tips.forEach(claim)
   rows.forEach((c) => claim(c.id))
-  return { rows, lane, width: 24 + next * 22 }
+  return { rows, lane }
 }
 
+const W = 76, LANE = 66
+
+/** Left is the past. main runs through the middle; other timelines split off above and below it. */
 function Tree({ repo, sel, onSel }: { repo: Repo; sel: string | null; onSel: (id: string) => void }) {
-  const { rows, lane, width } = layout(repo)
-  const H = 52, x = (id: string) => 14 + lane[id] * 22
-  const y = Object.fromEntries(rows.map((c, i) => [c.id, i * H + H / 2]))
+  const { rows, lane } = layout(repo)
+  const box = useRef<HTMLDivElement>(null)
+  const nodes = [...rows].reverse()
+  const col = Object.fromEntries(nodes.map((c, i) => [c.id, i]))
+  const side = (n: number) => (n % 2 ? -(n + 1) / 2 : n / 2)
+  const names = Object.keys(repo.branches).sort((a, b) => (a === 'main' ? -1 : b === 'main' ? 1 : a.localeCompare(b)))
+
+  // A branch with no commit of its own still shows as a new strand, so creating it is visible.
+  let lanes = Math.max(0, ...Object.values(lane)) + 1
+  const used = new Set<number>()
+  const tips = names.map((n) => {
+    const id = repo.branches[n]
+    const own = !used.has(lane[id])
+    const l = own ? lane[id] : lanes++
+    used.add(l)
+    return { n, id, l, own }
+  })
+  const ys = [...Object.values(lane), ...tips.map((t) => t.l)].map(side)
+  const top = Math.min(-1, ...ys), bottom = Math.max(1, ...ys)
+  const x = (id: string) => 40 + col[id] * W
+  const yl = (l: number) => (side(l) - top) * LANE + 40
+  const y = (id: string) => yl(lane[id])
+  const width = 40 + nodes.length * W + 80, height = (bottom - top) * LANE + 80
+  const colour = (l: number) => COLORS[l % COLORS.length]
+  const bend = (x1: number, y1: number, x2: number, y2: number) => `C${x1 + (x2 - x1) / 2},${y1} ${x1 + (x2 - x1) / 2},${y2} ${x2},${y2}`
+  const path = (p: string, c: string, merge: boolean) => {
+    const [x1, y1, x2, y2] = [x(p), y(p), x(c), y(c)]
+    if (y1 === y2) return `M${x1},${y1} H${x2}`
+    return merge ? `M${x1},${y1} H${x2 - W} ${bend(x2 - W, y1, x2, y2)}` : `M${x1},${y1} ${bend(x1, y1, x1 + W, y2)} H${x2}`
+  }
+  const head = headId(repo)
+  const headTip = tips.find((t) => t.n === repo.head.branch)
+  const at = (t: { id: string; l: number; own: boolean }) => ({ x: x(t.id) + (t.own ? 0 : 52), y: yl(t.l) })
+
+  useEffect(() => { box.current?.scrollTo({ left: width, behavior: 'smooth' }) }, [width])
+
   return (
-    <div className="relative">
-      <svg width={width} height={rows.length * H} className="absolute left-0 top-0" aria-hidden>
-        {rows.flatMap((c) => c.parents.map((p) => <path key={c.id + p} fill="none" strokeWidth={2} stroke={COLORS[Math.max(lane[c.id], lane[p]) % 5]} d={`M${x(c.id)},${y[c.id]} C${x(c.id)},${y[c.id] + 30} ${x(p)},${y[p] - 30} ${x(p)},${y[p]}`} />))}
-        {rows.map((c) => <circle key={c.id} cx={x(c.id)} cy={y[c.id]} r={sel === c.id ? 9 : 6} fill={COLORS[lane[c.id] % 5]} />)}
+    <div ref={box} className="overflow-x-auto rounded-xl bg-black">
+      <style>{'g[role=button]:focus{outline:none}g[role=button]:focus-visible circle:nth-child(2){stroke:#fff;stroke-width:3}.tl-draw{stroke-dasharray:1;animation:tl-d .7s ease-out}@keyframes tl-d{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}.tl-pulse{animation:tl-p 1.6s ease-in-out infinite}@keyframes tl-p{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){.tl-draw,.tl-pulse{animation:none}}'}</style>
+      <svg width={width} height={height} className="mx-auto block">
+        {nodes.flatMap((c) => c.parents.map((p, i) => {
+          const colr = colour(i ? lane[p] : lane[c.id])
+          const d = path(p, c.id, i > 0)
+          return <g key={c.id + p} fill="none" stroke={colr} strokeLinecap="round"><path d={d} strokeWidth={14} opacity={0.18} /><path d={d} strokeWidth={5} pathLength={1} className="tl-draw" /></g>
+        }))}
+        {tips.filter((t) => !t.own).map((t) => <path key={t.n} d={`M${x(t.id)},${y(t.id)} ${bend(x(t.id), y(t.id), at(t).x, at(t).y)}`} fill="none" stroke={colour(t.l)} strokeWidth={5} strokeLinecap="round" pathLength={1} className="tl-draw" />)}
+        {nodes.map((c) => (
+          <g key={c.id} role="button" tabIndex={0} aria-label={`Commit ${subject(c)}`} aria-pressed={sel === c.id} onClick={() => onSel(c.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSel(c.id) } }} className="cursor-pointer">
+            <circle cx={x(c.id)} cy={y(c.id)} r={22} fill="transparent" />
+            <circle cx={x(c.id)} cy={y(c.id)} r={sel === c.id ? 12 : 9} fill={colour(lane[c.id])} />
+            <circle cx={x(c.id)} cy={y(c.id)} r={4} fill="#fff" />
+          </g>
+        ))}
+        {tips.filter((t) => !t.own).map((t) => <circle key={t.n} cx={at(t).x} cy={at(t).y} r={8} fill="#000" stroke={colour(t.l)} strokeWidth={4} />)}
+        {tips.map((t) => {
+          const w = t.n.length * 7 + 18, p = at(t)
+          return <g key={t.n} pointerEvents="none"><rect x={p.x - w / 2} y={p.y + (side(t.l) > 0 ? 14 : -34)} width={w} height={20} rx={10} fill={colour(t.l)} /><text x={p.x} y={p.y + (side(t.l) > 0 ? 28 : -20)} textAnchor="middle" className="fill-black font-mono text-[11px]">{t.n}</text></g>
+        })}
+        {head && <circle cx={headTip ? at(headTip).x : x(head)} cy={headTip ? at(headTip).y : y(head)} r={18} fill="none" stroke="#f472b6" strokeWidth={3} className="tl-pulse" pointerEvents="none" />}
       </svg>
-      {rows.map((c) => (
-        <button key={c.id} onClick={() => onSel(c.id)} style={{ height: H, paddingLeft: width }} className={`flex w-full min-w-0 flex-col justify-center rounded-lg pr-2 text-left ${sel === c.id ? 'bg-sky-500/10' : ''}`}>
-          <span className="w-full truncate text-sm">{subject(c)}</span>
-          <span className="w-full truncate font-mono text-xs text-slate-500">{short(c.id)} {decorations(repo, c.id).join(', ')}</span>
-        </button>
-      ))}
     </div>
   )
 }
@@ -91,7 +138,7 @@ export default function Lab() {
         <button className="underline" onClick={() => setHint(!hint)}>Hint</button>{hint && <span className="block text-slate-500">{task.hint}</span>}
       </p>
       <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. Nothing touches a real GitHub account.</p>
-      <div className="mt-3 grid gap-4 lg:grid-cols-2">
+      <div className="mt-3 space-y-4">
         <section aria-label="Branch tree" className="min-w-0">
           <Tree repo={repo} sel={sel} onSel={setSel} />
           {picked && (
@@ -106,7 +153,7 @@ export default function Lab() {
             </div>
           )}
         </section>
-        <section aria-label="Work area" className="min-w-0 space-y-3">
+        <section aria-label="Work area" className="mx-auto max-w-3xl min-w-0 space-y-3">
           <p className="text-sm">On <strong className="font-mono">{repo.head.branch ?? 'detached HEAD'}</strong>{repo.pending && <span className="text-amber-500"> — {repo.pending.kind} in progress</span>}</p>
           <div className="flex gap-2">
             <input aria-label="New branch name" value={name} onChange={(e) => setName(e.target.value.replace(/[^\w./-]/g, ''))} className={field + ' flex-1'} />
@@ -116,7 +163,7 @@ export default function Lab() {
           {others.map((b) => (
             <div key={b} className="flex flex-wrap items-center gap-2">
               <span className="mr-auto font-mono text-sm">{b}</span>
-              {(['switch', 'merge', 'rebase'] as const).map((v) => <button key={v} className={btn} onClick={() => exec(`git ${v} ${b}`)}>{v}</button>)}
+              {(['switch', 'merge', 'rebase'] as const).map((v) => <button key={v} className={btn} onClick={() => exec(`git ${v === 'merge' ? 'merge --no-ff' : v} ${b}`)}>{v}</button>)}
               <button className={btn} onClick={() => exec(`git branch -d ${b}`)}>delete</button>
             </div>
           ))}
