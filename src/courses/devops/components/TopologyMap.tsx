@@ -105,8 +105,11 @@ export default function TopologyMap({ world, nodes }: { world: World; nodes: Top
           const st = edgeState(world, n.id, e.to)
           return (
             <g key={`${n.id}>${e.to}`}>
-              <line x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={st === 'live' ? 2.5 : 2} className={`${edgeClass[st]} ${st === 'broken' ? 'dvx-broken' : ''}`} />
+              {/* keyed by state: a line that connects, breaks or drops flashes as it changes */}
+              <g key={st} className="dvx-wire">
+                <line x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={st === 'live' ? 2.5 : 2} className={`${edgeClass[st]} ${st === 'broken' ? 'dvx-broken' : ''}`} />
               {st === 'live' && <line aria-hidden x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth="5" strokeLinecap="round" className="dvx-flow stroke-emerald-400" />}
+              </g>
               <text textAnchor="middle" fontSize="11" strokeWidth="5" paintOrder="stroke" className="fill-slate-600 stroke-white dark:fill-slate-300 dark:stroke-[#181b22]">
                 {lines.map((l, i) => <tspan key={i} x={(x1 + x2) / 2} y={(y1 + y2) / 2 + (i - lines.length + 1) * 13 - 6 + (lines.length > 1 ? 13 : 0)}>{l}</tspan>)}
               </text>

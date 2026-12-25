@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, FileText, Folder, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, FileText, Folder, Laptop, Pencil, RefreshCw, Server, Trash2 } from 'lucide-react'
 import { base, humanSize, join, parent, modeString } from '../engine/fs'
 import { keyChoices, listing, sftpConnect, sftpDelete, sftpDisconnect, sftpRename, sftpTransfer, type Side, type SftpLog } from '../engine/sftpGui'
 import type { World } from '../engine/world'
@@ -97,6 +97,7 @@ export default function FileZillaPane() {
   const [remoteDir, setRemoteDir] = useState('/home/ubuntu')
   const [sel, setSel] = useState<Sel | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [flight, setFlight] = useState<{ n: number; name: string; up: boolean } | null>(null)   // the file travelling along the route
   const say = (l: SftpLog[]) => setLog((p) => [...p, ...l].slice(-60))
   const keys = keyChoices(w)
 
@@ -114,6 +115,7 @@ export default function FileZillaPane() {
     let l: SftpLog[] = []
     sim.mutate(`[FileZilla] ${toSide === 'remote' ? 'upload' : 'download'} ${base(from.path)}`, (world) => { l = sftpTransfer(world, toSide === 'remote' ? 'up' : 'down', from.path, toSide === 'remote' ? remoteDir : localDir) })
     say(l)
+    if (!l.some((x) => x.kind === 'Error')) setFlight((f) => ({ n: (f?.n ?? 0) + 1, name: base(from.path), up: toSide === 'remote' }))
   }
   const act = (label: string, fn: (world: typeof w) => SftpLog[]) => { let l: SftpLog[] = []; sim.mutate(`[FileZilla] ${label}`, (world) => { l = fn(world) }); say(l) }
 
@@ -139,6 +141,15 @@ export default function FileZillaPane() {
 
       <div role="log" aria-label="FileZilla messages" className="h-24 overflow-auto rounded-lg bg-white p-2 font-mono text-[11.5px] leading-snug ring-1 ring-slate-200 dark:bg-[#0f1115] dark:ring-white/10">
         {log.map((l, i) => <div key={i} className={logClass[l.kind]}><span className="font-semibold">{l.kind}:</span> {l.s}</div>)}
+      </div>
+
+      <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400" role="img" aria-label={connected ? 'Connected: your laptop to the server' : 'Not connected'}>
+        <Laptop size={18} aria-hidden />
+        <div className="relative h-7 flex-1">
+          <div className={`absolute inset-x-0 top-1/2 h-0.5 ${connected ? 'dvx-route' : 'border-t-2 border-dashed border-slate-300 dark:border-white/15'}`} />
+          {flight && connected && <span key={flight.n} aria-hidden onAnimationEnd={() => setFlight(null)} className={`dvx-flight absolute top-1 flex max-w-[60%] items-center gap-1 rounded bg-sky-600 px-1.5 text-xs leading-5 text-white ${flight.up ? '' : 'dvx-flight-down'}`}><FileText size={12} aria-hidden className="shrink-0" /><span className="truncate">{flight.name}</span></span>}
+        </div>
+        <Server size={18} aria-hidden className={connected ? 'dvx-pass text-emerald-500' : ''} />
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">

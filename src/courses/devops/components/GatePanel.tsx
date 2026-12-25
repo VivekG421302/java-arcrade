@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { CheckCircle2, Circle, Lock } from 'lucide-react'
 import { STAGE_CATALOG } from '../data/catalog'
 import { STAGES, useTracker } from '../runtime'
+import Tick from './Tick'
 
 /** The unlock gate (spec 4.4.5): a visible checklist plus the quiz. Stage 2 opens only when every line is ticked. */
 export default function GatePanel() {
@@ -18,7 +19,7 @@ export default function GatePanel() {
       <h2 id="gate-h" className="flex items-center gap-2 text-xl font-bold">{complete ? <CheckCircle2 size={20} aria-hidden className="text-emerald-500" /> : <Lock size={18} aria-hidden className="text-slate-400" />}Unlock Stage {t.stage.number + 1}</h2>
       <p className="mt-1 text-slate-600 dark:text-slate-400">{g.description}</p>
       <ul className="mt-3 space-y-1.5 text-sm">
-        {items.map((i) => <li key={i.id} className="flex items-start gap-2">{i.done ? <CheckCircle2 size={16} aria-hidden className="mt-0.5 shrink-0 text-emerald-500" /> : <Circle size={16} aria-hidden className="mt-0.5 shrink-0 text-slate-300" />}<span className={i.done ? 'text-slate-500 dark:text-slate-400' : ''}>{i.label}</span></li>)}
+        {items.map((i) => <li key={i.id} className="flex items-start gap-2"><Tick done={i.done} className="mt-0.5" todo={<Circle size={16} aria-hidden className="mt-0.5 shrink-0 text-slate-300" />} /><span className={i.done ? 'text-slate-500 dark:text-slate-400' : ''}>{i.label}</span></li>)}
       </ul>
 
       <div className="mt-5 rounded-xl p-4 ring-1 ring-slate-200 dark:ring-white/10">
@@ -51,7 +52,7 @@ export default function GatePanel() {
         const next = STAGE_CATALOG[t.stage.number]
         const live = !!STAGES[t.stage.number + 1]
         return (
-          <div className="mt-5 rounded-xl bg-emerald-50 p-4 text-emerald-950 dark:bg-emerald-400/10 dark:text-emerald-100">
+          <div className="dvx-pass mt-5 rounded-xl bg-emerald-50 p-4 text-emerald-950 dark:bg-emerald-400/10 dark:text-emerald-100">
             <p className="font-semibold">Stage {t.stage.number} complete. {next ? `Stage ${next.number} is unlocked.` : 'You reached the summit.'}</p>
             <p className="mt-1 text-sm">{next ? `The pain you now feel: ${STAGE_CATALOG[t.stage.number - 1].pain} Stage ${next.number} (${next.title}) fixes it.${live ? '' : ' Its lessons arrive in a later phase of this module.'}` : 'Every stage is done.'}</p>
             <div className="mt-3 flex flex-wrap gap-2">

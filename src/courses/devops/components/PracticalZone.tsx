@@ -106,7 +106,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
     </div>
   )
 
-  const zoneCls = (shown: boolean) => grid ? `flex min-h-0 min-w-0 flex-col ${card}` : shown ? 'flex min-h-0 flex-1 flex-col' : 'hidden'
+  const zoneCls = (shown: boolean) => grid ? `dvx-panel flex min-h-0 min-w-0 flex-col ${card}` : shown ? 'dvx-panel flex min-h-0 flex-1 flex-col' : 'hidden'
 
   return (
     <section ref={rootRef} id="playground" aria-label="Practice server" className="flex h-full min-h-0 min-w-0 flex-col px-2 pb-2">
@@ -146,10 +146,10 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
             </div>
             {/* both stay mounted so the map and the hint keep their state while the other one is in front */}
             <div className="min-h-0 flex-1 overflow-auto">
-              <div id="zone-panel-view" role="tabpanel" aria-label="View" className={stripTab === 'view' ? '' : 'hidden'}>
+              <div id="zone-panel-view" role="tabpanel" aria-label="View" className={stripTab === 'view' ? 'dvx-panel' : 'hidden'}>
                 <div><TopologyMap world={sim.world} nodes={def.spec.topology.nodes} /></div>
               </div>
-              <div id="zone-panel-hint" role="tabpanel" aria-label="Hint" className={stripTab === 'hint' ? '' : 'hidden'}><StepBar /></div>
+              <div id="zone-panel-hint" role="tabpanel" aria-label="Hint" className={stripTab === 'hint' ? 'dvx-panel' : 'hidden'}><StepBar /></div>
             </div>
           </div>
           {stripOpen && <Splitter key="strip-split" label="Resize view and hint" getValue={() => stripH} onChange={setStripH} onReset={() => setStripH(300)} min={96} max={() => Math.round(window.innerHeight * 0.55)} />}

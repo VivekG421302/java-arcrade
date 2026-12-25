@@ -20,7 +20,7 @@ export default function StepBar() {
   return (
     <div className="shrink-0 border-b border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-white/10 dark:bg-[#1c1f26]">
       {cur ? (
-        <>
+        <div key={key} className="dvx-step">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-semibold">{cur.title}</span>
             {cur.phase !== 'lab' && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${cur.phase === 'diagnose' ? 'bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200' : 'bg-emerald-100 text-emerald-900 dark:bg-emerald-400/15 dark:text-emerald-200'}`}>{phaseName[cur.phase]}</span>}
@@ -45,7 +45,7 @@ export default function StepBar() {
           </div>
           {cur.hintOpen && cur.step.hintText && <p className="mt-2 rounded-md bg-amber-50 p-2 text-[13px] leading-snug text-amber-950 dark:bg-amber-300/10 dark:text-amber-100">{cur.step.hintText}</p>}
           {revealed === key && cur.step.command && <pre className="mt-2 overflow-x-auto rounded-md bg-slate-900 p-2 font-mono text-xs text-slate-100">{cur.step.command}</pre>}
-        </>
+        </div>
       ) : (
         <p className="text-[15px]">{tracker.isComplete() ? 'Stage complete. Review anything below, or head back to the course map.' : 'Pick a lab or chaos lab below to get your next step here.'}</p>
       )}

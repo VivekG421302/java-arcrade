@@ -155,6 +155,7 @@ Docs: `docs/devops/fullstack-devops-mastery-spec.md` is the curriculum source of
 - **Phase 8a (done, engine only):** `k8s.ts` (cluster model + control loop + pod behaviour), `k8scmds.ts` (`kubectl`, `chaos-load`), `parseYamlAll`, `hooks.k8sHttp`; manifests in `stage8world.ts`. Verifier: 992 checks.
 - **Phase 8b (done):** `stage8world.ts` (`enterStage8`, incidents `secretTypo()`, `wrongTag()`, `pendingPods()`, `impatientProbe()`), `k8sfacts.ts`, `k8sBadges` / `k8sEdgeState`. Verifier: 1021 checks.
 - **Phase 8c (done, Stage 8 is live):** `data/stage8.ts`, registered in `runtime.ts` and `catalog.ts`; fixed the missing `~/shop-app/k8s/` folder and the HPA overshoot. Verifier: 1182 checks.
+- **More practical animations (done):** lab/chaos/gate ticks pop only when newly done (`Tick.tsx`), current step pulses, injected chaos symptom jolts, step bar slides, nano rises, tabs fade, map lines flash on state change, FileZilla shows a route with the file travelling along it. All `dvx-` classes in `index.css`, off under reduced motion. Panel fades must stay opacity-only (a transform would trap the full-screen nano on phones).
 - **Phone browser pass (done):** see HANDOFF section 5. Keep header buttons at fixed px below `md`, and check new controls on touch.
 - **Next:** all eight stages are done. See HANDOFF section 4 for what is not built. `devopsAccess.unlockAll` is still `true`.
 

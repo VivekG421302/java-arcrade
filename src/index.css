@@ -304,3 +304,26 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 
 /* DevOps on touch screens: every control is at least 44px (fixed px, so large text does not inflate it further). Mouse layouts are unchanged. */
 @media (pointer: coarse) { .dv-touch :is(button, [role=tab]) { min-height: 44px; min-width: 44px; } }
+
+/* DevOps practicals: motion that shows what an action changed */
+.dvx-panel { animation: dvx-fade 0.2s ease-out; }   /* opacity only: a transform here would trap the full-screen editor */
+.dvx-step { animation: dvx-line 0.3s ease-out; }
+.dvx-editor { animation: dvx-rise 0.22s ease-out; }
+.dvx-tick { animation: dvx-tick 0.5s ease-out; }
+.dvx-now { animation: dvx-fade 0.9s ease-in-out infinite alternate; }
+.dvx-alarm { animation: dvx-fail 0.45s ease-in-out, dvx-glow 1.4s ease-out; }
+.dvx-wire { animation: dvx-wire 0.7s ease-out; }
+.dvx-route { background: repeating-linear-gradient(90deg, rgb(16 185 129) 0 8px, transparent 8px 14px); animation: dvx-route 0.7s linear infinite; }
+.dvx-flight { animation: dvx-flight 1.1s ease-in-out both; }
+.dvx-flight-down { animation-direction: reverse; }
+@keyframes dvx-fade { from { opacity: 0.25; } }
+@keyframes dvx-rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes dvx-tick { from { transform: scale(0.2) rotate(-40deg); } 60% { transform: scale(1.35); } }
+@keyframes dvx-glow { 0%, 30% { box-shadow: 0 0 0 4px rgb(244 63 94 / 0.55); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@keyframes dvx-wire { from { opacity: 0; stroke-width: 7; } }
+@keyframes dvx-route { to { background-position-x: 14px; } }
+@keyframes dvx-flight { from { left: 0; transform: translateX(0); } to { left: 100%; transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .dvx-panel, .dvx-step, .dvx-editor, .dvx-tick, .dvx-now, .dvx-alarm, .dvx-wire, .dvx-route { animation: none; }
+  .dvx-flight { display: none; }
+}
