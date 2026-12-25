@@ -60,7 +60,7 @@ A new course module, "Full-Stack Deployment & DevOps Mastery: Spring Boot + Post
 
 ## 4. What to do next: ask the owner
 
-All eight stages in the spec are built and live. Not built: the 50 break-fix scenarios (spec line 1300) and the capstones (spec line 1358), the MySQL track, interactive `docker exec -it` shells, a test on a physical phone (on-screen keyboard), and the Stage 8 differences listed at the end of section 3. Ask the owner which comes next. `devopsAccess.unlockAll` in `src/courses/devops/config.ts` is still `true` for testing: set it to `false` before real learners use the course.
+All eight stages in the spec are built and live. **Break-fix drills, batch 1 (done):** `data/drills.ts` adds BF-06, BF-07 (Stage 1), BF-19 (Stage 2), BF-34, BF-36 (Stage 4) as optional cards after each stage's chaos labs (`withDrills` in `runtime.ts`, injections in `chaos.ts`, played end to end in `verify.ts`); they never gate. Added `psql -l`, the `x.d.dockerNonRoot` fact, and FileZilla's blank port now means 22 for `sftp://`. Next candidates: BF-24, BF-33, BF-40 (the simulator appears to model them). Many other catalog rows are already chaos labs. Not built: the rest of the 50 break-fix scenarios (spec line 1300) and the capstones (spec line 1358), the MySQL track, interactive `docker exec -it` shells, a test on a physical phone (on-screen keyboard), and the Stage 8 differences listed at the end of section 3. Ask the owner which comes next. `devopsAccess.unlockAll` in `src/courses/devops/config.ts` is still `true` for testing: set it to `false` before real learners use the course.
 
 ## 5. Known gaps and ideas (not started)
 

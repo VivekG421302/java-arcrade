@@ -17,6 +17,7 @@ import { enterStage8 } from './stage8world'
 import { K8S_CONFIG, K8S_DB, K8S_DB_BAD_STORAGE, K8S_HPA, K8S_INGRESS, K8S_SECRET, K8S_SECRET_TYPO, K8S_APP_IMPATIENT, k8sApp } from './stage8world'
 import { PLAYGROUND_STAGE7, STAGE_7 } from '../data/stage7'
 import { PLAYGROUND_STAGE8, STAGE_8 } from '../data/stage8'
+import { DRILLS, withDrills } from '../data/drills'
 import { ciEdgeState } from './badges'
 import { DEPLOY_YML, DEPLOY_YML_LATEST, DOCKERFILE_CI, HEALTH_BROKEN, HEALTH_OK, PROMO_OK, TEST_FAIL, TEST_OK } from './stage7world'
 import { PLAYGROUND_STAGE6, STAGE_6 } from '../data/stage6'
@@ -1680,6 +1681,41 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   ok(!tr8.submitQuiz([0, 0, 0, 0, 0]).passed, 'stage 8 wrong answers fail')
   ok(tr8.submitQuiz(STAGE_8.unlockGate.quiz.questions.map((q) => q.answerIndex)).passed, 'stage 8 right answers pass')
   ok(tr8.isComplete() && tr8.p.stageComplete, 'stage 8 complete', () => JSON.stringify(tr8.gateItems().filter((i) => !i.done)))
+}
+
+// BREAK-FIX DRILLS: each is injected and played to the end through the real Simulator and Tracker, and never touches the gate.
+{
+  const { enterStage2: in2 } = await import('./stage2world')
+  const { enterStage4: in4 } = await import('./stage4world')
+  const { PLAYGROUND_STAGE2: pg2, STAGE_2: s2 } = await import('../data/stage2')
+  const { PLAYGROUND_STAGE4: pg4, STAGE_4: s4 } = await import('../data/stage4')
+  const { PLAYGROUND_STAGE1: pg1, STAGE_1: s1 } = await import('../data/stage1')
+  devopsAccess.unlockAll = true   // drills are injected without playing the labs first
+  for (const [n, base, pg, init] of [[1, s1, pg1, undefined], [2, s2, pg2, in2], [4, s4, pg4, in4]] as const) {
+    for (const inc of DRILLS[n]) {
+      const sim = new Simulator(pg, { stage: n, key: `drill:${inc.id}`, init })
+      const tr = new Tracker(withDrills(base), sim)
+      const tab = sim.current.shell.id
+      const tail = () => stripAnsi(sim.tab(tab)!.lines.slice(-10).map((l) => (l.t === 'cmd' ? `${l.prompt}${l.s}` : l.s)).join('\n'))
+      tr.inject(inc.id)
+      const steps = [...inc.diagnosticTrail, ...inc.exactFix]
+      for (let i = 0; i < steps.length; i++) {
+        const st = steps[i]
+        // log in (or out) as the instruction says, before the step's own command
+        const onLaptop = st.instruction.startsWith('You are on your laptop')
+        if (!onLaptop && !sim.tab(tab)!.shell.ssh) await sim.run(tab, 'ssh -i ~/.ssh/deploy.pem ubuntu@203.0.113.10')
+        ok(tr.current()?.index === i, `[drill] ${inc.id} step ${i + 1} is still open when reached`, tail)
+        if (st.snippet) { await sim.run(tab, st.command!); const r = sim.saveEditor(tab, st.snippet.text); ok(r.ok, `[drill] ${inc.id} save`, () => r.msg); sim.closeEditor(tab) }
+        else await sim.run(tab, st.command!)
+        if (sim.tab(tab)!.shell.repl?.kind === 'password') await sim.run(tab, 'ShopPass123!')   // the learner types it at the prompt
+        await sim.run(tab, 'sleep 15')
+        ok(tr.chaosDone(inc.id) || (tr.current()?.index ?? 0) > i, `[drill] ${inc.id} step ${i + 1}: ${st.command}`, tail)
+      }
+      ok(tr.chaosDone(inc.id), `${inc.id} done`, tail)
+      ok(!tr.gateItems().some((g) => g.id === inc.id), `${inc.id} is not part of the unlock gate`)
+    }
+  }
+  devopsAccess.unlockAll = false
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)

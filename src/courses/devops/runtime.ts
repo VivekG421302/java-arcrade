@@ -9,6 +9,7 @@ import { PLAYGROUND_STAGE5, STAGE_5 } from './data/stage5'
 import { PLAYGROUND_STAGE6, STAGE_6 } from './data/stage6'
 import { PLAYGROUND_STAGE7, STAGE_7 } from './data/stage7'
 import { PLAYGROUND_STAGE8, STAGE_8 } from './data/stage8'
+import { withDrills } from './data/drills'
 import { Simulator, type SimOptions } from './engine/session'
 import { sqlBridge } from './engine/shellTypes'
 import { enterStage2 } from './engine/stage2world'
@@ -25,10 +26,10 @@ export interface StageDef { stage: CourseStage; spec: PlaygroundSpec; options: S
 
 /** Add a stage here (and flip `live` in data/catalog.ts) to ship it. Stage 1 keeps its original storage keys. */
 export const STAGES: Record<number, StageDef> = {
-  1: { stage: STAGE_1, spec: PLAYGROUND_STAGE1, options: { stage: 1 } },
-  2: { stage: STAGE_2, spec: PLAYGROUND_STAGE2, options: { stage: 2, key: 'devops:v1:sim:stage-2', init: enterStage2 } },
+  1: { stage: withDrills(STAGE_1), spec: PLAYGROUND_STAGE1, options: { stage: 1 } },
+  2: { stage: withDrills(STAGE_2), spec: PLAYGROUND_STAGE2, options: { stage: 2, key: 'devops:v1:sim:stage-2', init: enterStage2 } },
   3: { stage: STAGE_3, spec: PLAYGROUND_STAGE3, options: { stage: 3, key: 'devops:v1:sim:stage-3', init: enterStage3 } },
-  4: { stage: STAGE_4, spec: PLAYGROUND_STAGE4, options: { stage: 4, key: 'devops:v1:sim:stage-4', init: enterStage4 } },
+  4: { stage: withDrills(STAGE_4), spec: PLAYGROUND_STAGE4, options: { stage: 4, key: 'devops:v1:sim:stage-4', init: enterStage4 } },
   5: { stage: STAGE_5, spec: PLAYGROUND_STAGE5, options: { stage: 5, key: 'devops:v1:sim:stage-5', init: enterStage5 } },
   6: { stage: STAGE_6, spec: PLAYGROUND_STAGE6, options: { stage: 6, key: 'devops:v1:sim:stage-6', init: enterStage6 } },
   7: { stage: STAGE_7, spec: PLAYGROUND_STAGE7, options: { stage: 7, key: 'devops:v1:sim:stage-7', init: enterStage7 } },

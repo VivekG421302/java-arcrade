@@ -6,7 +6,7 @@ import { closeShell } from './shell'
 import type { OutLine, Shell } from './shellTypes'
 import { fullyHardened } from './stage2world'
 import { chaos31, chaos32, chaos33 } from './stage3world'
-import { chaos41, chaos42, chaos43 } from './stage4world'
+import { chaos41, chaos42, chaos43, drillPortTaken, drillRunsAsRoot } from './stage4world'
 import { chaos61, chaos62, chaos63, cloudVars } from './stage6world'
 import { chaos71, chaos72, chaos73 } from './stage7world'
 import { chaos81, chaos82, chaos83, chaos84 } from './stage8world'
@@ -37,6 +37,30 @@ const letItFlap = (w: World) => { for (let i = 0; i < 4; i++) { tick(w, 6); sync
 const REMEMBER = (w: World, cmd: string) => { if (!w.remoteHistory.includes(cmd)) w.remoteHistory.push(cmd) }
 
 const INJECTIONS: Record<string, Injection> = {
+  missingDatabase(w) {
+    healthyBaseline(w)
+    delete w.x.pg.dbs.shopdb
+    return '💥 The database server was rebuilt overnight. The shop app is down.'
+  },
+  wrongPassword(w) {
+    healthyBaseline(w)
+    w.x.pg.users.shopuser = 'Rotated#2026'
+    return '💥 Someone rotated the database password. The shop app is down.'
+  },
+  exposedPort(w) {
+    fullyHardened(w)
+    w.x.ufw.enabled = true
+    w.x.ufw.rules = [22, 80, 443, 8080]
+    return '💥 A security scan just reported that port 8080 is open to the whole internet.'
+  },
+  portTaken(w) {
+    drillPortTaken(w)
+    return '💥 You are about to launch the shop container, but something is already on the dock.'
+  },
+  runsAsRoot(w) {
+    drillRunsAsRoot(w)
+    return '💥 The security scan of your image failed.'
+  },
   /** Chaos 1.1: the app was started by hand without nohup, then the PuTTY window closes (SIGHUP to everything attached). */
   killProcessTree(w, shells) {
     healthyBaseline(w)

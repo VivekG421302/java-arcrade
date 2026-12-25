@@ -219,6 +219,7 @@ function derive(w: World) {
   d.oldReleases = rels.filter((p) => p !== curTarget).length
   // ---- Stage 4 facts (Docker)
   const dfText = text('/home/ubuntu/shop-app/Dockerfile')
+  d.dockerNonRoot = /^USER\s+(?!root\b|0\b)\S+/m.test(dfText)
   d.dockerfile = !sh('/home/ubuntu/shop-app/Dockerfile') ? 'missing' : (dfText.match(/^FROM\s/gim)?.length ?? 0) >= 2 && /^FROM\s+\S+\s+AS\s+\w+/im.test(dfText) && /COPY\s+--from=/i.test(dfText) && /^ENTRYPOINT/im.test(dfText) && /^EXPOSE\s+8080/im.test(dfText) ? 'ok' : 'invalid'
   d.dockerignore = has('/home/ubuntu/shop-app/.dockerignore', /target\//, /\.git\//)
   const dkr = w.x.docker

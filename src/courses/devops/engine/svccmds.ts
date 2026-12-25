@@ -287,6 +287,8 @@ const psql: CmdFn = async (c) => {
     }
     return code
   }
+  // `psql -l` lists the databases and exits, like `-c '\l'`
+  if (c.argv.includes('-l') || c.argv.includes('--list')) values.c = '\\l'
   if (values.c !== undefined) {
     for (const stmt of values.c.split(/;\s*/).filter(Boolean)) {
       const r = await sqlStatement(w, asUser, db, stmt + ';')

@@ -97,3 +97,22 @@ export function chaos43(w: World) {
   runContainer(w, { name: 'shop-app', image: 'shop:1.0', env: { ...APP_ENV, DB_URL: 'jdbc:postgresql://localhost:5432/shopdb' }, net: 'shopnet', ports: [{ host: 8080, ctr: 8080 }] })
   syncWorld(w)
 }
+
+/** Drill BF-34: a forgotten container still publishes port 8080. */
+export function drillPortTaken(w: World) {
+  freshStage4(w); enterStage4(w); withImage(w)
+  runContainer(w, { name: 'db', image: 'postgres:16-alpine', env: DB_ENV, net: 'shopnet', volume: 'pgdata' })
+  runContainer(w, { name: 'old-shop', image: 'shop:1.0', env: APP_ENV, net: 'shopnet', ports: [{ host: 8080, ctr: 8080 }] })
+  w.clock += 30
+  settleDocker(w)
+  syncWorld(w)
+}
+
+/** Drill BF-36: the image was built from a Dockerfile without a USER line. */
+export function drillRunsAsRoot(w: World) {
+  freshStage4(w); enterStage4(w); withImage(w)
+  writeFile(w.fs.remote, `${PROJECT_DIR}/Dockerfile`, DOCKERFILE_SHOP.replace(/^USER app\n/m, ''), 'ubuntu', w.clock)
+  const res = buildImage(w, w.fs.remote, PROJECT_DIR, 'shop:1.0', `${PROJECT_DIR}/Dockerfile`)
+  if (!res.ok) throw new Error(res.err.join('\n'))
+  syncWorld(w)
+}

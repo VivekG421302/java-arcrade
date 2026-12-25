@@ -80,7 +80,7 @@ export interface Extras {
     k8sAppRestarts?: number; k8sAppImage?: string; k8sHasHpa?: boolean; k8sHpaReplicas?: number; k8sHasIngress?: boolean; k8sStartupProbe?: boolean; k8sRolloutDone?: boolean; k8sPvcPending?: number; k8sAppCpu?: number; k8sDbPods?: number
     cloudVpc?: boolean; vpcDns?: boolean; pubSubnets?: number; privSubnets?: number; natReady?: boolean; sgChainOk?: boolean; appPublicIps?: number; rdsHardened?: boolean
     targetsHealthy?: number; targetsTotal?: number; appDbReachable?: boolean; poolSize?: number; leakFixed?: boolean; actuatorOn?: boolean; albHealthTuned?: boolean; bucketTlsOnly?: boolean; bucketObjects?: number
-    cronInstalled?: boolean; diskUnder70?: boolean; backupCount?: number; currentTarget?: string; currentBroken?: boolean; oldReleases?: number }
+    cronInstalled?: boolean; diskUnder70?: boolean; backupCount?: number; currentTarget?: string; currentBroken?: boolean; oldReleases?: number; dockerNonRoot?: boolean }
 }
 
 export interface UnitState {

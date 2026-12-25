@@ -103,7 +103,7 @@ export default function FileZillaPane() {
 
   const connect = () => {
     let r: ReturnType<typeof sftpConnect> | undefined
-    sim.mutate('[FileZilla] Quickconnect', (world) => { r = sftpConnect(world, { host: form.host, user: form.user.trim(), port: Number(form.port || 0), key: form.key }) })
+    sim.mutate('[FileZilla] Quickconnect', (world) => { r = sftpConnect(world, { host: form.host, user: form.user.trim(), port: Number(form.port || (/^\s*sftp:/i.test(form.host) ? 22 : 21)), key: form.key }) })
     say(r!.log)
     if (r!.ok) setRemoteDir('/home/ubuntu')
   }
