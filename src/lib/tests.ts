@@ -342,7 +342,17 @@ export const shuffleOptions = (qs: TestQ[]): TestQ[] =>
     return { ...q, opts: order.map((i) => q.opts[i]), answer: order.indexOf(q.answer) }
   })
 
-export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : JAVA_TESTS)
+export const GHA_TESTS: Record<number, TestQ[]> = {
+  1: [
+    mcq('You run git add, edit the same file again, then git commit. What is saved?', ['The version you staged with git add', 'The newest version of the file', 'Both versions as two commits', 'Nothing, Git refuses'], 0, 'A commit takes what is in the staging area. Later edits stay in your working files.'),
+    mcq('What is a branch?', ['A movable name that points at a commit', 'A second copy of every file', 'A folder on the server', 'A list of uncommitted edits'], 0, 'Creating a branch only adds a name, so it is instant.'),
+    mcq('You commit on timeline/apollo and switch to main. Where is the new work?', ['On timeline/apollo only', 'On both branches', 'Deleted', 'Only on the server'], 0, 'main does not move until the work is merged into it.'),
+    mcq('You committed but did not push. Who can see the commit on GitHub?', ['Nobody yet', 'Everyone with access', 'Only repository admins', 'Only you, on GitHub'], 0, 'A commit stays on your computer until you push it.'),
+    { type: 'code', q: 'Create a new branch and move to it in one command (fill the flag).', lang: 'bash', code: 'git switch ___ timeline/apollo', accept: ['-c', '--create'], why: '-c creates the branch, then switches to it.' },
+  ],
+}
+
+export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)
 
 /** The test of a module. Tests are written per module key (the stable number a module keeps when modules are reordered), not per position. */
 export const testOf = (course: CourseId, phase: { id: number; key?: number }): TestQ[] | undefined => testsFor(course)[phase.key ?? phase.id]

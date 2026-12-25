@@ -38,7 +38,8 @@ npm run verify:diagrams # every ```diagram / ```sequence block in every roadmap 
 Design: `docs/github-actions/course-design.md` (approved by the owner, with the proposed answers in section 11). Build in the order of section 9, one commit per step, push to `main`. Task rules from the owner: check current official GitHub docs before writing lessons or simulator rules; say in the app what is simulated; show a copyable real workflow for each; test desktop and phone width in a real browser and say what was not tested.
 
 - **Step 1 done:** repository engine in `src/courses/gha/engine/` (`diff3.ts` diff and three-way merge, `repo.ts` model, `git.ts` commands plus echo/cat/ls/rm, `verify.ts` rule tests). `run(repo, line)` never mutates its input and returns `push` events for the future runner. `npm run verify:gha`. No UI yet, nothing imported by the app.
-- **Next: step 2** (course wiring `gha`, Module 1 lessons and test).
+- **Step 2 done:** course `gha` wired (switcher, `content/gha/roadmap.md`, `GHA_TESTS`, Module 1).
+- **Next: step 3** (lab at `/timeline`: tree, terminal, buttons, Module 1 missions; then remove the "still being built" note in Module 1).
 - Known simplifications (say so in the app): no interactive rebase or stash; `log --graph` is not drawn (the tree replaces it); one remote, `origin`; conflict hunks can be grouped slightly differently from real Git.
 
 ## DevOps Mastery module (`src/courses/devops/`)

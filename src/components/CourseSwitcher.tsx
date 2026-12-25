@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMatch, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ChevronDown, Cog, Coffee, Database, FileCode, Plug, Server } from 'lucide-react'
+import { Check, ChevronDown, Cog, Coffee, Database, FileCode, GitBranch, Plug, Server } from 'lucide-react'
 import { COURSE_IDS, COURSE_META, COURSES, type CourseId } from '../lib/content'
 import { useCourse } from '../hooks/useCourse'
 import { tip } from '../lib/shortcuts'
 
-const icons = { java: Coffee, rust: Cog, postgres: Database, mulesoft: Plug, python: FileCode }
+const icons = { java: Coffee, rust: Cog, postgres: Database, mulesoft: Plug, python: FileCode, gha: GitBranch }
 
 const counts = (c: CourseId, d: (typeof COURSES)[CourseId]) =>
   [`${d.phases.length} ${COURSE_META[c].unit.toLowerCase()}s`, d.questions.length ? `${d.questions.length} problems` : '', d.projects.length ? `${d.projects.length} projects` : ''].filter(Boolean).join(' · ')

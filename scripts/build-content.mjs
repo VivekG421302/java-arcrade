@@ -255,7 +255,15 @@ const python = {
   projects: loadProjects('content/python/projects.md'),
 }
 
-fs.writeFileSync('src/content.json', JSON.stringify({ java, rust, postgres, mulesoft, python }))
+// GitHub Actions ("Timeline Keeper"): practice happens in its own lab, so no IDE.
+const ghaRoad = parseRoadmap('content/gha/roadmap.md', 'gha')
+const gha = {
+  phases: ghaRoad.phases, questions: [],
+  antiPatterns: ghaRoad.antiPatterns, antiMatrix: ghaRoad.antiMatrix, scenarios: ghaRoad.scenarios, scenarioMatrix: ghaRoad.scenarioMatrix,
+  projects: [],
+}
+
+fs.writeFileSync('src/content.json', JSON.stringify({ java, rust, postgres, mulesoft, python, gha }))
 // Hands-on exercises placed between roadmap sections: src/exercises.json = { java: [...], rust: [...], postgres: [...] }
 const exercises = { java: loadExercises('content/exercises/java'), rust: loadExercises('content/exercises/rust'), postgres: loadExercises('content/exercises/postgres'), mulesoft: loadExercises('content/exercises/mulesoft'), python: loadExercises('content/exercises/python') }
 fs.writeFileSync('src/exercises.json', JSON.stringify(exercises))
@@ -266,3 +274,4 @@ console.log('rust: ' + sum(rust))
 console.log('postgres: ' + sum(postgres))
 console.log('mulesoft: ' + sum(mulesoft))
 console.log('python: ' + sum(python))
+console.log('gha: ' + sum(gha))
