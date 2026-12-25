@@ -1,0 +1,22 @@
+import { run } from './git'
+import { ancestors, emptyRepo, headFiles, headId, type Repo } from './repo'
+
+export interface Task { id: string; title: string; goal: string; hint: string; setup: string[]; solution: string[]; done: (r: Repo) => boolean }
+
+const start = ['echo "moonLanding = 1969" > events.txt', 'git add .', 'git commit -m "Start the Archive"']
+export const build = (lines: string[]) => lines.reduce((r, l) => run(r, l).repo, emptyRepo())
+const merged = (r: Repo, b: string) => !!r.branches[b] && ancestors(r, r.branches.main).has(r.branches[b])
+const conflictSetup = [...start, 'git switch -c apollo', 'echo "moonLanding = 1969 July" > events.txt', 'git commit -am "Add month"', 'git switch main', 'echo "moonLanding = 1969 NASA" > events.txt', 'git commit -am "Add agency"']
+
+export const TASKS: Task[] = [
+  { id: 'free', title: 'Free sandbox', goal: 'Try anything. Nothing here can break.', hint: 'Make a branch, commit on it, then merge it.', setup: start, solution: [], done: () => false },
+  { id: 'branch', title: 'Open a timeline', goal: 'Create a branch called apollo and commit on it. Leave main unchanged.', hint: 'git switch -c apollo, change a file, commit.', setup: start,
+    solution: ['git switch -c apollo', 'echo crew >> events.txt', 'git commit -am "Crew"'],
+    done: (r) => !!r.branches.apollo && r.branches.apollo !== r.branches.main && ancestors(r, r.branches.apollo).has(r.branches.main) && Object.keys(r.commits).length > 1 && ancestors(r, r.branches.main).size === 1 },
+  { id: 'conflict', title: 'Two timelines collide', goal: 'Merge apollo into main. Keep both the month and the agency.', hint: 'git merge apollo, fix events.txt, git add it, then git commit.', setup: conflictSetup,
+    solution: ['git merge apollo', 'echo "moonLanding = 1969 July NASA" > events.txt', 'git add events.txt', 'git commit -m "Join"'],
+    done: (r) => { const f = headFiles(r)['events.txt'] ?? ''; return r.head.branch === 'main' && !r.pending && merged(r, 'apollo') && /July/.test(f) && /NASA/.test(f) && !/<<<<|>>>>/.test(f) } },
+  { id: 'revert', title: 'Mend a shared timeline', goal: 'The last commit on main is wrong. Cancel it without rewriting history.', hint: 'Use git revert, not reset.', setup: [...start, 'echo "moonLanding = 1968" > events.txt', 'git commit -am "Wrong year"'],
+    solution: ['git revert HEAD'],
+    done: (r) => headFiles(r)['events.txt'] === 'moonLanding = 1969\n' && !!headId(r) && [...ancestors(r, r.branches.main)].some((i) => r.commits[i].message === 'Wrong year') && r.commits[r.branches.main].message.startsWith('Revert') },
+]

@@ -1,6 +1,7 @@
 // Headless checks for the Timeline Keeper engine. Run with: npm run verify:gha
 import { merge3 } from './diff3'
 import { run, type Result } from './git'
+import { build, TASKS } from './tasks'
 import { emptyRepo, headFiles, headId, type Repo } from './repo'
 
 let passed = 0
@@ -159,6 +160,12 @@ const fork = (ours: string, theirs: string) =>
   check('after pull --rebase both changes are there', headFiles(w.repo)['b.txt'] === 'mate\n' && headFiles(w.repo)['a.txt'] === 'two\n')
   w.must('git switch -c gone', 'git push -u origin gone', 'git switch main', 'git push origin --delete gone')
   check('remote branch can be deleted', !w.repo.origin.branches.gone && !!w.repo.branches.gone)
+}
+
+check('task ids are unique', new Set(TASKS.map((t) => t.id)).size === TASKS.length)
+for (const t of TASKS.filter((t) => t.solution.length)) {
+  check(`${t.id}: not solved at the start`, !t.done(build(t.setup)))
+  check(`${t.id}: solution solves it`, t.done(build([...t.setup, ...t.solution])))
 }
 
 check('saved repositories survive JSON', (() => { const s = base(); return session(JSON.parse(JSON.stringify(s.repo))).do('git status').code === 0 })())

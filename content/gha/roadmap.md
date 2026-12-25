@@ -10,7 +10,7 @@
 
 The story words are only a picture. Commands and errors always use the real Git words.
 
-> **What is simulated:** the practice lab for this course is still being built. It will use a pretend Git inside your browser. The commands below also work with real Git on your computer.
+> **What is simulated:** the **Timeline lab** (button on the course home page) uses a pretend Git inside your browser. The commands below also work with real Git on your computer.
 
 ### 2. A commit is a saved moment
 
