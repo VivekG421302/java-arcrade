@@ -1,0 +1,167 @@
+// Headless checks for the Timeline Keeper engine. Run with: npm run verify:gha
+import { merge3 } from './diff3'
+import { run, type Result } from './git'
+import { emptyRepo, headFiles, headId, type Repo } from './repo'
+
+let passed = 0
+const failures: string[] = []
+function check(name: string, ok: boolean, detail = '') {
+  if (ok) passed++
+  else failures.push(`${name}${detail ? `\n      ${detail.replace(/\n/g, '\n      ')}` : ''}`)
+}
+
+/** A tiny shell session over a repo. */
+function session(repo: Repo = emptyRepo()) {
+  const s = {
+    repo,
+    last: null as unknown as Result,
+    do(...lines: string[]) {
+      for (const l of lines) { s.last = run(s.repo, l); s.repo = s.last.repo }
+      return s.last
+    },
+    must(...lines: string[]) {
+      for (const l of lines) { s.do(l); if (s.last.code !== 0) throw new Error(`"${l}" failed: ${s.last.out}`) }
+      return s
+    },
+  }
+  return s
+}
+const base = () => session().must('echo one > a.txt', 'echo keep > b.txt', 'git add .', 'git commit -m "start"', 'git push -u origin main')
+const fork = (ours: string, theirs: string) =>
+  base().must('git switch -c alt', `echo ${theirs} > a.txt`, 'git commit -am "theirs"', 'git switch main', `echo ${ours} > a.txt`, 'git commit -am "ours"')
+
+// commits and staging
+{
+  const s = session()
+  check('commit needs staged changes', s.do('git commit -m x').code === 1)
+  s.must('echo hi > f', 'git add f', 'echo more >> f', 'git commit -m "first"')
+  check('commit takes the staged version, not the working file', headFiles(s.repo).f === 'hi\n' && s.repo.work.f === 'hi\nmore\n')
+  check('status shows the unstaged change', s.do('git status').out.includes('modified:   f'))
+  check('a failed command changes nothing', (() => { const before = JSON.stringify(s.repo); s.do('git switch nope'); return JSON.stringify(s.repo) === before })())
+  check('&& stops after a failure', s.do('git switch nope && echo z > z').code === 1 && !('z' in s.repo.work))
+}
+
+// branches
+{
+  const s = base().must('git switch -c alt', 'echo x > c.txt', 'git add .', 'git commit -m "alt work"', 'git switch main')
+  check('switching removes the other branch’s files', !('c.txt' in s.repo.work))
+  check('-d refuses an unmerged branch', s.do('git branch -d alt').out.includes('not fully merged'))
+  const tip = s.repo.branches.alt
+  s.must('git branch -D alt')
+  check('-D removes the branch but keeps the commit', !s.repo.branches.alt && !!s.repo.commits[tip])
+  s.must(`git branch back ${tip.slice(0, 7)}`)
+  check('a deleted branch can be recovered by id', s.repo.branches.back === tip)
+  const d = base().must('git switch -c alt', 'echo two > a.txt', 'git commit -am two', 'git switch main', 'echo dirty > a.txt')
+  check('switch refuses to overwrite local changes', d.do('git switch alt').out.includes('would be overwritten'))
+}
+
+// merge
+{
+  const ff = base().must('git switch -c alt', 'echo two > a.txt', 'git commit -am two', 'git switch main')
+  check('fast-forward moves main without a new commit', ff.do('git merge alt').out.includes('Fast-forward') && headId(ff.repo) === ff.repo.branches.alt)
+  const nf = base().must('git switch -c alt', 'echo two > a.txt', 'git commit -am two', 'git switch main', 'git merge --no-ff alt')
+  check('--no-ff makes a merge commit', nf.repo.commits[headId(nf.repo)!].parents.length === 2)
+
+  const s = fork('mine', 'yours')
+  const r = s.do('git merge alt')
+  check('conflicting merge stops with markers', r.code === 1 && s.repo.work['a.txt'] === '<<<<<<< HEAD\nmine\n=======\nyours\n>>>>>>> alt\n', s.repo.work['a.txt'])
+  check('cannot commit with unmerged files', s.do('git commit -m no').code === 1)
+  s.must('echo both > a.txt', 'git add a.txt', 'git commit --no-edit')
+  check('resolved merge has two parents', s.repo.commits[headId(s.repo)!].parents.length === 2 && headFiles(s.repo)['a.txt'] === 'both\n' && !s.repo.pending)
+
+  const a = fork('mine', 'yours')
+  a.do('git merge alt')
+  a.must('git merge --abort')
+  check('merge --abort restores the files', a.repo.work['a.txt'] === 'mine\n' && !a.repo.pending)
+
+  const t = fork('mine', 'yours')
+  t.do('git merge alt')
+  t.must('git checkout --theirs a.txt', 'git add a.txt', 'git merge --continue')
+  check('checkout --theirs picks the incoming side', headFiles(t.repo)['a.txt'] === 'yours\n')
+
+  const q = base().must('git switch -c alt', 'echo two > a.txt', 'git commit -am two', 'git switch main', 'git merge --squash alt', 'git commit -m squashed')
+  check('squash makes one commit with one parent', q.repo.commits[headId(q.repo)!].parents.length === 1 && headFiles(q.repo)['a.txt'] === 'two\n')
+
+  check('separate line edits merge cleanly', !merge3('1\n2\n3\n4\n5\n', 'A\n2\n3\n4\n5\n', '1\n2\n3\n4\nB\n', 'x', 'y').conflict)
+}
+
+// rebase
+{
+  const s = base().must('git switch -c alt', 'echo x > c.txt', 'git add .', 'git commit -m "alt work"', 'git switch main', 'echo two > a.txt', 'git commit -am two', 'git switch alt')
+  const old = headId(s.repo)!
+  s.must('git rebase main')
+  const now = s.repo.commits[headId(s.repo)!]
+  check('rebase writes a new commit on top of main', now.id !== old && now.parents[0] === s.repo.branches.main && !!s.repo.commits[old])
+  check('rebased branch has both changes', headFiles(s.repo)['a.txt'] === 'two\n' && headFiles(s.repo)['c.txt'] === 'x\n' && s.repo.head.branch === 'alt')
+
+  const k = fork('mine', 'yours').must('git switch alt')
+  check('rebase can conflict', k.do('git rebase main').code === 1 && k.repo.pending?.conflicts[0] === 'a.txt')
+  k.must('echo both > a.txt', 'git add a.txt', 'git rebase --continue')
+  check('rebase --continue finishes on the branch', k.repo.head.branch === 'alt' && headFiles(k.repo)['a.txt'] === 'both\n' && !k.repo.pending)
+
+  const b = fork('mine', 'yours').must('git switch alt')
+  const tip = headId(b.repo)
+  b.do('git rebase main')
+  b.must('git rebase --abort')
+  check('rebase --abort returns to where it began', b.repo.head.branch === 'alt' && headId(b.repo) === tip && b.repo.work['a.txt'] === 'yours\n')
+}
+
+// undo
+{
+  const s = base().must('echo wrong > a.txt', 'git commit -am "bad date"')
+  const bad = headId(s.repo)!
+  s.must('git revert HEAD')
+  check('revert adds a commit and keeps history', headFiles(s.repo)['a.txt'] === 'one\n' && s.repo.commits[headId(s.repo)!].parents[0] === bad)
+
+  const m = base().must('git switch -c alt', 'echo x > c.txt', 'git add .', 'git commit -m w', 'git switch main', 'git merge --no-ff alt')
+  check('reverting a merge needs -m', m.do('git revert HEAD').out.includes('no -m option'))
+  m.must('git revert -m 1 HEAD')
+  check('revert -m 1 removes what the branch brought', !('c.txt' in headFiles(m.repo)))
+
+  const r = base().must('echo two > a.txt', 'git commit -am two')
+  const soft = session(structuredClone(r.repo)).must('git reset --soft HEAD~1')
+  check('reset --soft keeps the change staged', soft.repo.index['a.txt'] === 'two\n' && headFiles(soft.repo)['a.txt'] === 'one\n')
+  const mixed = session(structuredClone(r.repo)).must('git reset HEAD~1')
+  check('reset (mixed) keeps the change unstaged', mixed.repo.index['a.txt'] === 'one\n' && mixed.repo.work['a.txt'] === 'two\n')
+  const hard = session(structuredClone(r.repo)).must('git reset --hard HEAD~1')
+  check('reset --hard drops the change', hard.repo.work['a.txt'] === 'one\n')
+  check('reflog still points at the dropped commit', hard.do('git reflog').out.includes(headId(r.repo)!.slice(0, 7)))
+
+  const cp = base().must('git switch -c alt', 'echo x > c.txt', 'git add .', 'git commit -m pickme', 'git switch main', 'git cherry-pick alt')
+  check('cherry-pick copies one commit', headFiles(cp.repo)['c.txt'] === 'x\n' && headId(cp.repo) !== cp.repo.branches.alt)
+}
+
+// remote, tags and push events
+{
+  const s = base().must('git switch -c alt')
+  check('push without upstream explains the fix', s.do('git push').out.includes('--set-upstream'))
+  const p = s.do('git push -u origin alt')
+  check('pushing a new branch raises a push event', p.events.length === 1 && p.events[0].ref === 'refs/heads/alt' && p.events[0].before === null)
+  s.must('git tag v1.0')
+  check('pushing a tag raises a tag event', s.do('git push origin v1.0').events[0]?.ref === 'refs/tags/v1.0')
+  check('pushing nothing raises no event', s.do('git push').events.length === 0)
+
+  s.must('echo two > a.txt', 'git commit -am two', 'git push', 'git reset --hard HEAD~1', 'echo other > a.txt', 'git commit -am other')
+  check('a rewritten branch is rejected', s.do('git push').out.includes('[rejected]'))
+  check('--force-with-lease replaces what you have seen', s.do('git push --force-with-lease').events[0]?.forced === true)
+
+  // a teammate pushes while you work
+  const w = base()
+  const mate = session(structuredClone(w.repo)).must('echo mate > b.txt', 'git commit -am mate', 'git push')
+  w.repo.commits = { ...w.repo.commits, ...mate.repo.commits }
+  w.repo.origin = mate.repo.origin
+  w.repo.clock = mate.repo.clock
+  w.must('echo two > a.txt', 'git commit -am mine')
+  check('push is rejected when origin moved', w.do('git push').out.includes('fetch first'))
+  check('--force-with-lease protects unseen work', w.do('git push --force-with-lease').out.includes('stale info'))
+  check('pull asks how to reconcile', w.do('git pull').out.includes('divergent'))
+  w.must('git pull --rebase', 'git push')
+  check('after pull --rebase both changes are there', headFiles(w.repo)['b.txt'] === 'mate\n' && headFiles(w.repo)['a.txt'] === 'two\n')
+  w.must('git switch -c gone', 'git push -u origin gone', 'git switch main', 'git push origin --delete gone')
+  check('remote branch can be deleted', !w.repo.origin.branches.gone && !!w.repo.branches.gone)
+}
+
+check('saved repositories survive JSON', (() => { const s = base(); return session(JSON.parse(JSON.stringify(s.repo))).do('git status').code === 0 })())
+
+console.log(`verify:gha — ${passed} passed, ${failures.length} failed`)
+if (failures.length) throw new Error(`\n${failures.map((f) => '  ✗ ' + f).join('\n')}`)

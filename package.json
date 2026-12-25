@@ -9,6 +9,7 @@
     "build": "npm run content && tsc --noEmit && vite build",
     "preview": "vite preview",
     "verify:devops": "node scripts/verify-devops.mjs",
+    "verify:gha": "node scripts/verify-gha.mjs",
     "verify:dw": "node scripts/verify-dataweave.mjs",
     "verify:mule": "node scripts/verify-mulelab.mjs",
     "verify:python": "node --experimental-strip-types scripts/verify-python.mjs",

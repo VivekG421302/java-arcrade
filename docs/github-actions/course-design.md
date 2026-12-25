@@ -1,6 +1,6 @@
 # Timeline Keeper: Git branching and GitHub Actions course design
 
-Status: **design only, waiting for the owner's approval.** No app code or course content is built yet.
+Status: **approved by the owner.** Build progress is tracked in `CLAUDE.md`.
 Checked against the `github/docs` source at commit `4810584` (23 December 2026). Sources are listed in section 12.
 
 ---
