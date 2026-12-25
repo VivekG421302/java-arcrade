@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject, Suspense, lazy } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, FlaskConical, Keyboard, Loader2, PanelBottom, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelTop, Play, RotateCcw, SquareTerminal, Type, WrapText, X, Minus, Plus } from 'lucide-react'
@@ -21,6 +21,7 @@ import SymbolBar from './SymbolBar'
 import type { Result as SuggestResult } from '../lib/suggest'
 
 const spring = { type: 'spring', stiffness: 240, damping: 30 } as const
+const TimelineLab = lazy(() => import('../courses/gha/Lab'))
 const slide = { duration: 0.34, ease: [0.32, 0.72, 0, 1] } as const   // smooth in both directions
 const instant = { duration: 0 } as const
 const MIN_PHONE = 320, MIN_IDE = 560, MIN_PANE = 96
@@ -68,6 +69,7 @@ type Res = { state: 'idle' } | { state: 'running' } | { state: 'error'; message:
 export default function Workspace({ children }: { children: ReactNode }) {
   const { open, hidden, phoneW, setPhoneW, setHidden, toggleSmart } = useIde()
   const narrow = useMedia(NARROW)
+  const { course } = useCourse()
   const root = useRef<HTMLDivElement>(null)
   const phone = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
@@ -113,8 +115,21 @@ export default function Workspace({ children }: { children: ReactNode }) {
         )}
       </motion.div>
 
-      <AnimatePresence>{open && <IdePanel key="ide" narrow={narrow} />}</AnimatePresence>
+      <AnimatePresence>{open && (course === 'gha' ? <LabPanel key="lab" narrow={narrow} /> : <IdePanel key="ide" narrow={narrow} />)}</AnimatePresence>
     </motion.div>
+  )
+}
+
+/** GitHub Actions course: the branch sandbox takes the IDE's place beside the lesson. */
+function LabPanel({ narrow }: { narrow: boolean }) {
+  const { hidden, close } = useIde()
+  return (
+    <motion.section
+      aria-label="Timeline lab" initial={{ opacity: 0, x: 90 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 90 }} transition={spring}
+      className={`relative min-w-0 flex-1 flex-col overflow-hidden rounded-[28px] bg-slate-100 p-2 text-slate-700 shadow-2xl ring-1 ring-slate-300/70 dark:bg-[#181b22] dark:text-slate-200 dark:ring-white/15 ${!narrow || hidden ? 'flex' : 'hidden'}`}
+    >
+      <Suspense fallback={<p className="p-4 text-sm">Loading…</p>}><TimelineLab onClose={close} /></Suspense>
+    </motion.section>
   )
 }
 

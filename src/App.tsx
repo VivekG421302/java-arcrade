@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import Workspace from './components/Workspace'
@@ -6,7 +6,6 @@ import MuleLabEntry from './courses/mulesoft/Entry'   // static for the same rea
 import DevOpsEntry from './courses/devops/Entry'   // static on purpose: it owns the Suspense + error boundary for its own lazy chunk
 import { useCourse } from './hooks/useCourse'
 
-const TimelineLab = lazy(() => import('./courses/gha/Lab'))
 const Landing = lazy(() => import('./pages/Landing'))
 const PhaseView = lazy(() => import('./pages/PhaseView'))
 const TestView = lazy(() => import('./pages/TestView'))
@@ -23,7 +22,6 @@ export default function App() {
         {/* the DevOps module is a sibling of the course layout: it has no CourseId, so Java/Rust/PostgreSQL data and progress are untouched */}
         <Route path="devops/*" element={<DevOpsEntry />} />
         {/* the Mule Lab is a full-screen workspace for the MuleSoft course (no CourseId, so progress data is untouched) */}
-        <Route path="timeline" element={<Suspense fallback={null}><TimelineLab /></Suspense>} />
         <Route path="lab" element={<MuleLabEntry />} />
         <Route element={<Layout />}>
           <Route index element={<Landing />} />

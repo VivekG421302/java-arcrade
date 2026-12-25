@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { run } from './engine/git'
 import { build, TASKS } from './engine/tasks'
 import { byTime, ancestors, filesAt, short, subject, changedPaths, headId, type Repo } from './engine/repo'
@@ -97,7 +96,7 @@ function Tree({ repo, sel, onSel }: { repo: Repo; sel: string | null; onSel: (id
   )
 }
 
-export default function Lab() {
+export default function Lab({ onClose }: { onClose: () => void }) {
   const [taskId, setTaskId] = useState('free')
   const [repo, setRepo] = useState(() => load('free'))
   const [log, setLog] = useState<string[]>([])
@@ -124,14 +123,14 @@ export default function Lab() {
   const field = 'min-h-[44px] min-w-0 rounded-lg border border-slate-300 bg-transparent px-3 dark:border-white/20'
 
   return (
-    <div className="min-h-screen bg-white p-3 text-slate-800 dark:bg-[#0f1115] dark:text-slate-100">
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
       <header className="mb-3 flex flex-wrap items-center gap-2">
-        <Link to="/" className={btn + ' flex items-center'}>← Course</Link>
         <h1 className="mr-auto font-semibold">Timeline lab</h1>
         <select aria-label="Practice task" value={taskId} onChange={(e) => open(e.target.value)} className={field + ' bg-white dark:bg-[#0f1115]'}>
           {TASKS.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
         </select>
         <button onClick={reset} className={btn}>Reset</button>
+        <button onClick={onClose} aria-label="Close the lab" className={btn}>✕</button>
       </header>
       <p className="rounded-lg bg-sky-500/10 p-3 text-sm">
         {task.done(repo) && <strong className="text-emerald-500">✓ Solved. </strong>}{task.goal}{' '}

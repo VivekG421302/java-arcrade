@@ -39,7 +39,7 @@ Design: `docs/github-actions/course-design.md` (approved by the owner, with the 
 
 - **Step 1 done:** repository engine in `src/courses/gha/engine/` (`diff3.ts` diff and three-way merge, `repo.ts` model, `git.ts` commands plus echo/cat/ls/rm, `verify.ts` rule tests). `run(repo, line)` never mutates its input and returns `push` events for the future runner. `npm run verify:gha`. No UI yet, nothing imported by the app.
 - **Step 2 done:** course `gha` wired (switcher, `content/gha/roadmap.md`, `GHA_TESTS`, Module 1).
-- **Step 3 (core) done:** `/timeline` sandbox (`Lab.tsx`, tasks in `engine/tasks.ts`, checked by `verify:gha`). Missing from it: reflog ghosts, animations, phone bottom tabs, pull requests.
+- **Step 3 (core) done:** sandbox docked in the Workspace split like the IDE (owner request; `LabPanel` in `Workspace.tsx`, no separate route; `Lab.tsx`, tasks in `engine/tasks.ts`, checked by `verify:gha`). Missing from it: reflog ghosts, animations, phone bottom tabs, pull requests.
 - The tree is horizontal by owner request (main in the middle, curved glowing strands above and below, pill labels, pulsing ring on HEAD): original art, no Marvel material. The merge button uses `--no-ff` so strands visibly rejoin.
 - **Owner: do not hand over zips or files; just push to `main`.**
 - **Next:** Modules 2 and 3 lessons and tests, then design steps 5 to 13 (pull requests, workflow runner, Modules 4 to 13).

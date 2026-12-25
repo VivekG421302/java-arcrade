@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useCourse } from '../hooks/useCourse'
+import { useIde } from '../hooks/useIde'
 import { useAuth } from '../hooks/useAuth'
 import { useProgress } from '../hooks/useProgress'
 import { PhaseBadge, ProgressBar } from '../components/ui'
@@ -10,6 +11,7 @@ export default function Landing() {
   const PHASES = content.phases
   const { statusOf, row, readPct } = useProgress()
   const { enabled } = useAuth()
+  const ide = useIde()
   const parts = ([
     ['/questions', 'Question Bank', content.questions.length],
     ['/anti-patterns', 'Code Review Anti-Patterns', content.antiPatterns.length + content.antiMatrix.length],
@@ -50,7 +52,7 @@ export default function Landing() {
           <li key={to}><Link to={to} className="flex min-h-[44px] items-baseline justify-between py-2 hover:text-sky-500"><span className="font-medium">{t}</span><span className="text-sm text-slate-400">{n}</span></Link></li>
         ))}
       </ul>
-      {meta.id === 'gha' && <Link to="/timeline" className="mt-8 flex min-h-[44px] items-center justify-between rounded-xl bg-emerald-500/15 px-4 py-3 font-medium hover:text-emerald-500"><span>Open the Timeline lab: tree and branch sandbox</span><span aria-hidden>→</span></Link>}
+      {meta.id === 'gha' && <button type="button" onClick={() => ide.openFor(null)} className="mt-8 flex min-h-[44px] w-full items-center justify-between rounded-xl bg-emerald-500/15 px-4 py-3 font-medium hover:text-emerald-500"><span>Open the Timeline lab beside your lessons</span><span aria-hidden>→</span></button>}
       <Link to="/devops" className="mt-8 flex min-h-[44px] items-baseline justify-between rounded-xl bg-slate-100 px-4 py-3 hover:text-sky-500 dark:bg-white/5"><span className="font-medium">New: Deployment &amp; DevOps Mastery</span><span className="text-sm text-slate-400">Stage 1 of 8 is live</span></Link>
     </div>
   )
