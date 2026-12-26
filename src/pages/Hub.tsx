@@ -76,43 +76,59 @@ function Shot({ name, alt, eager }: { name: string; alt: string; eager?: boolean
   )
 }
 
-/** One preview per course, from public/landing/<course key>-<theme>.webp. */
+/** One preview per course, from public/landing/<course key>-<theme>.webp. Loops in both directions without rewinding. */
 function Carousel() {
+  const n = rows.length
   const [at, setAt] = useState(0)
   const [auto, setAuto] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [held, setHeld] = useState(false)   // mouse or keyboard is on the carousel
   const touch = useRef(0)
-  const go = (i: number) => { setAuto(false); setAt((i + rows.length) % rows.length) }   // a manual choice stays put
+  const tabs = useRef<HTMLDivElement>(null)
+  const go = (i: number) => { setAuto(false); setAt((i + n) % n) }   // a manual choice stays put
   useEffect(() => {
     if (!auto || held) return
-    const t = setInterval(() => setAt((i) => (i + 1) % rows.length), 5000)
-    return () => clearInterval(t)
-  }, [auto, held])
-  const btn = 'grid h-[44px] w-[44px] shrink-0 place-items-center rounded-full bg-white ring-1 ring-slate-300 hover:ring-sky-500 dark:bg-white/10 dark:ring-white/15'
+    const t = setTimeout(() => setAt((at + 1) % n), 5000)
+    return () => clearTimeout(t)
+  }, [at, auto, held, n])
+  useEffect(() => {   // keep the chosen name in view, without scrolling the page
+    const row = tabs.current, el = row?.children[at] as HTMLElement | undefined
+    if (row && el) row.scrollTo({ left: el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' })
+  }, [at])
+  const arrow = 'absolute top-1/2 z-10 grid h-[44px] w-[44px] -translate-y-1/2 place-items-center rounded-full bg-slate-900/70 text-white backdrop-blur hover:bg-sky-600'
   const now = rows[at]
   return (
     <section aria-roledescription="carousel" aria-label="Course previews" className="mx-auto mt-12 max-w-5xl"
+      onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); go(at + (e.key === 'ArrowRight' ? 1 : -1)) } }}
       onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHeld(true) }} onPointerLeave={() => setHeld(false)}
-      onFocus={() => setHeld(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false) }}>
-      <div className="mb-4 flex flex-wrap justify-center gap-2">
+      onFocus={(e) => { if (e.target.matches(':focus-visible')) setHeld(true) }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false) }}>
+      <div ref={tabs} className="relative flex gap-2 overflow-x-auto p-1 [scrollbar-width:none]">
         {rows.map((r, i) => (
           <button key={r.key} type="button" onClick={() => go(i)} aria-current={i === at}
-            className={`inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 text-sm font-medium ${i === at ? 'bg-sky-600 text-white' : 'bg-white ring-1 ring-slate-300 hover:ring-sky-500 dark:bg-white/5 dark:ring-white/10'}`}>
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full px-4 text-sm font-medium first:ml-auto last:mr-auto ${i === at ? 'bg-sky-600 text-white' : 'bg-white ring-1 ring-inset ring-slate-300 hover:ring-sky-500 dark:bg-white/5 dark:ring-white/10'}`}>
             <r.icon size={16} aria-hidden /> {r.name}
           </button>
         ))}
       </div>
-      <div className="overflow-hidden rounded-2xl" onTouchStart={(e) => { touch.current = e.touches[0].clientX }}
-        onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 50) go(at + (d < 0 ? 1 : -1)) }}>
-        <div className="flex motion-safe:transition-transform motion-safe:duration-500" style={{ transform: `translateX(-${at * 100}%)` }}>
-          {rows.map((r, i) => <div key={r.key} aria-hidden={i !== at} className="w-full shrink-0"><Shot name={r.key} alt={`The ${r.name} course screen`} eager={i === 0} /></div>)}
+      <div className="relative mt-3">
+        <div className="relative aspect-[8/5] touch-pan-y overflow-hidden rounded-2xl ring-1 ring-slate-300/70 dark:ring-white/10" onTouchStart={(e) => { touch.current = e.touches[0].clientX }}
+          onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 40) go(at + (d < 0 ? 1 : -1)) }}>
+          {rows.map((r, i) => {
+            let d = (i - at + n) % n
+            if (d > n / 2) d -= n   // shortest way round, so the first follows the last from the right
+            return (
+              <div key={r.key} data-slide={r.key} aria-hidden={d !== 0} style={{ transform: `translateX(${d * 100}%)` }}
+                className={`absolute inset-0 ${Math.abs(d) <= 1 ? 'motion-safe:transition-transform motion-safe:duration-500' : 'invisible'}`}>
+                <Shot name={r.key} alt={`The ${r.name} course screen`} eager={i === 0} />
+              </div>
+            )
+          })}
         </div>
+        <button type="button" onClick={() => go(at - 1)} aria-label="Previous preview" className={`${arrow} left-2`}><ChevronLeft size={22} aria-hidden /></button>
+        <button type="button" onClick={() => go(at + 1)} aria-label="Next preview" className={`${arrow} right-2`}><ChevronRight size={22} aria-hidden /></button>
       </div>
-      <div className="mt-4 flex items-center justify-center gap-3">
-        <button type="button" onClick={() => go(at - 1)} aria-label="Previous preview" className={btn}><ChevronLeft size={20} aria-hidden /></button>
+      <div className="mt-3 flex items-center justify-center gap-3">
         <Link to={now.to} className="inline-flex min-h-[44px] items-center gap-2 px-2 font-semibold text-sky-700 hover:underline dark:text-sky-400">Open {now.name} <ArrowRight size={16} aria-hidden /></Link>
-        <button type="button" onClick={() => go(at + 1)} aria-label="Next preview" className={btn}><ChevronRight size={20} aria-hidden /></button>
-        <button type="button" onClick={() => setAuto(!auto)} aria-label={auto ? 'Pause slideshow' : 'Play slideshow'} className={btn}>{auto ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}</button>
+        <button type="button" onClick={() => setAuto(!auto)} aria-label={auto ? 'Pause slideshow' : 'Play slideshow'} className="grid h-[44px] w-[44px] place-items-center rounded-full text-slate-500 hover:bg-slate-200/70 dark:hover:bg-white/10">{auto ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}</button>
       </div>
     </section>
   )
