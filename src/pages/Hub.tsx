@@ -1,5 +1,5 @@
-import { CircleCheck, ArrowRight, BookOpen, CircleCheck as Check, Coffee, Hammer, Lock, Play, SlidersHorizontal, Type, Workflow, Cloud, type LucideIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { CircleCheck, ArrowRight, BookOpen, ChevronLeft, ChevronRight, Pause, CircleCheck as Check, Coffee, Hammer, Lock, Play, SlidersHorizontal, Type, Workflow, Cloud, type LucideIcon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import SettingsDialog from '../components/SettingsDialog'
 import { AuthModal, ReminderEngine, SettingsExtras, SiteFooter } from '../components/Layout'
@@ -51,10 +51,10 @@ const sub = 'mt-3 max-w-2xl text-slate-600 dark:text-slate-400'
 const cta = 'inline-flex min-h-[48px] items-center gap-2 rounded-xl px-5 py-2 font-semibold'
 
 const SHOWCASE = [
-  { img: 'ide', to: courseHome('postgres'), go: 'Open PostgreSQL', title: 'Write code next to the lesson', text: 'The editor and terminal sit beside what you are reading.', points: ['SQL, Python and DataWeave run inside your browser', 'Java and Rust run on a remote judge', 'Exercises sit between lesson sections'] },
+  { img: 'postgres', to: courseHome('postgres'), go: 'Open PostgreSQL', title: 'Write code next to the lesson', text: 'The editor and terminal sit beside what you are reading.', points: ['SQL, Python and DataWeave run inside your browser', 'Java and Rust run on a remote judge', 'Exercises sit between lesson sections'] },
   { img: 'devops', to: '/devops', go: 'Open DevOps', title: 'Deploy to a server you are allowed to break', text: `${STAGE_CATALOG.filter((x) => x.live).length} stages, from copying a jar onto a Linux box to Kubernetes.`, points: ['A simulated terminal and file transfer', 'Break-and-fix labs', 'Nothing touches a real server'] },
   { img: 'mule', to: '/lab', go: 'Open Mule Lab', title: 'Build Mule flows and trace every event', text: 'Edit the XML, deploy it to a simulated runtime and send requests.', points: ['Step-by-step trace of each request', 'Automatic checks on your solution'] },
-  { img: 'git', to: courseHome('gha'), go: 'Open GitHub Actions', title: 'See your branches as you make them', text: 'Commit, branch, merge and rebase in a practice repository.', points: ['A live branch tree', 'No GitHub account needed'] },
+  { img: 'gha', to: courseHome('gha'), go: 'Open GitHub Actions', title: 'See your branches as you make them', text: 'Commit, branch, merge and rebase in a practice repository.', points: ['A live branch tree', 'No GitHub account needed'] },
 ]
 const EXTRAS: [LucideIcon, string, string][] = [
   [Lock, 'Tests that unlock modules', 'Score 80% on a module test to open the next one.'],
@@ -73,6 +73,48 @@ function Shot({ name, alt, eager }: { name: string; alt: string; eager?: boolean
       <img src={`/landing/${name}-light.webp`} alt={alt} width={1280} height={800} loading={eager ? 'eager' : 'lazy'} className={`${cls} dark:hidden`} />
       <img src={`/landing/${name}-dark.webp`} alt={alt} width={1280} height={800} loading={eager ? 'eager' : 'lazy'} className={`${cls} hidden dark:block`} />
     </>
+  )
+}
+
+/** One preview per course, from public/landing/<course key>-<theme>.webp. */
+function Carousel() {
+  const [at, setAt] = useState(0)
+  const [auto, setAuto] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [held, setHeld] = useState(false)   // mouse or keyboard is on the carousel
+  const touch = useRef(0)
+  const go = (i: number) => { setAuto(false); setAt((i + rows.length) % rows.length) }   // a manual choice stays put
+  useEffect(() => {
+    if (!auto || held) return
+    const t = setInterval(() => setAt((i) => (i + 1) % rows.length), 5000)
+    return () => clearInterval(t)
+  }, [auto, held])
+  const btn = 'grid h-[44px] w-[44px] shrink-0 place-items-center rounded-full bg-white ring-1 ring-slate-300 hover:ring-sky-500 dark:bg-white/10 dark:ring-white/15'
+  const now = rows[at]
+  return (
+    <section aria-roledescription="carousel" aria-label="Course previews" className="mx-auto mt-12 max-w-5xl"
+      onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHeld(true) }} onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false) }}>
+      <div className="mb-4 flex flex-wrap justify-center gap-2">
+        {rows.map((r, i) => (
+          <button key={r.key} type="button" onClick={() => go(i)} aria-current={i === at}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 text-sm font-medium ${i === at ? 'bg-sky-600 text-white' : 'bg-white ring-1 ring-slate-300 hover:ring-sky-500 dark:bg-white/5 dark:ring-white/10'}`}>
+            <r.icon size={16} aria-hidden /> {r.name}
+          </button>
+        ))}
+      </div>
+      <div className="overflow-hidden rounded-2xl" onTouchStart={(e) => { touch.current = e.touches[0].clientX }}
+        onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 50) go(at + (d < 0 ? 1 : -1)) }}>
+        <div className="flex motion-safe:transition-transform motion-safe:duration-500" style={{ transform: `translateX(-${at * 100}%)` }}>
+          {rows.map((r, i) => <div key={r.key} aria-hidden={i !== at} className="w-full shrink-0"><Shot name={r.key} alt={`The ${r.name} course screen`} eager={i === 0} /></div>)}
+        </div>
+      </div>
+      <div className="mt-4 flex items-center justify-center gap-3">
+        <button type="button" onClick={() => go(at - 1)} aria-label="Previous preview" className={btn}><ChevronLeft size={20} aria-hidden /></button>
+        <Link to={now.to} className="inline-flex min-h-[44px] items-center gap-2 px-2 font-semibold text-sky-700 hover:underline dark:text-sky-400">Open {now.name} <ArrowRight size={16} aria-hidden /></Link>
+        <button type="button" onClick={() => go(at + 1)} aria-label="Next preview" className={btn}><ChevronRight size={20} aria-hidden /></button>
+        <button type="button" onClick={() => setAuto(!auto)} aria-label={auto ? 'Pause slideshow' : 'Play slideshow'} className={btn}>{auto ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}</button>
+      </div>
+    </section>
   )
 }
 
@@ -110,7 +152,7 @@ export default function Hub() {
                 </Link>
               )}
             </div>
-            <div className="mx-auto mt-12 max-w-5xl"><Shot name="ide" alt="A SQL query and its result beside the PostgreSQL course" eager /></div>
+            <Carousel />
           </div>
         </section>
 

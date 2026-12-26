@@ -47,6 +47,11 @@ Only if the course needs them:
 
 The switcher entry, the start page row, Continue and keeping the code IDE closed all follow from step 3.
 
+## Landing page preview
+
+Add the course to `SHOTS` in `scripts/landing-shots.py` and run it. The hero carousel reads
+`public/landing/<course key>-light.webp` and `-dark.webp`.
+
 ## Check
 
 ```bash
