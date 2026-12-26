@@ -347,6 +347,25 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 @keyframes appear { 0%, 58% { opacity: 0; scale: .6 } 66%, 100% { opacity: 1; scale: 1 } }
 @keyframes gone { 0%, 58% { opacity: 1 } 66%, 100% { opacity: 0 } }
 @keyframes fill { 0% { scale: 0 1 } 55%, 100% { scale: 1 1 } }
+/* footer blast: without motion the icons simply sit in their arc */
+.blast .rocket { position: absolute; bottom: 0; left: 50%; width: clamp(34px, 6vw, 72px); height: clamp(34px, 6vw, 72px); margin-left: calc(clamp(34px, 6vw, 72px) / -2); color: var(--c); translate: var(--x) calc(-6vw - 20px - var(--k) * 110px); rotate: var(--r); }
+.blast .rocket > span { display: block; filter: drop-shadow(0 0 14px var(--c)); }
+.blast .spark, .blast .shock { position: absolute; bottom: 0; left: 50%; opacity: 0; border-radius: 999px; }
+.blast .spark { width: 6px; height: 6px; margin-left: -3px; }
+.blast .shock { width: 12vw; height: 12vw; margin-left: -6vw; margin-bottom: -6vw; border: 3px solid currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .blast .rocket { opacity: 0; }
+  .blast[data-boom='true'] .rocket { animation: launch 1.1s cubic-bezier(.12,.8,.25,1) both; }
+  .blast[data-boom='true'] .rocket > span { animation: hover 2.6s ease-in-out infinite; }
+  .blast[data-boom='true'] .spark { animation: spark 1.3s cubic-bezier(.1,.7,.3,1) both; }
+  .blast[data-boom='true'] .shock { animation: shock .8s ease-out both; }
+  .blast[data-boom='true'] .word { animation: recoil .6s both; }
+}
+@keyframes launch { 0% { opacity: 0; translate: 0 40px; scale: .2; rotate: 0deg } 8% { opacity: 1 } 60% { translate: calc(var(--x) * 1.08) calc(-6vw - 50px - var(--k) * 140px); scale: 1.35; rotate: calc(var(--r) * 3) } 100% { opacity: 1; translate: var(--x) calc(-6vw - 20px - var(--k) * 110px); scale: 1; rotate: var(--r) } }
+@keyframes hover { 50% { translate: 0 -10px } }
+@keyframes spark { 0% { opacity: 1; translate: 0 0; scale: 1.6 } 100% { opacity: 0; translate: var(--x) var(--y); scale: .2 } }
+@keyframes shock { 0% { opacity: .8; scale: .2 } 100% { opacity: 0; scale: 7 } }
+@keyframes recoil { 0% { scale: 1 } 12% { scale: 1.12 .82; translate: 0 10px } 32% { scale: .95 1.08; translate: 0 -12px } 55% { scale: 1.03 .97; translate: 0 4px } 100% { scale: 1; translate: 0 0 } }
 @keyframes marquee { to { translate: -50% 0 } }
 @media (prefers-reduced-motion: no-preference) {
   .landing .btn { transition: translate .25s cubic-bezier(.2,2,.4,1), scale .15s, box-shadow .25s; }

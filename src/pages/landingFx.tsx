@@ -1,6 +1,6 @@
 /** Motion for the landing page: the filmed code demo, pointer effects, scroll reveals, hiding header. */
-import { BookOpen, Check, MousePointer2, Play } from 'lucide-react'
-import { useEffect, useState, type RefObject } from 'react'
+import { BookOpen, type LucideIcon, Check, MousePointer2, Play } from 'lucide-react'
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 
 // Scripted, not executed: keep every output exactly what the code would print. A course without an entry just shows its screenshot.
 type Script = { file: string; code: string; out: string }
@@ -116,6 +116,35 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
     root.querySelectorAll('[data-reveal]').forEach((el) => seen.observe(el))
     return () => { window.removeEventListener('resize', pile); seen.disconnect(); root.removeEventListener('scroll', onScroll); root.removeEventListener('pointermove', aim); root.removeEventListener('pointerdown', aim) }
   }, [page, stage, setHidden])
+}
+
+/** The footer word. When it comes into view the course icons burst out from behind it, and again on each return. */
+export function Blast({ items }: { items: { key: string; icon: LucideIcon }[] }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [boom, setBoom] = useState(false)
+  useEffect(() => {
+    // fire when the word is well in view; re-arm only once it has left, so it never flickers at the edge
+    const io = new IntersectionObserver(([e]) => { if (e.intersectionRatio >= 0.7) setBoom(true); else if (!e.isIntersecting) setBoom(false) }, { threshold: [0, 0.7] })
+    if (ref.current) io.observe(ref.current)
+    return () => io.disconnect()
+  }, [])
+  return (
+    <div ref={ref} aria-hidden data-boom={boom} className="blast relative select-none pt-48 text-center md:pt-64">
+      <div className="pointer-events-none absolute inset-x-0 bottom-[6vw]">
+        <span className="shock" />
+        {Array.from({ length: 28 }, (_, i) => {
+          const a = Math.PI * (0.04 + 0.92 * (i / 27)), d = 18 + ((i * 13) % 27)
+          return <span key={i} className="spark" style={{ '--x': `${Math.cos(a) * d * 1.6}vw`, '--y': `${-Math.sin(a) * d * 8}px`, background: Object.values(ACCENT)[i % 7] } as CSSProperties} />
+        })}
+        {items.map(({ key, icon: Icon }, i) => {
+          const a = Math.PI * (1 - (i + 0.5) / items.length)   // fan from left to right over the word
+          const style = { '--x': `${Math.cos(a) * 42}vw`, '--k': Math.sin(a), '--r': `${(i - (items.length - 1) / 2) * 9}deg`, '--c': ACCENT[key] ?? '#0ea5e9', animationDelay: `${i * 45}ms` } as CSSProperties
+          return <span key={key} className="rocket" style={style}><span style={{ animationDelay: `${1.2 + i * 0.2}s` }}><Icon size="100%" strokeWidth={1.5} /></span></span>
+        })}
+      </div>
+      <p className="word relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT.</p>
+    </div>
+  )
 }
 
 export function still() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches }

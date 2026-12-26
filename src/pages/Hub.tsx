@@ -8,7 +8,7 @@ import { CONTENT_COURSES, MODULES, courseHome, type Count, type CourseStatus } f
 import { useAuth } from '../hooks/useAuth'
 import { useCourse } from '../hooks/useCourse'
 import { COURSE_IDS, COURSE_META } from '../lib/content'
-import { ACCENT, DEMOS, Demo, still, useLandingFx } from './landingFx'
+import { ACCENT, Blast, DEMOS, Demo, still, useLandingFx } from './landingFx'
 import { courseProgress, resumeTarget } from '../lib/hubData'
 import { supabase } from '../lib/supabase'
 import { STAGE_CATALOG } from '../courses/devops/data/catalog'
@@ -256,7 +256,7 @@ export default function Hub() {
 
       <footer className="overflow-hidden border-t border-slate-200 pt-12 dark:border-white/10">
         <nav aria-label="Courses" className={`${wrap} flex flex-wrap justify-center gap-2`}>{rows.map((r) => <Link key={r.key} to={r.to} className="btn btn-line !min-h-[44px] text-sm"><r.icon size={16} aria-hidden /> {r.name}</Link>)}</nav>
-        <p aria-hidden className="mt-10 select-none bg-gradient-to-b from-slate-400/50 to-transparent bg-clip-text text-center text-[13vw] font-black leading-none tracking-tighter text-transparent">RUN IT.</p>
+        <Blast items={rows} />
         <SiteFooter className="px-5 md:px-10" />
       </footer>
       {settings && <SettingsDialog onClose={() => setSettings(false)} extras={<SettingsExtras onClose={() => setSettings(false)} onSignIn={() => { setSettings(false); setSignIn(true) }} />} />}
