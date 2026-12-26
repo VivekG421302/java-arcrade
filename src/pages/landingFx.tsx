@@ -120,16 +120,16 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
 
 /** The footer word. When it comes into view the course icons burst out from behind it, and again on each return. */
 export function Blast({ items }: { items: { key: string; icon: LucideIcon }[] }) {
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = useRef<HTMLParagraphElement>(null)
   const [boom, setBoom] = useState(false)
   useEffect(() => {
-    // fire when the word is well in view; re-arm only once it has left, so it never flickers at the edge
-    const io = new IntersectionObserver(([e]) => { if (e.intersectionRatio >= 0.7) setBoom(true); else if (!e.isIntersecting) setBoom(false) }, { threshold: [0, 0.7] })
+    // watch the word itself (not the space above it); re-arm only once it has left, so it never flickers
+    const io = new IntersectionObserver(([e]) => { if (e.intersectionRatio >= 0.9) setBoom(true); else if (!e.isIntersecting) setBoom(false) }, { threshold: [0, 0.9] })
     if (ref.current) io.observe(ref.current)
     return () => io.disconnect()
   }, [])
   return (
-    <div ref={ref} aria-hidden data-boom={boom} className="blast relative select-none pt-48 text-center md:pt-64">
+    <div aria-hidden data-boom={boom} className="blast relative select-none pt-48 text-center md:pt-64">
       <div className="pointer-events-none absolute inset-x-0 bottom-[6vw]">
         <span className="shock" />
         {Array.from({ length: 28 }, (_, i) => {
@@ -142,7 +142,11 @@ export function Blast({ items }: { items: { key: string; icon: LucideIcon }[] })
           return <span key={key} className="rocket" style={style}><span style={{ animationDelay: `${1.2 + i * 0.2}s` }}><Icon size="100%" strokeWidth={1.5} /></span></span>
         })}
       </div>
-      <p className="word relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT.</p>
+      <p ref={ref} className="word relative z-10 whitespace-pre text-[15vw] font-black leading-none tracking-tighter">
+        {[...'RUN IT.'].map((ch, i) => (
+          <span key={i} style={{ '--d': `${i * 80}ms` } as CSSProperties} className="inline-block origin-bottom bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-transparent dark:from-slate-100 dark:to-slate-600">{ch}</span>
+        ))}
+      </p>
     </div>
   )
 }

@@ -359,13 +359,14 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
   .blast[data-boom='true'] .rocket > span { animation: hover 2.6s ease-in-out infinite; }
   .blast[data-boom='true'] .spark { animation: spark 1.3s cubic-bezier(.1,.7,.3,1) both; }
   .blast[data-boom='true'] .shock { animation: shock .8s ease-out both; }
-  .blast[data-boom='true'] .word { animation: recoil .6s both; }
+  .blast[data-boom='true'] .word > span { animation: jump 1.2s var(--d) both, wave 3.5s calc(2s + var(--d)) ease-in-out infinite; }
 }
 @keyframes launch { 0% { opacity: 0; translate: 0 40px; scale: .2; rotate: 0deg } 8% { opacity: 1 } 60% { translate: calc(var(--x) * 1.08) calc(-6vw - 50px - var(--k) * 140px); scale: 1.35; rotate: calc(var(--r) * 3) } 100% { opacity: 1; translate: var(--x) calc(-6vw - 20px - var(--k) * 110px); scale: 1; rotate: var(--r) } }
 @keyframes hover { 50% { translate: 0 -10px } }
 @keyframes spark { 0% { opacity: 1; translate: 0 0; scale: 1.6 } 100% { opacity: 0; translate: var(--x) var(--y); scale: .2 } }
 @keyframes shock { 0% { opacity: .8; scale: .2 } 100% { opacity: 0; scale: 7 } }
-@keyframes recoil { 0% { scale: 1 } 12% { scale: 1.12 .82; translate: 0 10px } 32% { scale: .95 1.08; translate: 0 -12px } 55% { scale: 1.03 .97; translate: 0 4px } 100% { scale: 1; translate: 0 0 } }
+@keyframes jump { 0% { translate: 0 0; scale: 1 } 15% { translate: 0 0; scale: 1.25 .55 } 38% { translate: 0 -55%; scale: .85 1.2 } 58% { translate: 0 0; scale: 1.25 .72 } 74% { translate: 0 -16%; scale: .96 1.05 } 88% { translate: 0 0; scale: 1.06 .95 } 100% { translate: 0 0; scale: 1 } }
+@keyframes wave { 0%, 30%, 100% { translate: 0 0 } 15% { translate: 0 -14% } }
 @keyframes marquee { to { translate: -50% 0 } }
 @media (prefers-reduced-motion: no-preference) {
   .landing .btn { transition: translate .25s cubic-bezier(.2,2,.4,1), scale .15s, box-shadow .25s; }
