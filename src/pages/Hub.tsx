@@ -8,6 +8,7 @@ import { CONTENT_COURSES, MODULES, courseHome, type Count, type CourseStatus } f
 import { useAuth } from '../hooks/useAuth'
 import { useCourse } from '../hooks/useCourse'
 import { COURSE_IDS, COURSE_META } from '../lib/content'
+import { DEMOS, Demo, still, useLandingFx } from './landingFx'
 import { courseProgress, resumeTarget } from '../lib/hubData'
 import { supabase } from '../lib/supabase'
 import { STAGE_CATALOG } from '../courses/devops/data/catalog'
@@ -77,30 +78,34 @@ function Shot({ name, alt, eager }: { name: string; alt: string; eager?: boolean
 }
 
 /** One preview per course, from public/landing/<course key>-<theme>.webp. Loops in both directions without rewinding. */
-function Carousel() {
+function Carousel({ page }: { page: React.RefObject<HTMLDivElement> }) {
   const n = rows.length
   const [at, setAt] = useState(0)
-  const [auto, setAuto] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [auto, setAuto] = useState(() => !still())
   const [held, setHeld] = useState(false)   // mouse or keyboard is on the carousel
+  const [watch, setWatch] = useState(false)   // "Watch demo", for touch and keyboard
+  const frame = useRef<HTMLDivElement>(null)
   const touch = useRef(0)
   const tabs = useRef<HTMLDivElement>(null)
-  const go = (i: number) => { setAuto(false); setAt((i + n) % n) }   // a manual choice stays put
+  const go = (i: number) => setAt((i + n) % n)
   useEffect(() => {
-    if (!auto || held) return
+    if (!auto || held || watch) return
     const t = setTimeout(() => setAt((at + 1) % n), 5000)
     return () => clearTimeout(t)
-  }, [at, auto, held, n])
+  }, [at, auto, held, watch, n])
   useEffect(() => {   // keep the chosen name in view, without scrolling the page
     const row = tabs.current, el = row?.children[at] as HTMLElement | undefined
     if (row && el) row.scrollTo({ left: el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' })
   }, [at])
-  const arrow = 'absolute top-1/2 z-10 grid h-[44px] w-[44px] -translate-y-1/2 place-items-center rounded-full bg-slate-900/70 text-white backdrop-blur hover:bg-sky-600'
+  const half = 'half group absolute inset-y-0 z-10 flex w-1/2 cursor-pointer items-center p-2 focus-visible:outline-offset-[-4px]'
+  const arrow = 'grid h-[44px] w-[44px] place-items-center rounded-full bg-slate-900/70 text-white ring-1 ring-white/20 backdrop-blur transition group-hover:scale-110 group-hover:bg-sky-600 group-active:scale-90'
   const now = rows[at]
+  const demo = (held || watch) && now.key in DEMOS
+  useLandingFx(page, frame)
   return (
     <section aria-roledescription="carousel" aria-label="Course previews" className="mx-auto mt-12 max-w-5xl"
       onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); go(at + (e.key === 'ArrowRight' ? 1 : -1)) } }}
-      onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHeld(true) }} onPointerLeave={() => setHeld(false)}
-      onFocus={(e) => { if (e.target.matches(':focus-visible')) setHeld(true) }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false) }}>
+>
       <div ref={tabs} className="relative flex gap-2 overflow-x-auto p-1 [scrollbar-width:none]">
         {rows.map((r, i) => (
           <button key={r.key} type="button" onClick={() => go(i)} aria-current={i === at}
@@ -109,7 +114,9 @@ function Carousel() {
           </button>
         ))}
       </div>
-      <div className="relative mt-3">
+      <div ref={frame} className="mt-3">
+      <div className="relative origin-top" onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHeld(true) }} onPointerLeave={() => setHeld(false)}
+        onFocus={(e) => { if (e.target.matches(':focus-visible')) setHeld(true) }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false) }}>
         <div className="relative aspect-[8/5] touch-pan-y overflow-hidden rounded-2xl ring-1 ring-slate-300/70 dark:ring-white/10" onTouchStart={(e) => { touch.current = e.touches[0].clientX }}
           onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 40) go(at + (d < 0 ? 1 : -1)) }}>
           {rows.map((r, i) => {
@@ -122,12 +129,15 @@ function Carousel() {
               </div>
             )
           })}
+          {demo && <Demo key={now.key} name={now.key} onDone={() => { if (auto) go(at + 1) }} />}
         </div>
-        <button type="button" onClick={() => go(at - 1)} aria-label="Previous preview" className={`${arrow} left-2`}><ChevronLeft size={22} aria-hidden /></button>
-        <button type="button" onClick={() => go(at + 1)} aria-label="Next preview" className={`${arrow} right-2`}><ChevronRight size={22} aria-hidden /></button>
+        <button type="button" onClick={() => go(at - 1)} aria-label="Previous preview" className={`${half} left-0 justify-start`}><span className={arrow}><ChevronLeft size={22} aria-hidden /></span></button>
+        <button type="button" onClick={() => go(at + 1)} aria-label="Next preview" className={`${half} right-0 justify-end`}><span className={arrow}><ChevronRight size={22} aria-hidden /></span></button>
+      </div>
       </div>
       <div className="mt-3 flex items-center justify-center gap-3">
         <Link to={now.to} className="inline-flex min-h-[44px] items-center gap-2 px-2 font-semibold text-sky-700 hover:underline dark:text-sky-400">Open {now.name} <ArrowRight size={16} aria-hidden /></Link>
+        <button type="button" onClick={() => setWatch(!watch)} aria-pressed={watch} className="inline-flex min-h-[44px] items-center rounded-full px-3 text-sm font-medium ring-1 ring-slate-300 dark:ring-white/15">{watch ? 'Stop demo' : 'Watch demo'}</button>
         <button type="button" onClick={() => setAuto(!auto)} aria-label={auto ? 'Pause slideshow' : 'Play slideshow'} className="grid h-[44px] w-[44px] place-items-center rounded-full text-slate-500 hover:bg-slate-200/70 dark:hover:bg-white/10">{auto ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}</button>
       </div>
     </section>
@@ -137,6 +147,7 @@ function Carousel() {
 export default function Hub() {
   const [settings, setSettings] = useState(false)
   const [signIn, setSignIn] = useState(false)
+  const page = useRef<HTMLDivElement>(null)
   const { user } = useAuth()
   const { course, setCourse } = useCourse()
   const uid = user?.id ?? 'guest'
@@ -144,7 +155,7 @@ export default function Hub() {
   const resume = resumeTarget(uid, course)
   const navLink = 'inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium text-slate-600 hover:text-sky-600 dark:text-slate-300 dark:hover:text-sky-400'
   return (
-    <div className="h-full overflow-y-auto overscroll-contain motion-safe:scroll-smooth">
+    <div ref={page} className="landing h-full overflow-y-auto overscroll-contain motion-safe:scroll-smooth">
       <ReminderEngine />
       <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/90 backdrop-blur dark:border-white/10 dark:bg-[#0f1115]/90">
         <div className={`${wrap} flex min-h-[64px] items-center gap-2`}>
@@ -168,17 +179,17 @@ export default function Hub() {
                 </Link>
               )}
             </div>
-            <Carousel />
+            <Carousel page={page} />
           </div>
         </section>
 
         <section id="courses" className={`${wrap} scroll-mt-20 py-14`}>
-          <h2 className={h2}>Choose a course</h2>
+          <h2 data-reveal className={h2}>Choose a course</h2>
           <ul className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {rows.map((r) => {
               const s = STATUS[r.status], n = r.count(uid, synced)
               return (
-                <li key={r.key} className="flex min-w-0 flex-col rounded-2xl bg-slate-100 p-2 ring-1 ring-transparent hover:ring-sky-500 dark:bg-white/5">
+                <li data-reveal key={r.key} className="flex min-w-0 flex-col rounded-2xl bg-slate-100 p-2 ring-1 ring-transparent hover:ring-sky-500 dark:bg-white/5">
                   <Link to={r.to} className="flex flex-1 flex-col rounded-xl p-3">
                     <span className="flex flex-wrap items-center justify-between gap-2">
                       <r.icon size={28} aria-hidden className="text-sky-600 dark:text-sky-400" />
@@ -199,9 +210,9 @@ export default function Hub() {
         <div id="features" className="scroll-mt-16">
           {SHOWCASE.map((f, i) => (
             <section key={f.img} className={i % 2 ? '' : 'bg-slate-50 dark:bg-white/[0.03]'}>
-              <div className={`${wrap} grid items-center gap-8 py-14 lg:grid-cols-5`}>
+              <div data-reveal className={`${wrap} grid items-center gap-8 py-14 lg:grid-cols-5`}>
                 <div className={`min-w-0 lg:col-span-2 ${i % 2 ? 'lg:order-2' : ''}`}>
-                  <h2 className={h2}>{f.title}</h2>
+                  <h2 data-reveal className={h2}>{f.title}</h2>
                   <p className={sub}>{f.text}</p>
                   <ul className="mt-5 space-y-2">{f.points.map((t) => <li key={t} className="flex gap-3"><Check size={18} aria-hidden className="mt-1 shrink-0 text-emerald-500" />{t}</li>)}</ul>
                   <Link to={f.to} className={`${cta} mt-6 bg-sky-600 text-white hover:bg-sky-500`}>{f.go} <ArrowRight size={18} aria-hidden /></Link>
@@ -213,19 +224,19 @@ export default function Hub() {
         </div>
 
         <section className={`${wrap} py-14`}>
-          <h2 className={h2}>Everything around the lessons</h2>
+          <h2 data-reveal className={h2}>Everything around the lessons</h2>
           <ul className="mt-8 grid gap-x-8 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
-            {EXTRAS.map(([I, t, d]) => <li key={t} className="border-t-2 border-sky-500/40 pt-4"><I size={24} aria-hidden className="text-sky-500" /><h3 className="mt-3 font-bold">{t}</h3><p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{d}</p></li>)}
+            {EXTRAS.map(([I, t, d]) => <li data-reveal key={t} className="border-t-2 border-sky-500/40 pt-4"><I size={24} aria-hidden className="text-sky-500" /><h3 className="mt-3 font-bold">{t}</h3><p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{d}</p></li>)}
           </ul>
         </section>
 
         <section id="how" className={`${wrap} scroll-mt-20 py-14`}>
-          <h2 className={h2}>How it works</h2>
+          <h2 data-reveal className={h2}>How it works</h2>
           <ol className="mt-8 grid gap-6 md:grid-cols-3">
-            {STEPS.map(([t, d], i) => <li key={t} className="flex gap-4"><span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sky-600 font-bold text-white">{i + 1}</span><span><span className="block font-bold">{t}</span><span className="text-sm text-slate-600 dark:text-slate-400">{d}</span></span></li>)}
+            {STEPS.map(([t, d], i) => <li data-reveal key={t} className="flex gap-4"><span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sky-600 font-bold text-white">{i + 1}</span><span><span className="block font-bold">{t}</span><span className="text-sm text-slate-600 dark:text-slate-400">{d}</span></span></li>)}
           </ol>
-          <div className="mt-14 rounded-3xl bg-sky-700 px-6 py-12 text-center text-white">
-            <h2 className={h2}>Ready to start?</h2>
+          <div data-reveal className="mt-14 rounded-3xl bg-sky-700 px-6 py-12 text-center text-white">
+            <h2 data-reveal className={h2}>Ready to start?</h2>
             <p className="mt-2 text-sky-100">No account needed to begin.</p>
             <a href="#courses" className={`${cta} mt-6 bg-white text-sky-800 hover:bg-sky-50`}>Choose a course</a>
           </div>

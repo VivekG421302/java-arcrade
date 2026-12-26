@@ -52,6 +52,8 @@ The switcher entry, the start page row, Continue and keeping the code IDE closed
 Add the course to `SHOTS` in `scripts/landing-shots.py` and run it. The hero carousel reads
 `public/landing/<course key>-light.webp` and `-dark.webp`.
 
+A `DEMOS` entry under the same key in `src/pages/landingFx.tsx` adds the typed code demo (optional).
+
 ## Check
 
 ```bash
