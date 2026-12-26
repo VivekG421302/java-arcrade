@@ -38,7 +38,7 @@ export function Demo({ name, title, playing, onDone }: { name: string; title: st
   const x = window.innerWidth < 640 && (shot === 'code' || shot === 'out') ? 0.3 : sx
   const k = window.innerWidth < 640 && shot !== 'run' ? Math.min(sk, 1.15) : sk
   const at = (v: number) => Math.min(0, Math.max(1 - k, 0.5 - v * k)) * 100
-  const panel = (on: boolean) => `rounded-xl border p-3 transition duration-700 ${shot === 'wide' ? 'border-white/10' : on ? 'border-[color:var(--c)] shadow-[0_0_40px_-8px_var(--c)]' : 'border-white/5 opacity-30 blur-[1px]'}`
+  const panel = (on: boolean) => `rounded-xl border p-3 transition duration-700 ${shot === 'wide' ? 'border-white/10' : on ? 'border-white/30 bg-white/[0.03]' : 'border-white/5 opacity-30 blur-[1px]'}`
   const shown = Math.max(0, Math.floor((t - pressed - 14) / 8) + 1)
   return (
     <div aria-hidden className="absolute inset-0 overflow-hidden bg-[#0b0d12] text-left font-mono text-[11px] leading-relaxed text-slate-200 sm:text-sm">

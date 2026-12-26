@@ -330,12 +330,12 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 
 /* Landing page. `translate`, `scale` and `rotate` are used so Tailwind transforms are left alone. */
 .landing .btn { position: relative; display: inline-flex; min-height: 52px; align-items: center; justify-content: center; gap: .5rem; overflow: hidden; isolation: isolate; border-radius: 999px; padding: .5rem 1.5rem; font-weight: 700; }
-.landing .btn-main { color: #fff; background: linear-gradient(100deg, #0284c7, #7c3aed, #db2777, #0284c7) 0 0 / 300% 100%; box-shadow: 0 10px 30px -10px #7c3aed; }
+.landing .btn-main { color: #fff; background: #0f172a; }
+:root.dark .landing .btn-main, .dark .landing .btn-main { color: #0f172a; background: #f1f5f9; }
 .landing .btn-line { box-shadow: inset 0 0 0 1.5px rgb(148 163 184 / .5); }
 .landing .half::after { content: none; }
 .landing .glow { background-image: radial-gradient(380px circle at var(--x, -500px) var(--y, -500px), color-mix(in srgb, var(--c) 18%, transparent), transparent 70%); }
 .landing .twin { display: none; }
-@keyframes flow { to { background-position: 300% 0 } }
 @keyframes shine { from { translate: -130% 0 } to { translate: 130% 0 } }
 @keyframes ripple { from { scale: 0; opacity: .6 } to { scale: 30; opacity: 0 } }
 @keyframes rise { from { opacity: 0; translate: 0 60% } }
@@ -346,8 +346,7 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
   .landing .btn { transition: translate .25s cubic-bezier(.2,2,.4,1), scale .15s, box-shadow .25s; }
   .landing .btn:hover { scale: 1.06; }
   .landing .btn:active { scale: .92; }
-  .landing .btn-main { animation: flow 6s linear infinite; }
-  .landing .btn::before { content: ''; position: absolute; inset: 0; z-index: -1; translate: -130% 0; background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / .35), transparent 65%); }
+  .landing .btn::before { content: ''; position: absolute; inset: 0; z-index: -1; translate: -130% 0; background: linear-gradient(110deg, transparent 35%, color-mix(in srgb, currentColor 22%, transparent), transparent 65%); }
   .landing .btn:hover::before { animation: shine .7s ease; }
   .landing .btn:not([data-tip])::after { content: ''; position: absolute; left: var(--x, 50%); top: var(--y, 50%); width: 10px; height: 10px; margin: -5px; border-radius: 99px; background: currentColor; opacity: 0; pointer-events: none; }
   .landing .btn:not([data-tip]):active::after { animation: ripple .5s ease-out; }

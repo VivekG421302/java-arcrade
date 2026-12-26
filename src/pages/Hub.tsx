@@ -100,7 +100,7 @@ export default function Hub() {
     if (row && el) row.scrollTo({ left: el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' })
   }, [at])
   const half = 'half group absolute inset-y-0 z-10 flex w-1/2 cursor-pointer items-center p-2 focus-visible:outline-offset-[-4px]'
-  const arrow = 'grid h-[44px] w-[44px] place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/25 backdrop-blur transition group-hover:scale-125 group-hover:bg-[color:var(--c)] group-active:scale-75'
+  const arrow = 'grid h-[44px] w-[44px] place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/25 backdrop-blur transition duration-200 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 group-active:scale-90 [@media(hover:none)]:opacity-40'
   const navLink = 'inline-flex min-h-[44px] items-center rounded-full px-3 text-sm font-medium hover:text-sky-500'
   return (
     <div ref={page} className="landing h-full overflow-y-auto overflow-x-clip">
@@ -134,14 +134,14 @@ export default function Hub() {
               <div ref={tabs} className="relative flex gap-2 overflow-x-auto p-2 [scrollbar-width:none]">
                 {films.map((r, i) => (
                   <button key={r.key} type="button" onClick={() => go(i)} aria-current={i === at} style={accent(r.key)}
-                    className={`btn !min-h-[44px] shrink-0 !px-4 text-sm first:ml-auto last:mr-auto ${i === at ? 'bg-[color:var(--c)] text-slate-950' : 'btn-line'}`}>
+                    className={`btn !min-h-[44px] shrink-0 !px-4 text-sm first:ml-auto last:mr-auto ${i === at ? 'btn-main' : 'btn-line'}`}>
                     <r.icon size={16} aria-hidden /> {r.name}
                   </button>
                 ))}
               </div>
               <div ref={stage} className="mt-3">
                 <div className="relative origin-top">
-                  <div className="relative aspect-[4/5] touch-pan-y overflow-hidden rounded-3xl shadow-[0_30px_90px_-30px_var(--c)] ring-1 ring-[color:var(--c)] sm:aspect-[16/10]"
+                  <div className="relative aspect-[4/5] touch-pan-y overflow-hidden rounded-3xl shadow-2xl ring-1 ring-slate-900/10 dark:ring-white/10 sm:aspect-[16/10]"
                     onTouchStart={(e) => { touch.current = e.touches[0].clientX }} onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 40) go(at + (d < 0 ? 1 : -1)) }}>
                     <div key={take} className="absolute inset-0 motion-safe:animate-[enter_.7s_cubic-bezier(.2,.8,.2,1)]">
                       <Demo name={now.key} title={now.name} playing={playing} onDone={() => go(at + 1)} />
