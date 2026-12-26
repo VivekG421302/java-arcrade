@@ -1,5 +1,6 @@
 // The `git` commands, plus echo/cat/ls/rm so files can be changed from the terminal.
 import { parse, type SimpleCmd } from '../../devops/engine/parse'
+import { approve } from './actions'
 import { diffLines } from './diff3'
 import { gh, protect, react } from './pr'
 import {
@@ -563,6 +564,8 @@ function shell(c: Ctx, cmd: SimpleCmd) {
   const before = c.out.length
   if (name === 'git') git(c, args)
   else if (name === 'gh') c.out.push(gh(c.r, args))
+  else if (name === 'environment') { (c.r.environments ??= {})[args[0] ?? fail('usage: environment NAME --reviewers')] = args.includes('--reviewers'); c.out.push(`environment ${args[0]} saved`) }
+  else if (name === 'approve') { try { c.out.push(approve(c.r, Number(args[0]))) } catch (e) { fail((e as Error).message) } }
   else if (name === 'protect') c.out.push(protect(c.r, args))
   else if (name === 'echo') c.out.push(args.join(' '))
   else if (name === 'cat') for (const p of args) c.out.push((c.r.work[p] ?? fail(`cat: ${p}: No such file or directory`)).replace(/\n$/, ''))

@@ -552,3 +552,50 @@ runs:
 A step uses it with `uses: ./.github/actions/greet`, after checking out the code.
 
 > **Practise:** open the **Timeline lab** and pick **Standing orders**.
+
+## Module 12: Environments, releases and rollback
+
+### 1. Sealing an age
+
+A release marks a version, usually with a tag such as `v1.0`. A workflow can start when the tag is pushed.
+
+```yaml
+name: Publish
+on:
+  push:
+    tags: ['v*']
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./release.sh
+```
+
+To copy this, add your own `release.sh`.
+
+### 2. Environments
+
+An `environment` names a place you deploy to. In the repository settings it can require a reviewer, add a wait timer, limit which branches or tags may deploy, and hold its own secrets. A job waits until the rules pass.
+
+> **Check your plan:** on GitHub Free, Pro and Team, required reviewers and wait timers work only for public repositories.
+
+### 3. Rolling back
+
+When a release is bad, ship a good one. `git revert` the bad commit, push, and let the workflow deploy again. History shows what happened. Changes to stored data may need their own repair, because reverting code does not undo them.
+
+```bash
+git revert HEAD
+```
+
+### 4. One deployment at a time
+
+Two quick pushes can deploy in the wrong order. `concurrency` groups runs so that only one of a group runs at a time.
+
+```text
+concurrency:
+  group: production
+```
+
+> **What is simulated:** `environment` and `approve` are lab-only commands for the settings page and the review button. Concurrency is not simulated. Try **Bad release, roll back**.

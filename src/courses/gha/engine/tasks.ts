@@ -148,7 +148,23 @@ jobs:
   check:
     uses: ./.github/workflows/checks.yml${extra}" > .github/workflows/ci.yml`
 
+const ship2 = `echo "name: Release
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./release.sh" > .github/workflows/ci.yml`
+
 export const TASKS: Task[] = [
+  { id: 'rollback', title: 'Bad release, roll back', goal: 'Production shows the wrong year. Cancel the bad commit without rewriting history, push, approve the deployment, and check production.', hint: 'git revert HEAD, git push, then approve the waiting run.',
+    setup: [...start, 'echo ship > release.sh', ship2, 'git add .', 'git commit -m "Add the release"', 'environment production --reviewers', 'git push -u origin main', 'approve 1', year(1968), 'git commit -am "Change the year"', 'git push', 'approve 2'],
+    solution: ['git revert HEAD', 'git push', 'approve 3'],
+    done: (r) => r.deployments?.[r.deployments.length - 1]?.content === 'deployed: moonLanding = 1969' && !!r.environments?.production && r.commits[r.origin.branches.main].message.startsWith('Revert') },
   { id: 'orders', title: 'Standing orders', goal: 'ci.yml calls the shared checks workflow, but the run is invalid. Call it correctly and get a green run.', hint: 'Read the error. checks.yml requires an input named node. Pass it with with:.',
     setup: [...start, 'echo {} > package.json', checks, caller(''), 'git add .', 'git commit -m "Write standing orders"', 'git push -u origin main'],
     solution: [caller('\n    with:\n      node: 24'), 'git commit -am "Pass the version"', 'git push'],

@@ -3,10 +3,10 @@ import { parseYaml } from '../../devops/engine/yaml'
 import { allowed, fill, type Ctx } from './expr'
 import { short, type Files, type Repo } from './repo'
 
-export interface Job { name: string; status: 'success' | 'failure' | 'skipped' | 'cancelled'; log: string[]; needs?: string[] }
-export interface Run { id: number; name: string; event: 'push' | 'pull_request' | 'workflow_dispatch'; branch: string; sha: string; status: 'success' | 'failure'; jobs: Job[]; error?: string; artifacts?: Record<string, Files> }
+export interface Job { name: string; status: 'success' | 'failure' | 'skipped' | 'cancelled' | 'waiting'; log: string[]; needs?: string[] }
+export interface Run { id: number; name: string; event: 'push' | 'pull_request' | 'workflow_dispatch'; branch: string; sha: string; status: 'success' | 'failure' | 'waiting'; replay?: { files: Files; base: string; ref: string }; jobs: Job[]; error?: string; artifacts?: Record<string, Files> }
 export interface Cache { key: string; branch: string; files: Files }
-interface Store { artifacts: Record<string, Files>; caches: Cache[]; scope: string[]; secrets: Record<string, string>; releases: string[] }
+interface Store { approved: boolean; waiting: boolean; protected: Record<string, boolean>; deployed: { env: string; content: string }[]; artifacts: Record<string, Files>; caches: Cache[]; scope: string[]; secrets: Record<string, string>; releases: string[] }
 type Env = Record<string, string>
 const envOf = (block: unknown, ctx: Ctx): Env => Object.fromEntries(Object.entries((block ?? {}) as Map).map(([k, v]) => [k, fill(String(v), ctx)]))
 
@@ -67,6 +67,9 @@ function script(cmd: string, ws: Files, files: Files, node: number, log: string[
     if (shell.releases.includes(tag)) return no('a release with the same tag name already exists')
     shell.releases.push(tag)
     log.push(`released ${tag} (pretend)`)
+  } else if (cmd === './release.sh') {
+    if (ws['release.sh'] == null) return no('./release.sh: No such file or directory (did the job check out the code?)')
+    log.push(`deployed: ${(ws['events.txt'] ?? '').trim()}`)
   } else if (cmd === './notify.sh') {
     if (!shell.env.API_KEY) return no('notify.sh: API_KEY is not set')
     log.push(`notifying with key ${shell.env.API_KEY}`)
@@ -253,7 +256,7 @@ function runJobs(doc: Map, files: Files, github: Ctx, store: Store, inputs: Ctx 
       const ok = runs.every((r) => r.status === 'success')
       return (done[id] = { result: ok ? 'success' : 'failure', ok: ok && before.every((b) => b.ok), outputs: {}, runs })
     }
-    keys(job, ['name', 'runs-on', 'needs', 'steps', 'if', 'strategy', 'outputs', 'env', 'permissions'], ['environment', 'uses', 'with', 'secrets', 'concurrency', 'timeout-minutes', 'continue-on-error', 'defaults', 'services', 'container'], `jobs.${id}`)
+    keys(job, ['name', 'runs-on', 'needs', 'steps', 'if', 'strategy', 'outputs', 'env', 'permissions', 'environment'], ['uses', 'with', 'secrets', 'concurrency', 'timeout-minutes', 'continue-on-error', 'defaults', 'services', 'container'], `jobs.${id}`)
     if (!job['runs-on']) bad(`jobs.${id}: runs-on is required`)
     const needs = list(job.needs)
     const before = needs.map((n) => visit(n, [...path, id]))
@@ -264,6 +267,11 @@ function runJobs(doc: Map, files: Files, github: Ctx, store: Store, inputs: Ctx 
     keys(strategy, ['matrix', 'fail-fast'], ['max-parallel'], `jobs.${id}.strategy`)
     const outputs: Ctx = {}
     let stop = false
+    const env = job.environment == null ? '' : String(isMap(job.environment) ? job.environment.name : job.environment)
+    if (env && store.protected[env] && !store.approved) {
+      store.waiting = true
+      return (done[id] = { result: '', ok: false, outputs: {}, runs: [{ name: base, status: 'waiting', log: [`Waiting for review: ${env} requires approval.`], needs }] })
+    }
     const runs = expand(strategy.matrix).map((matrix): Job => {
       const extra = Object.values(matrix)
       const out: Job = { name: extra.length ? `${base} (${extra.join(', ')})` : base, status: 'success', log: [], needs }
@@ -276,6 +284,7 @@ function runJobs(doc: Map, files: Files, github: Ctx, store: Store, inputs: Ctx 
       for (const v of [...Object.values(store.secrets), String(github.token)]) if (v) out.log = out.log.map((l) => l.split(v).join('***'))
       for (const [k, v] of Object.entries((job.outputs ?? {}) as Map)) outputs[k] = fill(String(v), { ...ctx, matrix, steps })
       if (out.status === 'failure' && strategy.matrix != null && strategy['fail-fast'] !== false) stop = true
+      if (env && out.status === 'success') store.deployed.push({ env, content: out.log.filter((l) => l.startsWith('deployed: ')).join('; ') })
       return out
     })
     const ok = runs.every((r) => r.status === 'success')
@@ -285,8 +294,21 @@ function runJobs(doc: Map, files: Files, github: Ctx, store: Store, inputs: Ctx 
   return Object.keys(jobs).flatMap((id) => visit(id, []).runs)
 }
 
+/** Approving starts the waiting run again with the gate open. */
+export function approve(r: Repo, id: number): string {
+  const run = r.runs?.find((x) => x.id === id && x.status === 'waiting') ?? bad(`run ${id} is not waiting for approval`)
+  const { files, base, ref } = run.replay!
+  const only = { ...Object.fromEntries(Object.entries(files).filter(([p]) => !p.startsWith('.github/workflows/'))) }
+  const path = Object.keys(files).find((p) => p.startsWith('.github/workflows/') && (files[p].includes(`name: ${run.name}`) || p === run.name))!
+  const at = r.runs!.indexOf(run)
+  trigger(r, run.event, ref, base, run.sha, { ...only, [path]: files[path] }, [path], false, true)
+  const again = r.runs!.pop()
+  if (again) r.runs![at] = { ...again, id }
+  return `Approved run ${id}`
+}
+
 /** Run every workflow in `files` that listens for the event. */
-export function trigger(r: Repo, event: Run['event'], branch: string, base: string, sha: string, files: Files, changed: string[] = [], isTag = false) {
+export function trigger(r: Repo, event: Run['event'], branch: string, base: string, sha: string, files: Files, changed: string[] = [], isTag = false, approved = false) {
   for (const path of Object.keys(files).filter((p) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(p)).sort()) {
     const run: Run = { id: (r.runs?.length ?? 0) + 1, name: path, event, branch, sha: short(sha), status: 'success', jobs: [] }
     try {
@@ -297,9 +319,10 @@ export function trigger(r: Repo, event: Run['event'], branch: string, base: stri
       if (d.name) run.name = String(d.name)
       if (!d.on) bad('on is required')
       if (!matches(d.on, event, event === 'pull_request' ? base : branch, changed, isTag)) continue
-      const store: Store = { artifacts: (run.artifacts = {}), caches: (r.caches ??= []), scope: [branch, base, 'main'], secrets: r.secrets ?? {}, releases: (r.releases ??= []) }
+      const store: Store = { approved, waiting: false, protected: r.environments ?? {}, deployed: (r.deployments ??= []), artifacts: (run.artifacts = {}), caches: (r.caches ??= []), scope: [branch, base, 'main'], secrets: r.secrets ?? {}, releases: (r.releases ??= []) }
       run.jobs = runJobs(d, files, { event_name: event, ref_name: branch, token: 'ghs_pretend_token' }, store)
       if (run.jobs.some((j) => j.status === 'failure')) run.status = 'failure'
+      else if (store.waiting) { run.status = 'waiting'; run.replay = { files, base, ref: branch } }
     } catch (e) {
       run.status = 'failure'
       run.error = `Invalid workflow file: ${path}\n${(e as Error).message}`

@@ -420,6 +420,13 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('How can a called workflow receive all the caller secrets?', ['secrets: inherit', 'permissions: all', 'with: secrets', 'env: inherit'], 0, 'Secrets are not passed on by default.'),
     { type: 'code', q: 'Fill the key that calls a reusable workflow.', lang: 'yaml', code: 'check:\n  ___: ./.github/workflows/checks.yml', accept: ['uses'], why: 'uses at job level calls a workflow.' },
   ],
+  12: [
+    mcq('A job names an environment that requires a reviewer. What happens?', ['It waits until someone approves', 'It runs, then asks for a review', 'It fails at once with an error', 'It is skipped and counts as done'], 0, 'The job does not start before approval.'),
+    mcq('What is the safe way to roll back a bad commit on main?', ['Revert it and deploy again', 'Delete the branch and retry', 'Force push an older commit', 'Remove the release notes'], 0, 'Revert keeps history intact.'),
+    mcq('Which setting keeps two deployments from running together?', ['concurrency', 'matrix', 'permissions', 'paths'], 0, 'Runs in one group do not run at the same time.'),
+    mcq('What does reverting the code not repair by itself?', ['Data already changed in a database', 'The files held in the repository', 'The history of the main branch', 'The next build from main'], 0, 'Stored data needs its own fix.'),
+    { type: 'code', q: 'Fill the key that ties a job to a deployment place.', lang: 'yaml', code: 'deploy:\n  runs-on: ubuntu-latest\n  ___: production', accept: ['environment'], why: 'environment applies that place’s rules and secrets.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)

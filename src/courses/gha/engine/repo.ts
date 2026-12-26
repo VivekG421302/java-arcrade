@@ -29,6 +29,8 @@ export interface Repo {
   caches?: import('./actions').Cache[]
   secrets?: Record<string, string>
   releases?: string[]
+  environments?: Record<string, boolean>
+  deployments?: { env: string; content: string }[]
   protection?: import('./pr').Protection
   reflog: { id: string; what: string }[]
   clock: number

@@ -187,7 +187,7 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
     if (text === reusable) continue          // checked through the workflow that calls it
     const s = session()
     const tagged = text.includes('tags:')
-    trigger(s.repo, /^  push\b|on: push/m.test(text) ? 'push' : 'pull_request', tagged ? 'v1' : 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': text, 'package.json': '{}', 'deploy.sh': 'x', '.github/workflows/checks.yml': reusable }, [], tagged)
+    trigger(s.repo, /^  push\b|on: push/m.test(text) ? 'push' : 'pull_request', tagged ? 'v1' : 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': text, 'package.json': '{}', 'deploy.sh': 'x', 'release.sh': 'x', '.github/workflows/checks.yml': reusable }, [], tagged)
     const x = s.repo.runs?.[0]
     check(`lesson YAML ${i + 1} runs green`, x?.status === 'success', x?.error)
   }
@@ -261,6 +261,15 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   check('a composite action runs after checkout', go('      - uses: actions/checkout@v7\n' + use).jobs[0].log.includes('hello Keeper'))
   check('a local action needs checkout', go(use).status === 'failure')
   check('composite run steps need a shell', go('      - uses: actions/checkout@v7\n' + use, act.replace('      shell: bash\n', '')).status === 'failure')
+}
+
+{
+  const t = session()
+  t.repo.environments = { prod: true }
+  trigger(t.repo, 'push', 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': 'on: push\njobs:\n  a:\n    runs-on: x\n    environment: prod\n    steps:\n      - run: echo hi\n  b:\n    needs: a\n    runs-on: x\n    steps:\n      - run: echo after\n' })
+  check('a protected environment waits', t.repo.runs![0].status === 'waiting' && t.repo.runs![0].jobs.map((j) => j.status).join() === 'waiting,skipped' && !t.repo.deployments!.length)
+  t.must('git status', 'approve 1')
+  check('approval runs the job and what needs it', t.repo.runs!.length === 1 && t.repo.runs![0].status === 'success' && t.repo.runs![0].jobs.length === 2 && t.repo.deployments!.length === 1)
 }
 
 check('saved repositories survive JSON', (() => { const s = base(); return session(JSON.parse(JSON.stringify(s.repo))).do('git status').code === 0 })())
