@@ -46,7 +46,8 @@ Design: `docs/github-actions/course-design.md` (approved by the owner, with the 
 - **Modules 2 and 3 done:** lessons and tests.
 - **Module 4 done:** `engine/pr.ts` (`gh pr create|list|edit --add-reviewer|merge`), PR box in the lab, task "Face the council".
 - **Module 5 done, runner core:** `engine/actions.ts` (push, pull_request, branch filters, needs, run steps); unsupported keys error loudly. Task "The sleeping sentry".
-- **Next:** Module 6 (events and filters: paths, workflow_dispatch, required checks Pending), then 7 to 13. Check official docs first.
+- **Module 6 done:** tag and path filters, `gh workflow run`, task "The silent sentry". Required checks (Pending) come with Module 10; predict cards are not built.
+- **Next:** Modules 7 to 13. Check official docs first.
 - Known simplifications (say so in the app): no interactive rebase or stash; `log --graph` is not drawn (the tree replaces it); one remote, `origin`; conflict hunks can be grouped slightly differently from real Git.
 
 ## DevOps Mastery module (`src/courses/devops/`)

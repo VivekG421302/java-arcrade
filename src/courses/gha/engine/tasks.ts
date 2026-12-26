@@ -33,7 +33,23 @@ jobs:
       - run: npm test" > .github/workflows/ci.yml`,
 ]
 
+const gate = (branch: string) => `echo "name: Sentry
+on:
+  pull_request:
+    branches: [${branch}]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm test" > .github/workflows/ci.yml`
+const year = (y: number) => `echo "moonLanding = ${y}" > events.txt`
+
 export const TASKS: Task[] = [
+  { id: 'silent', title: 'The silent sentry', goal: 'The pull request for apollo gets no checks. Wake the sentry, fix what it finds, and merge.', hint: 'Look at branches under pull_request. It names the branch the pull request goes into.',
+    setup: [...start, 'echo {} > package.json', 'echo "moonLanding = 1969" > tests/history.test.txt', gate('master'), 'git add .', 'git commit -m "Post a sentry"', 'git push -u origin main', 'git switch -c apollo', year(1968), 'git commit -am "Move the landing"', 'git push -u origin apollo', 'gh pr create'],
+    solution: [gate('main'), 'git commit -am "Wake the sentry"', 'git push', year(1969), 'git commit -am "Fix the year"', 'git push', 'gh pr merge 1 --merge'],
+    done: (r) => r.prs?.[0]?.state === 'merged' && !!r.runs?.some((x) => x.event === 'pull_request' && x.status === 'success' && x.jobs.some((j) => j.log.includes('$ npm test'))) && r.commits[r.origin.branches.main].files['events.txt'] === 'moonLanding = 1969\n' && r.commits[r.origin.branches.main].files['tests/history.test.txt'] === 'moonLanding = 1969\n' },
   { id: 'yaml', title: 'The sleeping sentry', goal: 'The workflow on main is broken. Fix it, commit and push, and get a green run.', hint: 'Read the error in Workflow runs. Look at the line with the job name.',
     setup: [...start, ...sentry, 'git add .', 'git commit -m "Post a sentry"', 'git push -u origin main'],
     solution: [`echo "name: Sentry

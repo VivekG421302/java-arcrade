@@ -195,6 +195,19 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   check('a failed job skips the job that needs it', s.repo.runs?.[0].jobs.map((j) => j.status).join() === 'failure,skipped')
 }
 
+{
+  const on = (f: object) => ({ push: f })
+  check('paths needs one matching file', !matches(on({ paths: ['src/**'] }), 'push', 'main', ['docs/a.md']) && matches(on({ paths: ['src/**'] }), 'push', 'main', ['docs/a.md', 'src/x']))
+  check('paths-ignore skips only if every file is ignored', !matches(on({ 'paths-ignore': ['docs/**'] }), 'push', 'main', ['docs/a.md']) && matches(on({ 'paths-ignore': ['docs/**'] }), 'push', 'main', ['docs/a.md', 'b']))
+  check('**/ also matches the root', matches(on({ paths: ['**/README.md'] }), 'push', 'main', ['README.md']))
+  check('a branches filter ignores tag pushes', !matches(on({ branches: ['main'] }), 'push', 'v1', [], true))
+  check('a tags filter ignores branch pushes', !matches(on({ tags: ['v*'] }), 'push', 'main', ['a']) && matches(on({ tags: ['v*'] }), 'push', 'v1', [], true))
+  const s = base().must('echo "on: workflow_dispatch\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: echo hi" > .github/workflows/m.yml', 'git add .', 'git commit -m m', 'git push')
+  check('push does not start a manual workflow', !s.repo.runs?.length)
+  s.must('gh workflow run m.yml')
+  check('gh workflow run starts it', s.repo.runs?.[0].event === 'workflow_dispatch' && s.repo.runs[0].status === 'success')
+}
+
 check('saved repositories survive JSON', (() => { const s = base(); return session(JSON.parse(JSON.stringify(s.repo))).do('git status').code === 0 })())
 
 console.log(`verify:gha — ${passed} passed, ${failures.length} failed`)

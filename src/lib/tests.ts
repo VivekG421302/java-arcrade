@@ -378,6 +378,13 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('Job B needs job A, and A fails. What happens to B by default?', ['It is skipped', 'It runs anyway', 'It runs twice', 'It restarts A'], 0, 'A needed job must succeed.'),
     { type: 'code', q: 'Fill the key that lists the events.', lang: 'yaml', code: '___:\n  push:\n    branches: [main]', accept: ['on'], why: 'on names the events that start a workflow.' },
   ],
+  6: [
+    mcq('Under pull_request, what does branches: [main] filter on?', ['The branch the request goes into', 'The branch the request comes from', 'Any branch with main in its name', 'The branch you have checked out'], 0, 'It matches the base branch.'),
+    mcq('A push changes only docs/a.md. The filter is paths-ignore: [docs/**]. Does it run?', ['No, every changed file is ignored', 'Yes, ignore filters only warn you', 'Yes, but it skips the first job', 'No, markdown never starts a run'], 0, 'It is skipped only when all changed files match.'),
+    mcq('The only filter is branches: [main]. You push tag v1. What happens?', ['The workflow does not run', 'The workflow runs one time', 'The workflow runs on main', 'The tag push is rejected'], 0, 'No tags filter means tag pushes are not selected.'),
+    mcq('Where must a workflow file be so it can be started by hand?', ['On the default branch', 'On any pushed branch', 'Only on a release tag', 'On your computer only'], 0, 'workflow_dispatch needs the file on the default branch.'),
+    { type: 'code', q: 'Fill the event that allows a manual start.', lang: 'yaml', code: 'on:\n  ___:', accept: ['workflow_dispatch'], why: 'workflow_dispatch adds the Run workflow button.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)

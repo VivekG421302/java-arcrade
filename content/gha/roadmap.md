@@ -244,3 +244,47 @@ Jobs run side by side unless one `needs` another. If the needed job fails, the w
 Indentation gives the structure. Use spaces, never tabs, and put a colon after every key. A file that cannot be read starts no jobs.
 
 > **What is simulated:** the **Timeline lab** runs only a few commands and actions, finishes instantly, and words errors differently from GitHub. Try the task **The sleeping sentry**.
+
+## Module 6: Events and filters
+
+### 1. What wakes a sentry
+
+`on` lists the events a workflow listens for. `push` fires when commits or tags reach GitHub. `pull_request` fires when a pull request is opened, reopened or receives new commits. `workflow_dispatch` is a manual start.
+
+### 2. Branch filters
+
+Under `pull_request`, `branches` means the branch the request goes **into**, not the one it comes from.
+
+```yaml
+name: Gate
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm test
+```
+
+`*` stops at a `/` and `**` does not. A later pattern starting with `!` takes branches back out. One event cannot use both `branches` and `branches-ignore`.
+
+### 3. Path filters
+
+`paths` runs the workflow only if a changed file matches. `paths-ignore` skips it only when every changed file matches. Tag pushes ignore path filters.
+
+> **What to remember:** a workflow skipped by a filter reports nothing. If its check is required, it stays **Pending** and the merge is blocked.
+
+### 4. Tags and branches
+
+With only a `branches` filter, pushing a tag does not start the workflow. With only a `tags` filter, pushing a branch does not.
+
+### 5. Starting by hand
+
+A workflow with `workflow_dispatch` can be started from the website or with `gh workflow run ci.yml`. The file must be on the default branch.
+
+> **Practise:** open the **Timeline lab** and pick **The silent sentry**.

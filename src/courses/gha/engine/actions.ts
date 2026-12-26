@@ -3,7 +3,7 @@ import { parseYaml } from '../../devops/engine/yaml'
 import { short, type Files, type Repo } from './repo'
 
 export interface Job { name: string; status: 'success' | 'failure' | 'skipped'; log: string[] }
-export interface Run { id: number; name: string; event: 'push' | 'pull_request'; branch: string; sha: string; status: 'success' | 'failure'; jobs: Job[]; error?: string }
+export interface Run { id: number; name: string; event: 'push' | 'pull_request' | 'workflow_dispatch'; branch: string; sha: string; status: 'success' | 'failure'; jobs: Job[]; error?: string }
 type Map = Record<string, unknown>
 
 const isMap = (v: unknown): v is Map => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -16,19 +16,29 @@ function keys(o: Map, ok: string[], later: string[], where: string) {
   }
 }
 export const glob = (pattern: string, name: string) =>
-  new RegExp('^' + pattern.split('**').map((p) => p.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')).join('.*') + '$').test(name)
+  new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/|\*\*|\*/g, (m) => (m === '**/' ? '(?:.*/)?' : m === '**' ? '.*' : '[^/]*')) + '$').test(name)
 
-/** Does `on:` select this event? `branch` is the pushed branch, or the base branch of a PR. */
-export function matches(on: unknown, event: Run['event'], branch: string): boolean {
+// Later patterns win, so a ! pattern can take something back out.
+const pick = (patterns: unknown, name: string) =>
+  list(patterns).reduce((hit, p) => (p[0] === '!' ? hit && !glob(p.slice(1), name) : hit || glob(p, name)), false)
+
+/** Does `on:` select this event? `ref` is the pushed branch or tag, or the base branch of a PR. */
+export function matches(on: unknown, event: Run['event'], ref: string, changed: string[] = [], isTag = false): boolean {
   if (!isMap(on)) return list(on).includes(event)
   if (!(event in on)) return false
   const f = on[event]
   if (!isMap(f)) return true
-  keys(f, ['branches', 'branches-ignore'], ['paths', 'paths-ignore', 'tags', 'tags-ignore', 'types'], `on.${event}`)
-  if (f.branches && f['branches-ignore']) bad('you may only define one of `branches` and `branches-ignore` for a single event')
-  if (f['branches-ignore']) return !list(f['branches-ignore']).some((p) => glob(p, branch))
-  // Later patterns win, so a ! pattern can take a branch back out.
-  return f.branches == null || list(f.branches).reduce((hit, p) => (p[0] === '!' ? hit && !glob(p.slice(1), branch) : hit || glob(p, branch)), false)
+  if (event === 'workflow_dispatch') { keys(f, [], ['inputs'], 'on.workflow_dispatch'); return true }
+  keys(f, ['branches', 'branches-ignore', 'paths', 'paths-ignore', ...(event === 'push' ? ['tags', 'tags-ignore'] : [])], ['types'], `on.${event}`)
+  for (const k of ['branches', 'tags', 'paths']) if (f[k] && f[`${k}-ignore`]) bad(`you may only define one of \`${k}\` and \`${k}-ignore\` for a single event`)
+  const [only, other] = isTag ? ['tags', 'branches'] : ['branches', 'tags']
+  if (f[only]) { if (!pick(f[only], ref)) return false }
+  else if (f[`${only}-ignore`]) { if (list(f[`${only}-ignore`]).some((p) => glob(p, ref))) return false }
+  else if (event === 'push' && (f[other] || f[`${other}-ignore`])) return false
+  if (isTag) return true                       // path filters are not evaluated for tags
+  if (f.paths) return changed.some((c) => pick(f.paths, c))
+  if (f['paths-ignore']) return !changed.every((c) => list(f['paths-ignore']).some((p) => glob(p, c)))
+  return true
 }
 
 function script(cmd: string, ws: Files | null, files: Files, log: string[]): boolean {
@@ -84,7 +94,7 @@ function runJobs(doc: Map, files: Files): Job[] {
 }
 
 /** Run every workflow in `files` that listens for the event. */
-export function trigger(r: Repo, event: Run['event'], branch: string, base: string, sha: string, files: Files) {
+export function trigger(r: Repo, event: Run['event'], branch: string, base: string, sha: string, files: Files, changed: string[] = [], isTag = false) {
   for (const path of Object.keys(files).filter((p) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(p)).sort()) {
     const run: Run = { id: (r.runs?.length ?? 0) + 1, name: path, event, branch, sha: short(sha), status: 'success', jobs: [] }
     try {
@@ -94,7 +104,7 @@ export function trigger(r: Repo, event: Run['event'], branch: string, base: stri
       keys(d, ['name', 'on', 'jobs'], ['env', 'permissions', 'concurrency', 'defaults', 'run-name'], 'workflow')
       if (d.name) run.name = String(d.name)
       if (!d.on) bad('on is required')
-      if (!matches(d.on, event, event === 'push' ? branch : base)) continue
+      if (!matches(d.on, event, event === 'pull_request' ? base : branch, changed, isTag)) continue
       run.jobs = runJobs(d, files)
       if (run.jobs.some((j) => j.status === 'failure')) run.status = 'failure'
     } catch (e) {

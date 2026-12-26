@@ -137,7 +137,7 @@ export default function Lab({ onClose }: { onClose: () => void }) {
         {task.done(repo) && <strong className="text-emerald-500">✓ Solved. </strong>}{task.goal}{' '}
         <button className="underline" onClick={() => setHint(!hint)}>Hint</button>{hint && <span className="block text-slate-500">{task.hint}</span>}
       </p>
-      <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, and its error wording differs from GitHub. Nothing touches a real GitHub account.</p>
+      <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, workflow_dispatch (no inputs), branch, tag and path filters using * ** and !, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, and its error wording differs from GitHub. Nothing touches a real GitHub account.</p>
       <div className="mt-3 space-y-4">
         <section aria-label="Branch tree" className="min-w-0">
           <Tree repo={repo} sel={sel} onSel={setSel} />
@@ -181,7 +181,10 @@ export default function Lab({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <div className="space-y-1 rounded-lg bg-slate-100 p-2 text-sm dark:bg-white/5">
-            <strong>Workflow runs</strong>
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="mr-auto">Workflow runs</strong>
+              {Object.keys(filesAt(repo, repo.origin.branches.main ?? null)).filter((p) => p.startsWith('.github/workflows/') && filesAt(repo, repo.origin.branches.main)[p].includes('workflow_dispatch')).map((p) => <button key={p} className={btn} onClick={() => exec(`gh workflow run ${p.split('/').pop()}`)}>Run {p.split('/').pop()}</button>)}
+            </div>
             {!repo.runs?.length && <p className="text-slate-500">None yet. Runs start when you push a commit that holds a workflow file.</p>}
             {[...(repo.runs ?? [])].reverse().slice(0, 6).map((x) => (
               <details key={x.id} open={x.id === repo.runs!.length}>

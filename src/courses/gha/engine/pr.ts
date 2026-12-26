@@ -1,6 +1,6 @@
 // Pretend pull requests. They live on origin, like on github.com.
 import { trigger } from './actions'
-import { ancestors, byTime, fail, makeCommit, mergeBase, mergeFiles, subject, type Repo } from './repo'
+import { ancestors, byTime, changedPaths, fail, makeCommit, mergeBase, mergeFiles, subject, type Repo } from './repo'
 
 export interface PR { id: number; head: string; base: string; title: string; state: 'open' | 'merged'; review: 'none' | 'approved' | 'changes'; note: string }
 
@@ -54,7 +54,8 @@ function merge(r: Repo, p: PR, how: string) {
 /** A small slice of the GitHub CLI: gh pr create | list | edit <n> --add-reviewer keeper | merge <n> */
 export function gh(r: Repo, args: string[]): string {
   const [group, cmd, n, ...rest] = args
-  if (group !== 'pr') fail('only "gh pr" is simulated here')
+  if (group === 'workflow' && cmd === 'run') return dispatch(r, n)
+  if (group !== 'pr') fail('only "gh pr" and "gh workflow run" are simulated here')
   if (cmd === 'create') return create(r)
   if (cmd === 'list') return (r.prs ?? []).map((p) => `#${p.id} ${p.head} → ${p.base} [${p.state}]`).join('\n') || 'no pull requests'
   if (cmd === 'edit' && rest.includes('--add-reviewer')) return review(r, find(r, Number(n)))
@@ -63,13 +64,34 @@ export function gh(r: Repo, args: string[]): string {
 }
 
 /** After a command: fire push events, then pull_request events for new or updated PRs. */
-export function react(before: Repo, r: Repo, pushed: { ref: string; after: string | null }[]) {
-  const branches = pushed.filter((e) => e.after && e.ref.startsWith('refs/heads/')).map((e) => ({ name: e.ref.slice(11), sha: e.after! }))
-  for (const b of branches) trigger(r, 'push', b.name, b.name, b.sha, r.commits[b.sha].files)
+export function react(before: Repo, r: Repo, pushed: { ref: string; before: string | null; after: string | null }[]) {
+  const files = (id: string | null | undefined) => (id ? r.commits[id].files : {})
+  const heads: string[] = []
+  for (const e of pushed) {
+    if (!e.after) continue
+    const isTag = e.ref.startsWith('refs/tags/')
+    const name = e.ref.replace(/^refs\/(heads|tags)\//, '')
+    if (!isTag) heads.push(name)
+    // A new branch is compared with where it left main.
+    const main = r.origin.branches.main
+    const from = e.before ?? (main && main !== e.after ? mergeBase(r, main, e.after) : r.commits[e.after].parents[0])
+    trigger(r, 'push', name, name, e.after, files(e.after), changedPaths(files(from), files(e.after)), isTag)
+  }
   for (const p of r.prs ?? []) {
     const fresh = !before.prs?.some((q) => q.id === p.id)
-    if (p.state !== 'open' || !(fresh || branches.some((b) => b.name === p.head))) continue
-    const tip = r.origin.branches[p.head], m = merged(r, p.base, r.origin.branches[p.base], tip)
-    if (!m.conflicts.length) trigger(r, 'pull_request', p.head, p.base, tip, m.files)
+    if (p.state !== 'open' || !(fresh || heads.includes(p.head))) continue
+    const tip = r.origin.branches[p.head], base = r.origin.branches[p.base], m = merged(r, p.base, base, tip)
+    if (!m.conflicts.length) trigger(r, 'pull_request', p.head, p.base, tip, m.files, changedPaths(files(mergeBase(r, base, tip)), files(tip)))
   }
+}
+
+/** gh workflow run <file>: only works when the file on main listens for workflow_dispatch. */
+function dispatch(r: Repo, file: string) {
+  const sha = r.origin.branches.main ?? fail('main is not on origin yet')
+  const path = `.github/workflows/${file}`
+  const text = r.commits[sha].files[path] ?? fail(`could not find ${path} on main`)
+  const count = r.runs?.length ?? 0
+  const others = Object.entries(r.commits[sha].files).filter(([p]) => !p.startsWith('.github/workflows/'))
+  trigger(r, 'workflow_dispatch', 'main', 'main', sha, { ...Object.fromEntries(others), [path]: text })
+  return (r.runs?.length ?? 0) > count ? `Started ${file} on main` : fail(`${file} does not have a workflow_dispatch trigger`)
 }
