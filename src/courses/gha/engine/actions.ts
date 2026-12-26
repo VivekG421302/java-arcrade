@@ -1,0 +1,106 @@
+// A small slice of GitHub Actions: push and pull_request, jobs with needs, run steps.
+import { parseYaml } from '../../devops/engine/yaml'
+import { short, type Files, type Repo } from './repo'
+
+export interface Job { name: string; status: 'success' | 'failure' | 'skipped'; log: string[] }
+export interface Run { id: number; name: string; event: 'push' | 'pull_request'; branch: string; sha: string; status: 'success' | 'failure'; jobs: Job[]; error?: string }
+type Map = Record<string, unknown>
+
+const isMap = (v: unknown): v is Map => !!v && typeof v === 'object' && !Array.isArray(v)
+const list = (v: unknown): string[] => (v == null ? [] : Array.isArray(v) ? v.map(String) : [String(v)])
+const bad = (m: string): never => { throw new Error(m) }
+function keys(o: Map, ok: string[], later: string[], where: string) {
+  for (const k of Object.keys(o)) {
+    if (later.includes(k)) bad(`'${k}' is valid on GitHub, but not simulated here yet`)
+    if (!ok.includes(k)) bad(`Unexpected value '${k}' in ${where}`)
+  }
+}
+export const glob = (pattern: string, name: string) =>
+  new RegExp('^' + pattern.split('**').map((p) => p.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')).join('.*') + '$').test(name)
+
+/** Does `on:` select this event? `branch` is the pushed branch, or the base branch of a PR. */
+export function matches(on: unknown, event: Run['event'], branch: string): boolean {
+  if (!isMap(on)) return list(on).includes(event)
+  if (!(event in on)) return false
+  const f = on[event]
+  if (!isMap(f)) return true
+  keys(f, ['branches', 'branches-ignore'], ['paths', 'paths-ignore', 'tags', 'tags-ignore', 'types'], `on.${event}`)
+  if (f.branches && f['branches-ignore']) bad('you may only define one of `branches` and `branches-ignore` for a single event')
+  if (f['branches-ignore']) return !list(f['branches-ignore']).some((p) => glob(p, branch))
+  // Later patterns win, so a ! pattern can take a branch back out.
+  return f.branches == null || list(f.branches).reduce((hit, p) => (p[0] === '!' ? hit && !glob(p.slice(1), branch) : hit || glob(p, branch)), false)
+}
+
+function script(cmd: string, ws: Files | null, files: Files, log: string[]): boolean {
+  const [name, ...args] = cmd.split(/\s+/)
+  const text = args.join(' ').replace(/^["']|["']$/g, '')
+  log.push('$ ' + cmd)
+  const no = (m: string) => { log.push(m); return false }
+  if (name === 'echo') log.push(text)
+  else if (name === 'ls') log.push(Object.keys(ws ?? {}).sort().join('\n'))
+  else if (name === 'cat') { if (ws?.[text] == null) return no(`cat: ${text}: No such file or directory`); log.push(ws[text].trimEnd()) }
+  else if (cmd === 'npm test') {
+    if (!ws?.['package.json']) return no('npm error Could not read package.json' + (ws ? '' : ' (did the job check out the code?)'))
+    const data = (files['events.txt'] ?? '').split('\n')
+    const missing = (files['tests/history.test.txt'] ?? '').split('\n').filter((l) => l && !data.includes(l))
+    if (missing.length) return no(missing.map((l) => `✗ expected "${l}" in events.txt`).join('\n'))
+    log.push('✓ all history checks passed')
+  } else return no(`${name}: not simulated here (try echo, cat, ls or npm test)`)
+  return true
+}
+
+function runJobs(doc: Map, files: Files): Job[] {
+  const jobs = isMap(doc.jobs) ? doc.jobs : bad('jobs is required')
+  const done: Record<string, Job> = {}
+  const visit = (id: string, path: string[]): Job => {
+    if (done[id]) return done[id]
+    if (path.includes(id)) bad(`circular dependency in needs: ${[...path, id].join(' → ')}`)
+    const j = jobs[id]
+    if (!isMap(j)) bad(path.length ? `job '${path[path.length - 1]}' needs unknown job '${id}'` : `job '${id}' is empty`)
+    const job = j as Map
+    keys(job, ['name', 'runs-on', 'needs', 'steps'], ['if', 'env', 'strategy', 'permissions', 'outputs', 'environment', 'uses', 'with', 'secrets', 'concurrency', 'timeout-minutes', 'continue-on-error', 'defaults', 'services', 'container'], `jobs.${id}`)
+    if (!job['runs-on']) bad(`jobs.${id}: runs-on is required`)
+    const steps = Array.isArray(job.steps) && job.steps.length ? job.steps : bad(`jobs.${id}: steps is required`)
+    const needs = list(job.needs).map((n) => visit(n, [...path, id]))
+    const out: Job = { name: String(job.name ?? id), status: needs.every((n) => n.status === 'success') ? 'success' : 'skipped', log: [] }
+    let ws: Files | null = null
+    for (const step of steps as unknown[]) {
+      const s = isMap(step) ? step : bad(`jobs.${id}: each step must be a mapping`)
+      keys(s, ['name', 'uses', 'run', 'with'], ['if', 'env', 'id', 'shell', 'continue-on-error', 'timeout-minutes', 'working-directory'], `jobs.${id}.steps`)
+      if (!s.uses === !s.run) bad(`jobs.${id}: a step needs exactly one of uses or run`)
+      if (out.status !== 'success') continue
+      if (s.uses) {
+        const use = String(s.uses)
+        out.log.push(`▶ ${use}`)
+        if (use === 'actions/checkout@v7') ws = files
+        else if (use !== 'actions/setup-node@v7') { out.log.push(`${use}: this action is not simulated here`); out.status = 'failure' }
+      } else for (const line of String(s.run).split('\n').map((l) => l.trim()).filter(Boolean)) {
+        if (!script(line, ws, files, out.log)) { out.log.push('Error: Process completed with exit code 1.'); out.status = 'failure'; break }
+      }
+    }
+    return (done[id] = out)
+  }
+  return Object.keys(jobs).map((id) => visit(id, []))
+}
+
+/** Run every workflow in `files` that listens for the event. */
+export function trigger(r: Repo, event: Run['event'], branch: string, base: string, sha: string, files: Files) {
+  for (const path of Object.keys(files).filter((p) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(p)).sort()) {
+    const run: Run = { id: (r.runs?.length ?? 0) + 1, name: path, event, branch, sha: short(sha), status: 'success', jobs: [] }
+    try {
+      const doc = parseYaml(files[path]) as unknown
+      if (!isMap(doc)) bad('the file is not a workflow mapping')
+      const d = doc as Map
+      keys(d, ['name', 'on', 'jobs'], ['env', 'permissions', 'concurrency', 'defaults', 'run-name'], 'workflow')
+      if (d.name) run.name = String(d.name)
+      if (!d.on) bad('on is required')
+      if (!matches(d.on, event, event === 'push' ? branch : base)) continue
+      run.jobs = runJobs(d, files)
+      if (run.jobs.some((j) => j.status === 'failure')) run.status = 'failure'
+    } catch (e) {
+      run.status = 'failure'
+      run.error = `Invalid workflow file: ${path}\n${(e as Error).message}`
+    }
+    ;(r.runs ??= []).push(run)
+  }
+}

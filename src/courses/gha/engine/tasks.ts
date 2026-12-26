@@ -19,7 +19,34 @@ const demo = [
   'git switch main', ...add('log', 'Another entry'),
 ]
 
+const sentry = [
+  'echo {} > package.json', 'echo "moonLanding = 1969" > tests/history.test.txt',
+  `echo "name: Sentry
+on:
+  push:
+    branches: [main]
+jobs:
+  test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm test" > .github/workflows/ci.yml`,
+]
+
 export const TASKS: Task[] = [
+  { id: 'yaml', title: 'The sleeping sentry', goal: 'The workflow on main is broken. Fix it, commit and push, and get a green run.', hint: 'Read the error in Workflow runs. Look at the line with the job name.',
+    setup: [...start, ...sentry, 'git add .', 'git commit -m "Post a sentry"', 'git push -u origin main'],
+    solution: [`echo "name: Sentry
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm test" > .github/workflows/ci.yml`, 'git commit -am "Fix the sentry"', 'git push'],
+    done: (r) => { const x = r.runs?.[r.runs.length - 1]; return x?.status === 'success' && x.branch === 'main' && x.jobs.some((j) => j.log.includes('$ npm test')) && headFiles(r)['tests/history.test.txt'] === 'moonLanding = 1969\n' } },
   { id: 'pr', title: 'Face the council', goal: 'Open a pull request for apollo, get it approved, merge it, then update your local main.', hint: 'Open it, request a review, finish the TODO line, commit, push, request the review again.',
     setup: [...start, 'git push -u origin main', 'git switch -c apollo', 'echo "apollo11 = TODO" >> events.txt', 'git commit -am "Add Apollo 11"', 'git push -u origin apollo'],
     solution: ['gh pr create', 'gh pr edit 1 --add-reviewer keeper', 'echo "moonLanding = 1969" > events.txt', 'git commit -am "Finish"', 'git push', 'gh pr edit 1 --add-reviewer keeper', 'gh pr merge 1 --squash', 'git switch main', 'git pull'],

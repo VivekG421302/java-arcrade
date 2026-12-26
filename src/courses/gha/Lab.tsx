@@ -137,7 +137,7 @@ export default function Lab({ onClose }: { onClose: () => void }) {
         {task.done(repo) && <strong className="text-emerald-500">✓ Solved. </strong>}{task.goal}{' '}
         <button className="underline" onClick={() => setHint(!hint)}>Hint</button>{hint && <span className="block text-slate-500">{task.hint}</span>}
       </p>
-      <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. Nothing touches a real GitHub account.</p>
+      <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, and its error wording differs from GitHub. Nothing touches a real GitHub account.</p>
       <div className="mt-3 space-y-4">
         <section aria-label="Branch tree" className="min-w-0">
           <Tree repo={repo} sel={sel} onSel={setSel} />
@@ -180,6 +180,17 @@ export default function Lab({ onClose }: { onClose: () => void }) {
               </div>
             ))}
           </div>
+          <div className="space-y-1 rounded-lg bg-slate-100 p-2 text-sm dark:bg-white/5">
+            <strong>Workflow runs</strong>
+            {!repo.runs?.length && <p className="text-slate-500">None yet. Runs start when you push a commit that holds a workflow file.</p>}
+            {[...(repo.runs ?? [])].reverse().slice(0, 6).map((x) => (
+              <details key={x.id} open={x.id === repo.runs!.length}>
+                <summary className="min-h-[44px] cursor-pointer py-3"><span className={x.status === 'success' ? 'text-emerald-500' : 'text-red-500'}>{x.status === 'success' ? '✓' : '✗'}</span> {x.name} · {x.event} · {x.branch} · <span className="font-mono">{x.sha}</span></summary>
+                {x.error && <pre className="whitespace-pre-wrap text-xs text-red-500">{x.error}</pre>}
+                {x.jobs.map((j) => <div key={j.name} className="mb-2"><p>{j.status === 'success' ? '✓' : j.status === 'failure' ? '✗' : '⊘'} job {j.name} ({j.status})</p><pre className="max-h-40 overflow-auto rounded bg-black p-2 text-xs text-slate-200">{j.log.join('\n')}</pre></div>)}
+              </details>
+            ))}
+          </div>
           {others.map((b) => (
             <div key={b} className="flex flex-wrap items-center gap-2">
               <span className="mr-auto font-mono text-sm">{b}</span>
@@ -189,7 +200,7 @@ export default function Lab({ onClose }: { onClose: () => void }) {
           ))}
           {Object.keys(repo.work).sort().map((p) => (
             <label key={p} className="block text-xs text-slate-500">{p}{repo.pending?.conflicts.includes(p) && ' (conflict: edit, then Stage all, then Commit staged)'}
-              <textarea value={repo.work[p]} onChange={(e) => setRepo({ ...repo, work: { ...repo.work, [p]: e.target.value } })} rows={Math.min(8, repo.work[p].split('\n').length + 1)} spellCheck={false} className={field + ' block w-full py-2 font-mono text-sm text-slate-800 dark:text-slate-100'} />
+              <textarea value={repo.work[p]} onChange={(e) => setRepo({ ...repo, work: { ...repo.work, [p]: e.target.value } })} rows={Math.min(14, repo.work[p].split('\n').length + 1)} spellCheck={false} className={field + ' block w-full py-2 font-mono text-sm text-slate-800 dark:text-slate-100'} />
             </label>
           ))}
           <div className="flex flex-wrap gap-2">

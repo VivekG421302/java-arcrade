@@ -25,6 +25,7 @@ export interface Repo {
   work: Files
   pending: Pending | null
   prs?: import('./pr').PR[]
+  runs?: import('./actions').Run[]
   reflog: { id: string; what: string }[]
   clock: number
   author: string

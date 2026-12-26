@@ -1,4 +1,5 @@
 // Pretend pull requests. They live on origin, like on github.com.
+import { trigger } from './actions'
 import { ancestors, byTime, fail, makeCommit, mergeBase, mergeFiles, subject, type Repo } from './repo'
 
 export interface PR { id: number; head: string; base: string; title: string; state: 'open' | 'merged'; review: 'none' | 'approved' | 'changes'; note: string }
@@ -59,4 +60,16 @@ export function gh(r: Repo, args: string[]): string {
   if (cmd === 'edit' && rest.includes('--add-reviewer')) return review(r, find(r, Number(n)))
   if (cmd === 'merge') return merge(r, find(r, Number(n)), rest.find((a) => ['--merge', '--squash', '--rebase'].includes(a)) ?? '--merge')
   return fail(`gh pr ${cmd ?? ''} is not simulated here`)
+}
+
+/** After a command: fire push events, then pull_request events for new or updated PRs. */
+export function react(before: Repo, r: Repo, pushed: { ref: string; after: string | null }[]) {
+  const branches = pushed.filter((e) => e.after && e.ref.startsWith('refs/heads/')).map((e) => ({ name: e.ref.slice(11), sha: e.after! }))
+  for (const b of branches) trigger(r, 'push', b.name, b.name, b.sha, r.commits[b.sha].files)
+  for (const p of r.prs ?? []) {
+    const fresh = !before.prs?.some((q) => q.id === p.id)
+    if (p.state !== 'open' || !(fresh || branches.some((b) => b.name === p.head))) continue
+    const tip = r.origin.branches[p.head], m = merged(r, p.base, r.origin.branches[p.base], tip)
+    if (!m.conflicts.length) trigger(r, 'pull_request', p.head, p.base, tip, m.files)
+  }
 }

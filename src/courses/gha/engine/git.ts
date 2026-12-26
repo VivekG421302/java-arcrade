@@ -1,7 +1,7 @@
 // The `git` commands, plus echo/cat/ls/rm so files can be changed from the terminal.
 import { parse, type SimpleCmd } from '../../devops/engine/parse'
 import { diffLines } from './diff3'
-import { gh } from './pr'
+import { gh, react } from './pr'
 import {
   ancestors, byTime, changedPaths, dirtyPaths, fail, filesAt, GitError, hardReset, headFiles, headId, isAncestor,
   makeCommit, mergeBase, mergeFiles, moveHead, need, resolve, short, subject, switchFiles, type Files, type Pending, type Repo,
@@ -580,6 +580,7 @@ export function run(repo: Repo, line: string): Result {
       const next: Ctx = { r: structuredClone(c.r), out: [], events: [], code: 0 }
       try {
         for (const cmd of item.p.cmds) shell(next, cmd)
+        react(c.r, next.r, next.events)
         c = { r: next.r, out: [...c.out, ...next.out], events: [...c.events, ...next.events], code: next.code }
       } catch (e) {
         if (!(e instanceof GitError)) throw e

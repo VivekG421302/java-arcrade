@@ -371,6 +371,13 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('You merged on GitHub. Why does your local main not show it?', ['You have not pulled from origin yet', 'The merge failed without saying so', 'GitHub removed main from your disk', 'Local branches can never be updated'], 0, 'The merge happened on the server copy.'),
     { type: 'code', q: 'Open a pull request with the GitHub CLI (fill the command).', lang: 'bash', code: 'gh pr ___', accept: ['create'], why: 'gh pr create opens a pull request for the current branch.' },
   ],
+  5: [
+    mcq('Where must workflow files be saved?', ['In .github/workflows/', 'In .github/actions.txt', 'In the root of the repo', 'In a branch named ci'], 0, 'GitHub reads YAML files from that folder.'),
+    mcq('A job fails on npm test because package.json is missing from the machine. What is the likely cause?', ['No checkout step ran before it', 'The job name was too long', 'The push went to origin', 'YAML used spaces, not tabs'], 0, 'A job starts without your code.'),
+    mcq('How do two jobs run by default, with no needs key?', ['Side by side', 'One after other', 'Only the first one', 'Only on a tag'], 0, 'needs is what makes one wait.'),
+    mcq('Job B needs job A, and A fails. What happens to B by default?', ['It is skipped', 'It runs anyway', 'It runs twice', 'It restarts A'], 0, 'A needed job must succeed.'),
+    { type: 'code', q: 'Fill the key that lists the events.', lang: 'yaml', code: '___:\n  push:\n    branches: [main]', accept: ['on'], why: 'on names the events that start a workflow.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)

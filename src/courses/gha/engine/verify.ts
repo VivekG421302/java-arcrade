@@ -2,6 +2,7 @@
 import { merge3 } from './diff3'
 import { run, type Result } from './git'
 import { build, TASKS } from './tasks'
+import { matches, trigger } from './actions'
 import { emptyRepo, headFiles, headId, type Repo } from './repo'
 
 let passed = 0
@@ -176,6 +177,22 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   s.must('gh pr merge 1 --rebase')
   check('rebase and merge makes new commit ids', s.repo.origin.branches.main !== was)
   check('merging on origin leaves local main behind', s.repo.branches.main !== s.repo.origin.branches.main)
+}
+
+{
+  const yaml = (globalThis as unknown as { lessonYaml: string[] }).lessonYaml
+  check('lessons contain workflow YAML', yaml.length > 0)
+  for (const [i, text] of yaml.entries()) {
+    const s = session()
+    trigger(s.repo, 'push', 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': text, 'package.json': '{}' })
+    const x = s.repo.runs?.[0]
+    check(`lesson YAML ${i + 1} runs green`, x?.status === 'success', x?.error)
+  }
+  check('! pattern excludes a branch', !matches({ push: { branches: ['release/**', '!release/old'] } }, 'push', 'release/old'))
+  check('* does not cross a slash', !matches({ push: { branches: ['feature/*'] } }, 'push', 'feature/a/b'))
+  const s = session()
+  trigger(s.repo, 'push', 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': 'on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: npm test\n  b:\n    needs: a\n    runs-on: x\n    steps:\n      - run: echo hi\n' })
+  check('a failed job skips the job that needs it', s.repo.runs?.[0].jobs.map((j) => j.status).join() === 'failure,skipped')
 }
 
 check('saved repositories survive JSON', (() => { const s = base(); return session(JSON.parse(JSON.stringify(s.repo))).do('git status').code === 0 })())

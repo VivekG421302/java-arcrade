@@ -200,3 +200,47 @@ git pull
 ```
 
 > **Practise:** open the **Timeline lab** and pick **Face the council**. The reviewer there is scripted and only looks for unfinished `TODO` lines.
+
+## Module 5: Your first workflow
+
+### 1. A sentry that runs by itself
+
+A `workflow` is a YAML file in `.github/workflows/`. When something happens in the repository, such as a push, GitHub runs it. In the story it is your sentry.
+
+```yaml
+name: Sentry
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm test
+```
+
+To use it in your own repository, save it as `.github/workflows/ci.yml`. Your project needs a `package.json` with a `test` script.
+
+### 2. Events, jobs and steps
+
+`on` says which events start the run. Each entry under `jobs` runs on its own fresh machine, named by `runs-on`. A job's `steps` run in order, and a failing step stops the job.
+
+```diagram
+{"n":"A:!Push:0:0|B:Workflow:0:1|C:Job:0:2|D:Steps:0:3","e":"A>B|B>C|C>D"}
+```
+
+A step either `run`s a shell command or `uses` a ready-made action. The job starts without your code, so `actions/checkout` must fetch it first.
+
+### 3. Jobs that wait
+
+Jobs run side by side unless one `needs` another. If the needed job fails, the waiting job is skipped.
+
+### 4. YAML is strict
+
+Indentation gives the structure. Use spaces, never tabs, and put a colon after every key. A file that cannot be read starts no jobs.
+
+> **What is simulated:** the **Timeline lab** runs only a few commands and actions, finishes instantly, and words errors differently from GitHub. Try the task **The sleeping sentry**.
