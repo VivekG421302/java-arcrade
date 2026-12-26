@@ -66,3 +66,99 @@ git push -u origin timeline/apollo
 ```
 
 `-u` links your branch to the one on `origin`, so later a plain `git push` is enough.
+
+## Module 2: Merge, rebase and conflicts
+
+### 1. Bringing a timeline home
+
+`git merge` brings another branch into the one you are on. If `main` has not moved since the branch began, Git only slides `main` forward. This is a **fast-forward**, and no new commit is made.
+
+```bash
+git switch main
+git merge timeline/apollo
+```
+
+> **Practise:** open the **Timeline lab** with the terminal button at the top and pick the free sandbox.
+
+### 2. Merge commits
+
+If both branches have new commits, Git makes a **merge commit** with two parents. `git merge --no-ff` makes one even when a fast-forward was possible, so the branch stays visible in history.
+
+```diagram
+{"n":"A:Start:0:0|B:main work:0:1|C:apollo work:1:1|D:!Merge:0:2","e":"A>B|A>C|B>D|C>D"}
+```
+
+### 3. Conflicts
+
+A conflict happens when both branches change the same lines differently. Git stops and marks the file.
+
+```text
+<<<<<<< HEAD
+moonLanding = 1969 NASA
+=======
+moonLanding = 1969 July
+>>>>>>> timeline/apollo
+```
+
+Edit the file to what it should say, remove the three marker lines, then `git add` the file and `git commit`. To give up instead, use `git merge --abort`.
+
+> **Practise:** the lab task **Two timelines collide**.
+
+### 4. Rebase
+
+`git rebase main` takes your branch's commits and replays them on top of the latest `main`. The result is a straight line, but the replayed commits are **new commits with new ids**.
+
+```bash
+git switch timeline/gemini
+git rebase main
+```
+
+After a conflict, fix the file, `git add` it, then `git rebase --continue`. Do not rebase commits that other people are already building on. If you rebased a branch you had pushed, `git push --force-with-lease` replaces it only if nobody else added work you have not seen.
+
+### 5. Squash
+
+`git merge --squash` gathers a branch's changes into your files and staging area without committing. Your next `git commit` records them as one ordinary commit with one parent.
+
+## Module 3: Undo safely
+
+### 1. Changes you have not committed
+
+`git restore events.txt` throws away unstaged edits to that file, and they cannot be recovered from history. `git restore --staged events.txt` only takes the file out of the staging area and keeps your edit.
+
+### 2. Revert: the safe undo for shared history
+
+`git revert` adds a new commit that cancels an earlier one. Nothing is removed, so it is safe on `main`.
+
+```bash
+git revert HEAD
+```
+
+To revert a merge commit you must say which parent to keep, usually `git revert -m 1`.
+
+> **Practise:** the lab task **Mend a shared timeline**.
+
+### 3. Reset: moving a branch
+
+`git reset` moves the current branch to another commit. `--soft` keeps the changes staged, the default keeps them as unstaged edits, and `--hard` discards them along with any uncommitted work in tracked files. Use it on commits you have not shared.
+
+### 4. Reflog: finding lost moments
+
+`git reflog` lists where `HEAD` has been on your computer. After a mistaken reset or a deleted branch, find the commit id there and give it a name again, using your own id in place of `abc1234`.
+
+```text
+git reflog
+git branch rescued abc1234
+```
+
+Git removes old unreachable commits in time, so do this soon.
+
+### 5. Tags: sealing a moment
+
+A `tag` is a name that stays on one commit. Releases are usually tags.
+
+```bash
+git tag v1.0
+git push origin v1.0
+```
+
+A plain `git push` does not send this tag, so push it by name.

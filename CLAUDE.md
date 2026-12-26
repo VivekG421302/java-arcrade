@@ -43,7 +43,8 @@ Design: `docs/github-actions/course-design.md` (approved by the owner, with the 
 - **Step 3 (core) done:** sandbox docked in the Workspace split like the IDE (owner request; `LabPanel` in `Workspace.tsx`, no separate route; `Lab.tsx`, tasks in `engine/tasks.ts`, checked by `verify:gha`). Missing from it: reflog ghosts, animations, phone bottom tabs, pull requests.
 - The tree is horizontal by owner request (main in the middle, curved glowing strands above and below, pill labels, pulsing ring on HEAD): original art, no Marvel material. The merge button uses `--no-ff` so strands visibly rejoin.
 - **Owner: do not hand over zips or files; just push to `main`.**
-- **Next:** Modules 2 and 3 lessons and tests, then design steps 5 to 13 (pull requests, workflow runner, Modules 4 to 13).
+- **Modules 2 and 3 done:** lessons and tests.
+- **Next:** design step 5 (pull requests), then the workflow runner and Modules 4 to 13.
 - Known simplifications (say so in the app): no interactive rebase or stash; `log --graph` is not drawn (the tree replaces it); one remote, `origin`; conflict hunks can be grouped slightly differently from real Git.
 
 ## DevOps Mastery module (`src/courses/devops/`)

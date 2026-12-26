@@ -350,6 +350,20 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('You committed but did not push. Who can see the commit on GitHub?', ['Nobody yet', 'Everyone with access', 'Only repository admins', 'Only you, on GitHub'], 0, 'A commit stays on your computer until you push it.'),
     { type: 'code', q: 'Create a new branch and move to it in one command (fill the flag).', lang: 'bash', code: 'git switch ___ timeline/apollo', accept: ['-c', '--create'], why: '-c creates the branch, then switches to it.' },
   ],
+  2: [
+    mcq('main has not moved since you branched. What does a plain git merge of your branch do?', ['Fast-forwards main without a new commit', 'Creates a merge commit with two parents', 'Copies the commits with new ids', 'Stops and reports a conflict'], 0, 'With nothing new on main, Git only slides the name forward.'),
+    mcq('When does a merge conflict happen?', ['Both sides changed the same lines differently', 'Both sides added any commit at all', 'The branch was never pushed anywhere', 'The two branches have different names'], 0, 'Git can combine changes to separate places by itself.'),
+    mcq('What does git rebase main do to your branch commits?', ['Replays them on main as new commits', 'Moves them unchanged, keeping their ids', 'Joins them to main with a merge commit', 'Deletes them and keeps the files only'], 0, 'The replayed commits have a new parent, so they get new ids.'),
+    mcq('You fixed a conflicted file during a merge. What comes next?', ['git add the file, then git commit', 'git push, then git merge once more', 'git reset --hard, then git commit', 'git switch to the other branch'], 0, 'git add marks the conflict as resolved.'),
+    { type: 'code', q: 'Give up a conflicted merge (fill the flag).', lang: 'bash', code: 'git merge ___', accept: ['--abort'], why: '--abort returns you to the state before the merge.' },
+  ],
+  3: [
+    mcq('A bad commit is already on the shared main branch. What is the safe fix?', ['git revert, which adds a cancelling commit', 'git reset --hard, then a forced push', 'Delete main and create it once more', 'git restore on every changed file'], 0, 'Revert keeps history, so nobody else is broken.'),
+    mcq('What does git reset --soft HEAD~1 keep?', ['The last commit changes, still staged', 'The last commit, still on the branch', 'Nothing from the last commit at all', 'Only the message of the last commit'], 0, 'The branch moves back and the changes stay in the staging area.'),
+    mcq('You deleted a branch by mistake. Where can you find its last commit id?', ['In git reflog on your computer', 'In git status on your computer', 'In git diff on your computer', 'Nowhere, the commit is destroyed'], 0, 'The reflog records where HEAD has been.'),
+    mcq('How does a tag differ from a branch?', ['It stays put when you make new commits', 'It moves forward with each new commit', 'It holds a second copy of the files', 'It can exist only on the server side'], 0, 'A tag marks one moment.'),
+    { type: 'code', q: 'Undo the latest commit by adding a new one (fill the command).', lang: 'bash', code: 'git ___ HEAD', accept: ['revert'], why: 'revert creates the opposite change as a new commit.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)
