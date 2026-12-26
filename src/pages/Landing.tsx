@@ -53,7 +53,6 @@ export default function Landing() {
         ))}
       </ul>
       {meta.id === 'gha' && <button type="button" onClick={() => ide.openFor(null)} className="mt-8 flex min-h-[44px] w-full items-center justify-between rounded-xl bg-emerald-500/15 px-4 py-3 font-medium hover:text-emerald-500"><span>Open the Timeline lab beside your lessons</span><span aria-hidden>→</span></button>}
-      <Link to="/devops" className="mt-8 flex min-h-[44px] items-baseline justify-between rounded-xl bg-slate-100 px-4 py-3 hover:text-sky-500 dark:bg-white/5"><span className="font-medium">New: Deployment &amp; DevOps Mastery</span><span className="text-sm text-slate-400">Stage 1 of 8 is live</span></Link>
     </div>
   )
 }

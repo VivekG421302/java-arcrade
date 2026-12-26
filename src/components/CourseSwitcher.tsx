@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Check, ChevronDown } from 'lucide-react'
 import { COURSE_IDS, COURSE_META, COURSES, type CourseId } from '../lib/content'
 import { useCourse } from '../hooks/useCourse'
-import { CONTENT_COURSES, MODULES } from '../courses/registry'
+import { CONTENT_COURSES, MODULES, courseHome } from '../courses/registry'
 import { tip } from '../lib/shortcuts'
 
 const counts = (c: CourseId, d: (typeof COURSES)[CourseId]) =>
@@ -15,7 +15,7 @@ function useSwitch() {
   const nav = useNavigate()
   const { pathname } = useLocation()
   const module = MODULES.find((m) => pathname === m.path || pathname.startsWith(`${m.path}/`))
-  return { course, module, nav, pick: (c: CourseId) => { if (c !== course || module) { setCourse(c); nav('/') } } }
+  return { course, module, nav, pick: (c: CourseId) => { if (c !== course || module) { setCourse(c); nav(courseHome(c)) } } }
 }
 
 /** Course selector for the middle of the top bar. */

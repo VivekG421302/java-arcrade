@@ -71,7 +71,7 @@ export default function LabPage() {
   return (
     <div className="flex h-[100dvh] flex-col bg-white text-slate-900 dark:bg-[var(--app-bg,#0f1115)] dark:text-slate-100">
       <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2 dark:border-white/10">
-        <Link to="/" aria-label="Back to the MuleSoft course" data-tip="Back to the course" data-tip-start="" className="grid h-11 w-11 place-items-center rounded-md hover:bg-slate-100 dark:hover:bg-white/10"><ArrowLeft size={18} aria-hidden /></Link>
+        <Link to="/course/mulesoft" aria-label="Back to the MuleSoft course" data-tip="Back to the course" data-tip-start="" className="grid h-11 w-11 place-items-center rounded-md hover:bg-slate-100 dark:hover:bg-white/10"><ArrowLeft size={18} aria-hidden /></Link>
         <FlaskConical size={18} className="text-sky-500" aria-hidden /><h1 className="text-base font-bold">Mule Lab</h1>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${chip.c}`} role="status" ref={chipEl}>{chip.t}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">

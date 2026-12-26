@@ -1,3 +1,4 @@
+import { courseHome } from '../courses/registry'
 import { ArrowLeft } from 'lucide-react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { useCourse } from '../hooks/useCourse'
@@ -11,7 +12,7 @@ export default function TestView() {
   const unit = meta.unit
   const { statusOf } = useProgress()
   const phase = PHASES.find((p) => p.id === Number(id))
-  if (!phase || statusOf(phase.id) === 'locked') return <Navigate to="/" replace />
+  if (!phase || statusOf(phase.id) === 'locked') return <Navigate to={courseHome(meta.id)} replace />
   return (
     <div>
       <Link to={`/phase/${phase.id}`} className="inline-flex items-center gap-1 text-sm text-sky-500"><ArrowLeft size={14} aria-hidden /> Back to {unit} {phase.id}</Link>

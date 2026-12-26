@@ -48,8 +48,9 @@ const num = (k: string, d: number) => { const v = Number(get(k)); return v > 0 ?
 export function IdeProvider({ children }: { children: ReactNode }) {
   const { data, meta, course } = useCourse()
   const [openSaved, setOpen] = usePersisted('ide:open', false)
-  const onDevops = useLocation().pathname.startsWith('/devops')   // the DevOps playground is its own terminal, so the code IDE stays out of the way
-  const open = openSaved && meta.ide && !onDevops   // a course without a runnable IDE never shows it, but the saved choice is kept for the others
+  const { pathname } = useLocation()
+  // no code IDE on the start page, nor on DevOps (the playground is its own terminal)
+  const open = openSaved && meta.ide && pathname !== '/' && !pathname.startsWith('/devops')   // a course without a runnable IDE never shows it, but the saved choice is kept for the others
   const [qn, setQn] = usePersisted<number | null>('ide:qn', null)
   const [exId, setExId] = usePersisted<string | null>('ide:ex', null)
   const [hidden, setHidden] = usePersisted('ide:hidden', false)

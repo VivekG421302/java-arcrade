@@ -22,7 +22,7 @@ class Boundary extends Component<{ children: ReactNode }, { error: Error | null 
         <div className="mt-5 flex flex-wrap gap-3">
           <button type="button" onClick={() => window.location.reload()} className={`${btn} bg-sky-600 text-white hover:bg-sky-500`}>Reload the page</button>
           <button type="button" onClick={reset} className={`${btn} bg-slate-200 text-slate-900 hover:bg-slate-300 dark:bg-white/10 dark:text-slate-100`}>Reset Mule Lab data and reload</button>
-          <a href="/" className={`${btn} text-slate-700 underline dark:text-slate-300`}>Back to the course</a>
+          <a href="/course/mulesoft" className={`${btn} text-slate-700 underline dark:text-slate-300`}>Back to the course</a>
         </div>
       </main>
     )

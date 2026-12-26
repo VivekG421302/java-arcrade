@@ -1,10 +1,11 @@
-import { CheckCircle2, ChevronDown, ChevronRight, Coffee, Flame, ListTree, Lock, LogIn, LogOut, Menu, RefreshCw, SlidersHorizontal, SquareTerminal, X } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, Coffee, Flame, House, ListTree, Lock, LogIn, LogOut, Menu, RefreshCw, SlidersHorizontal, SquareTerminal, X } from 'lucide-react'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { COURSE_IDS } from '../lib/content'
 import { useCourse } from '../hooks/useCourse'
 import CourseSwitcher from './CourseSwitcher'
+import { courseHome } from '../courses/registry'
 import { useAuth } from '../hooks/useAuth'
 import { useProgress } from '../hooks/useProgress'
 import { useIde } from '../hooks/useIde'
@@ -18,7 +19,7 @@ const CHANGE = 'reminder-change'
 const PrintCourse = lazy(() => import('./PrintCourse'))
 
 /** Always mounted (settings menu is collapsed): runs the in-app noon check and registers server push. */
-function ReminderEngine() {
+export function ReminderEngine() {
   const { user } = useAuth()
   const { current } = useProgress()
   const { meta } = useCourse()
@@ -48,7 +49,7 @@ const link = 'flex min-h-[44px] items-center gap-2 border-l-2 px-4 py-2 text-sm'
 const active = 'border-sky-500 bg-sky-500/10 font-medium text-sky-600 dark:text-sky-400'
 const idle = 'border-transparent hover:bg-slate-200/70 dark:hover:bg-white/5'
 
-function AuthModal({ onClose }: { onClose: () => void }) {
+export function AuthModal({ onClose }: { onClose: () => void }) {
   const { signIn, signUp } = useAuth()
   const [mode, setMode] = useState<'in' | 'up'>('in')
   const [f, setF] = useState({ email: '', password: '', name: '' })
@@ -78,10 +79,25 @@ function AuthModal({ onClose }: { onClose: () => void }) {
   )
 }
 
-function TopBar({ onMenu, menuOpen, onToc, tocAvailable }: { onMenu: () => void; menuOpen: boolean; onToc: () => void; tocAvailable: boolean }) {
-  const narrow = useMedia(NARROW)
+/** Account, streak and reminder rows shown inside the settings dialog. */
+export function SettingsExtras({ onClose, onSignIn }: { onClose: () => void; onSignIn: () => void }) {
   const { user, enabled, signOut } = useAuth()
   const { streak } = useProgress()
+  return (
+    <div className="space-y-1">
+      <p className="flex min-h-[44px] items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><Flame size={16} aria-hidden /> Day streak: <strong>{streak}</strong></p>
+      <ReminderRow />
+      {user ? (
+        <button type="button" onClick={() => { onClose(); void signOut() }} className="flex min-h-[44px] w-full items-center gap-3 rounded-md text-left text-sm hover:bg-slate-100 dark:hover:bg-white/10"><LogOut size={18} aria-hidden /> Sign out</button>
+      ) : enabled ? (
+        <button type="button" onClick={onSignIn} className="flex min-h-[44px] w-full items-center gap-3 rounded-md text-left text-sm hover:bg-slate-100 dark:hover:bg-white/10"><LogIn size={18} aria-hidden /> Sign in to sync your progress</button>
+      ) : null}
+    </div>
+  )
+}
+
+function TopBar({ onMenu, menuOpen, onToc, tocAvailable }: { onMenu: () => void; menuOpen: boolean; onToc: () => void; tocAvailable: boolean }) {
+  const narrow = useMedia(NARROW)
   const ide = useIde()
   const { meta } = useCourse()
   const [modal, setModal] = useState(false)
@@ -101,15 +117,7 @@ function TopBar({ onMenu, menuOpen, onToc, tocAvailable }: { onMenu: () => void;
       {settings && (
         <SettingsDialog onClose={() => setSettings(false)} onPrintCourse={() => { setSettings(false); setPrint(true) }}
           extras={(
-            <div className="space-y-1">
-              <p className="flex min-h-[44px] items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><Flame size={16} aria-hidden /> Day streak: <strong>{streak}</strong></p>
-              <ReminderRow />
-              {user ? (
-                <button type="button" onClick={() => { setSettings(false); void signOut() }} className="flex min-h-[44px] w-full items-center gap-3 rounded-md text-left text-sm hover:bg-slate-100 dark:hover:bg-white/10"><LogOut size={18} aria-hidden /> Sign out</button>
-              ) : enabled ? (
-                <button type="button" onClick={() => { setSettings(false); setModal(true) }} className="flex min-h-[44px] w-full items-center gap-3 rounded-md text-left text-sm hover:bg-slate-100 dark:hover:bg-white/10"><LogIn size={18} aria-hidden /> Sign in to sync your progress</button>
-              ) : null}
-            </div>
+            <SettingsExtras onClose={() => setSettings(false)} onSignIn={() => { setSettings(false); setModal(true) }} />
           )} />
       )}
       {modal && <AuthModal onClose={() => setModal(false)} />}
@@ -135,6 +143,7 @@ function Sidebar({ open, overlay, onClose }: { open: boolean; overlay: boolean; 
   const heading = 'px-4 pb-1 pt-5 text-xs font-semibold uppercase tracking-wider text-slate-500'
   const nav = (
         <nav aria-label="Primary" onClick={(e) => { if (overlay && (e.target as Element).closest('a')) onClose() }}>
+          <NavLink to={courseHome(meta.id)} className={({ isActive }) => `${link} ${isActive ? active : idle}`}><House size={16} aria-hidden className="shrink-0" /> Course home</NavLink>
           <h2 className={heading}>Part 1 · Roadmap</h2>
           {PHASES.map((p) => {
             const st = statusOf(p.id)
@@ -201,7 +210,7 @@ function Sidebar({ open, overlay, onClose }: { open: boolean; overlay: boolean; 
           {meta.id === 'mulesoft' && (
           <>
           <h2 className={heading}>Part 6 · Hands-on</h2>
-          <NavLink to="/lab" className={({ isActive }) => `${link} ${isActive ? active : idle}`}>Mule Lab (9 labs)</NavLink>
+          <NavLink to="/lab" className={({ isActive }) => `${link} ${isActive ? active : idle}`}>Mule Lab</NavLink>
           </>
           )}
 
@@ -248,6 +257,28 @@ function TOC({ onClose }: { onClose: () => void }) {
   )
 }
 
+export function SiteFooter({ className }: { className: string }) {
+  return (
+    <footer className={`pb-6 ${className}`}>
+      <div className="mx-auto max-w-[760px] border-t border-slate-200 pt-5 dark:border-white/10">
+        <a
+          href="https://vivek-gupta-dev.vercel.app"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group -mx-2 flex flex-col items-center justify-between gap-3 rounded-xl px-2 py-1.5 text-xs text-slate-500 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/5 sm:flex-row"
+        >
+          <span>
+            Created by <span className="text-shine font-medium" data-text="VivekG">VivekG</span>
+          </span>
+          <span className="rounded-lg border border-amber-500 bg-white px-3 py-1.5 font-medium text-amber-600 transition-colors group-hover:bg-amber-500 group-hover:text-slate-900 dark:bg-[var(--app-bg,#0f1115)] dark:text-amber-500">
+            Reach out
+          </span>
+        </a>
+      </div>
+    </footer>
+  )
+}
+
 export default function Layout() {
   const [docked, setDocked] = usePersisted('ui:sidebar', false)   // remembered open/closed state of the docked sidebar
   const [pop, setPop] = useState(false)                             // overlay menu is always closed on load
@@ -276,8 +307,9 @@ export default function Layout() {
     const h = (e: KeyboardEvent) => {
       if (!matches(e, 'course')) return
       e.preventDefault()
-      setCourse(COURSE_IDS[(COURSE_IDS.indexOf(course) + 1) % COURSE_IDS.length])
-      nav('/')
+      const next = COURSE_IDS[(COURSE_IDS.indexOf(course) + 1) % COURSE_IDS.length]
+      setCourse(next)
+      nav(courseHome(next))
     }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
@@ -310,23 +342,7 @@ export default function Layout() {
               <Suspense fallback={<p className="py-8 text-slate-500" role="status">Loading…</p>}><Outlet /></Suspense>
             </div>
           </main>
-          <footer className={`pb-6 ${ide.open ? 'px-5' : 'px-5 md:px-10'}`}>
-            <div className="mx-auto max-w-[760px] border-t border-slate-200 pt-5 dark:border-white/10">
-              <a
-                href="https://vivek-gupta-dev.vercel.app"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group -mx-2 flex flex-col items-center justify-between gap-3 rounded-xl px-2 py-1.5 text-xs text-slate-500 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/5 sm:flex-row"
-              >
-                <span>
-                  Created by <span className="text-shine font-medium" data-text="VivekG">VivekG</span>
-                </span>
-                <span className="rounded-lg border border-amber-500 bg-white px-3 py-1.5 font-medium text-amber-600 transition-colors group-hover:bg-amber-500 group-hover:text-slate-900 dark:bg-[var(--app-bg,#0f1115)] dark:text-amber-500">
-                  Reach out
-                </span>
-              </a>
-            </div>
-          </footer>
+          <SiteFooter className={ide.open ? 'px-5' : 'px-5 md:px-10'} />
         </div>
       </div>
       {toc && onPhase && <TOC onClose={() => setToc(false)} />}

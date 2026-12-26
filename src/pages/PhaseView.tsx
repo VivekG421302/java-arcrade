@@ -1,3 +1,4 @@
+import { courseHome } from '../courses/registry'
 import { Check, Lock } from 'lucide-react'
 import { Fragment, useEffect } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
@@ -19,7 +20,7 @@ export default function PhaseView() {
   const { statusOf, row, readPct, isRead, toggleRead } = useProgress()
   const phase = PHASES.find((p) => p.id === Number(id))
   useEffect(() => { if (hash) setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView(), 50) }, [hash, id])
-  if (!phase) return <Navigate to="/" replace />
+  if (!phase) return <Navigate to={courseHome(meta.id)} replace />
   const st = statusOf(phase.id)
   if (st === 'locked')
     return (
