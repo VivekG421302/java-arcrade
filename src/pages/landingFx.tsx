@@ -70,16 +70,18 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
     // feature cards: each pins, then shrinks and dims as the next one slides over it
     const cards = [...root.querySelectorAll<HTMLElement>('.stack')]
     const pile = () => {
-      // a card taller than the screen gets a negative top, so its lower half is seen before it pins
-      const tops = cards.map((c, i) => Math.min(40 + i * 22, innerHeight - c.offsetHeight - 16))
-      cards.forEach((c, i) => { c.style.top = `${tops[i]}px` })
+      // equal heights and one shared base keep every covered card's top edge showing, even on a short window
+      cards.forEach((c) => { c.style.minHeight = '' })
+      const tall = Math.max(0, ...cards.map((c) => c.offsetHeight)), step = 22
+      const base = Math.min(40, innerHeight - tall - 16 - step * (cards.length - 1))
+      cards.forEach((c, i) => { c.style.minHeight = `${tall}px`; c.style.top = `${base + i * step}px` })
       if (still()) return
       let depth = 0   // how many cards are lying on this one, counted from the last card up
       for (let i = cards.length - 2; i >= 0; i--) {
-        const gap = tops[i + 1] - tops[i], travel = Math.max(1, cards[i].offsetHeight - gap)
-        depth += Math.min(1, Math.max(0, (tops[i] + cards[i].offsetHeight - cards[i + 1].getBoundingClientRect().top) / travel))
-        cards[i].style.scale = `${1 - depth * 0.06}`
-        cards[i].style.filter = depth ? `brightness(${1 - depth * 0.14})` : ''
+        const top = base + i * step
+        depth += Math.min(1, Math.max(0, (top + tall - cards[i + 1].getBoundingClientRect().top) / Math.max(1, tall - step)))
+        cards[i].style.scale = `${1 - depth * 0.045}`
+        cards[i].style.setProperty('--fade', `${1 - 0.55 ** depth}`)
       }
     }
     const onScroll = () => {
@@ -106,7 +108,7 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
       if (e.pointerType !== 'mouse') return
       const dx = x / r.width - 0.5, dy = y / r.height - 0.5
       if (el.classList.contains('btn')) el.style.translate = `${dx * 12}px ${dy * 10}px`
-      else el.style.rotate = `${-dy} ${dx} 0 7deg`
+      else if (!el.classList.contains('stack')) el.style.rotate = `${-dy} ${dx} 0 7deg`
       pulled = el
     }
     root.addEventListener('pointermove', aim); root.addEventListener('pointerdown', aim)

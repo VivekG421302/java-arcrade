@@ -70,7 +70,7 @@ const STEPS = [['Pick a course', 'Start where you need to.'], ['Read and run', '
 function Shot({ name, alt }: { name: string; alt: string }) {
   const cls = 'w-full transition duration-700 motion-safe:group-hover:scale-110'
   return (
-    <span className="block overflow-hidden rounded-xl ring-1 ring-slate-300/70 dark:ring-white/10">
+    <span className="mx-auto block max-w-[calc((100vh-220px)*1.6)] overflow-hidden rounded-xl ring-1 ring-slate-300/70 dark:ring-white/10">
       <img src={`/landing/${name}-light.webp`} alt={alt} width={1280} height={800} loading="lazy" className={`${cls} dark:hidden`} />
       <img src={`/landing/${name}-dark.webp`} alt={alt} width={1280} height={800} loading="lazy" className={`${cls} hidden dark:block`} />
     </span>
