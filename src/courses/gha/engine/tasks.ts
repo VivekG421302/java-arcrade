@@ -45,7 +45,33 @@ jobs:
       - run: npm test" > .github/workflows/ci.yml`
 const year = (y: number) => `echo "moonLanding = ${y}" > events.txt`
 
+const rota = (versions: string, extra = '') => `echo "name: Rota
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ${versions}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: \${{ matrix.node }}
+      - run: npm test${extra}" > .github/workflows/ci.yml`
+const report = `
+  report:
+    needs: test
+    if: \${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo Tests ended with \${{ needs.test.result }}`
+
 export const TASKS: Task[] = [
+  { id: 'rota', title: 'The watch rota', goal: 'This project no longer supports Node 20. Get a green run that tests Node 22 and 24, and add a job called report that runs after test even when test fails.', hint: 'Change the matrix list. report needs test, and if: with always().',
+    setup: [...start, `echo '{"engines":{"node":">=22"}}' > package.json`, rota('[20, 22, 24]'), 'git add .', 'git commit -m "Set the rota"', 'git push -u origin main'],
+    solution: [rota('[22, 24]', report), 'git commit -am "Fix the rota"', 'git push'],
+    done: (r) => { const x = r.runs?.[r.runs.length - 1]; const wf = headFiles(r)['.github/workflows/ci.yml'] ?? ''; return x?.status === 'success' && ['test (22)', 'test (24)'].every((n) => x.jobs.some((j) => j.name === n)) && x.jobs.some((j) => j.name === 'report' && !!j.needs?.includes('test')) && /always\(\)/.test(wf) } },
   { id: 'silent', title: 'The silent sentry', goal: 'The pull request for apollo gets no checks. Wake the sentry, fix what it finds, and merge.', hint: 'Look at branches under pull_request. It names the branch the pull request goes into.',
     setup: [...start, 'echo {} > package.json', 'echo "moonLanding = 1969" > tests/history.test.txt', gate('master'), 'git add .', 'git commit -m "Post a sentry"', 'git push -u origin main', 'git switch -c apollo', year(1968), 'git commit -am "Move the landing"', 'git push -u origin apollo', 'gh pr create'],
     solution: [gate('main'), 'git commit -am "Wake the sentry"', 'git push', year(1969), 'git commit -am "Fix the year"', 'git push', 'gh pr merge 1 --merge'],

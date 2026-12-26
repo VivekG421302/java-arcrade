@@ -288,3 +288,58 @@ With only a `branches` filter, pushing a tag does not start the workflow. With o
 A workflow with `workflow_dispatch` can be started from the website or with `gh workflow run ci.yml`. The file must be on the default branch.
 
 > **Practise:** open the **Timeline lab** and pick **The silent sentry**.
+
+## Module 7: Job graph and matrix
+
+### 1. One job, many versions
+
+A `matrix` runs the same job once for every value in a list. Two lists give every combination.
+
+```yaml
+name: Rota
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+  report:
+    needs: test
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo Tests ended with ${{ needs.test.result }}
+```
+
+`exclude` removes combinations and `include` adds values or extra jobs.
+
+### 2. Fail fast
+
+By default, one failing matrix job cancels the ones still queued or running. Set `fail-fast: false` to let them all finish.
+
+> **What is simulated:** the lab runs matrix jobs one after another. GitHub usually runs them side by side, so which ones get cancelled can differ.
+
+### 3. Conditions
+
+A job or step with `if:` runs only when the condition is true. Without a status function, everything before it must also have succeeded. `failure()` runs after a failure, and `always()` runs either way.
+
+### 4. Passing a value on
+
+Each job starts fresh, so hand values over as outputs.
+
+```text
+steps:
+  - id: pick
+    run: echo "year=1969" >> "$GITHUB_OUTPUT"
+```
+
+The job lists it under `outputs:`, and a job that `needs` it reads `needs.<job>.outputs.year`.
+
+> **Practise:** open the **Timeline lab** and pick **The watch rota**.

@@ -137,7 +137,7 @@ export default function Lab({ onClose }: { onClose: () => void }) {
         {task.done(repo) && <strong className="text-emerald-500">✓ Solved. </strong>}{task.goal}{' '}
         <button className="underline" onClick={() => setHint(!hint)}>Hint</button>{hint && <span className="block text-slate-500">{task.hint}</span>}
       </p>
-      <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, workflow_dispatch (no inputs), branch, tag and path filters using * ** and !, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, and its error wording differs from GitHub. Nothing touches a real GitHub account.</p>
+      <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, workflow_dispatch (no inputs), branch, tag and path filters using * ** and !, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, matrix, if and job outputs, runs matrix jobs one after another, and its error wording differs from GitHub. Nothing touches a real GitHub account.</p>
       <div className="mt-3 space-y-4">
         <section aria-label="Branch tree" className="min-w-0">
           <Tree repo={repo} sel={sel} onSel={setSel} />
@@ -190,7 +190,7 @@ export default function Lab({ onClose }: { onClose: () => void }) {
               <details key={x.id} open={x.id === repo.runs!.length}>
                 <summary className="min-h-[44px] cursor-pointer py-3"><span className={x.status === 'success' ? 'text-emerald-500' : 'text-red-500'}>{x.status === 'success' ? '✓' : '✗'}</span> {x.name} · {x.event} · {x.branch} · <span className="font-mono">{x.sha}</span></summary>
                 {x.error && <pre className="whitespace-pre-wrap text-xs text-red-500">{x.error}</pre>}
-                {x.jobs.map((j) => <div key={j.name} className="mb-2"><p>{j.status === 'success' ? '✓' : j.status === 'failure' ? '✗' : '⊘'} job {j.name} ({j.status})</p><pre className="max-h-40 overflow-auto rounded bg-black p-2 text-xs text-slate-200">{j.log.join('\n')}</pre></div>)}
+                {x.jobs.map((j) => <div key={j.name} className="mb-2"><p>{j.status === 'success' ? '✓' : j.status === 'failure' ? '✗' : '⊘'} job {j.name} ({j.status}){!!j.needs?.length && <span className="text-slate-500"> · needs {j.needs.join(', ')}</span>}</p><pre className="max-h-40 overflow-auto rounded bg-black p-2 text-xs text-slate-200">{j.log.join('\n')}</pre></div>)}
               </details>
             ))}
           </div>

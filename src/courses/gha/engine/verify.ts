@@ -2,7 +2,7 @@
 import { merge3 } from './diff3'
 import { run, type Result } from './git'
 import { build, TASKS } from './tasks'
-import { matches, trigger } from './actions'
+import { expand, matches, trigger } from './actions'
 import { emptyRepo, headFiles, headId, type Repo } from './repo'
 
 let passed = 0
@@ -206,6 +206,18 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   check('push does not start a manual workflow', !s.repo.runs?.length)
   s.must('gh workflow run m.yml')
   check('gh workflow run starts it', s.repo.runs?.[0].event === 'workflow_dispatch' && s.repo.runs[0].status === 'success')
+}
+
+{
+  check('matrix combines lists', expand({ a: [1, 2], b: [3, 4] }).length === 4)
+  check('exclude then include', JSON.stringify(expand({ a: [1, 2], exclude: [{ a: 1 }], include: [{ a: 2, x: 'y' }, { a: 9 }] })) === '[{"a":2,"x":"y"},{"a":9}]')
+  const job = (s: string) => { const t = session(); trigger(t.repo, 'push', 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': s }); return t.repo.runs![0] }
+  const m = 'on: push\njobs:\n  t:\n    runs-on: x\n    strategy:\n      matrix:\n        v: [1, 2]\n    steps:\n      - run: false\n'
+  check('fail-fast cancels the other legs', job(m).jobs.map((j) => j.status).join() === 'failure,cancelled')
+  const o = job("on: push\njobs:\n  a:\n    runs-on: x\n    outputs:\n      y: ${{ steps.s.outputs.y }}\n    steps:\n      - id: s\n        run: echo \"y=1969\" >> $GITHUB_OUTPUT\n  b:\n    needs: a\n    runs-on: x\n    steps:\n      - run: echo ${{ needs.a.outputs.y }}\n")
+  check('a job output reaches the next job', !!o.jobs[1]?.log.includes('1969'), o.error)
+  const f = job("on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: false\n  b:\n    needs: a\n    if: failure()\n    runs-on: x\n    steps:\n      - run: echo alarm\n  c:\n    needs: a\n    if: github.ref_name == 'main'\n    runs-on: x\n    steps:\n      - run: echo no\n")
+  check('failure() runs, a plain condition is skipped', f.jobs.map((j) => j.status).join() === 'failure,success,skipped', f.error)
 }
 
 check('saved repositories survive JSON', (() => { const s = base(); return session(JSON.parse(JSON.stringify(s.repo))).do('git status').code === 0 })())

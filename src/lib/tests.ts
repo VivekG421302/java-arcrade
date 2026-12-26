@@ -385,6 +385,13 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('Where must a workflow file be so it can be started by hand?', ['On the default branch', 'On any pushed branch', 'Only on a release tag', 'On your computer only'], 0, 'workflow_dispatch needs the file on the default branch.'),
     { type: 'code', q: 'Fill the event that allows a manual start.', lang: 'yaml', code: 'on:\n  ___:', accept: ['workflow_dispatch'], why: 'workflow_dispatch adds the Run workflow button.' },
   ],
+  7: [
+    mcq('A matrix has os with 2 values and node with 3. How many jobs run?', ['6 jobs', '5 jobs', '3 jobs', '2 jobs'], 0, 'Every value of one list is paired with every value of the other.'),
+    mcq('What does fail-fast do by default when one matrix job fails?', ['Cancels the remaining matrix jobs', 'Retries the job that just failed', 'Marks the whole run as passing', 'Waits for someone to approve it'], 0, 'fail-fast is on unless you set it to false.'),
+    mcq('Which condition lets a report job run whether tests pass or fail?', ['always()', 'success()', 'failure()', 'matrix()'], 0, 'always() is true in both cases.'),
+    mcq('How does a job get a value made by an earlier job?', ['Through needs and job outputs', 'Through a shared shell variable', 'Through the same local folder', 'Through the commit message'], 0, 'Jobs do not share a machine.'),
+    { type: 'code', q: 'Fill the key that makes this job wait for test.', lang: 'yaml', code: 'report:\n  ___: test', accept: ['needs'], why: 'needs sets the order between jobs.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)
