@@ -174,7 +174,9 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   check('a PR needs a pushed branch', s.do('gh pr create').out.includes('push the branch first'))
   s.must('git push -u origin alt', 'gh pr create')
   const was = s.repo.branches.alt
+  s.must('echo "on:\n  push:\n    branches: [main]\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: echo hi" > .github/workflows/p.yml', 'git add .', 'git commit -m w', 'git push')
   s.must('gh pr merge 1 --rebase')
+  check('merging a pull request triggers push on main', !!s.repo.runs?.some((x) => x.event === 'push' && x.branch === 'main'))
   check('rebase and merge makes new commit ids', s.repo.origin.branches.main !== was)
   check('merging on origin leaves local main behind', s.repo.branches.main !== s.repo.origin.branches.main)
 }

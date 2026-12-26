@@ -427,6 +427,13 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('What does reverting the code not repair by itself?', ['Data already changed in a database', 'The files held in the repository', 'The history of the main branch', 'The next build from main'], 0, 'Stored data needs its own fix.'),
     { type: 'code', q: 'Fill the key that ties a job to a deployment place.', lang: 'yaml', code: 'deploy:\n  runs-on: ubuntu-latest\n  ___: production', accept: ['environment'], why: 'environment applies that place’s rules and secrets.' },
   ],
+  13: [
+    mcq('A pull request has a merge conflict. What happens to its pull_request checks?', ['They do not run until it is solved', 'They run on the branch without main', 'They run twice, once for each side', 'They pass, as nothing was tested'], 0, 'There is no merge result to test.'),
+    mcq('main is protected and needs a rollback. What is the usual route?', ['Revert on a branch, then open a pull request', 'Reset main and force push it straight back', 'Delete the release and leave main as it is', 'Turn the rule off and edit main on the site'], 0, 'A rollback goes through the same gate.'),
+    mcq('A merge commit must be reverted. What do you add to git revert?', ['-m 1 to keep the main side', '--hard to drop the history', '--squash to join commits', '-d to delete the branch'], 0, '-m names the parent to keep.'),
+    mcq('Which tag filter starts a workflow for v1.0?', ["tags: ['v*']", "branches: ['v*']", "paths: ['v*']", "types: ['v*']"], 0, 'Tag pushes are selected with tags.'),
+    { type: 'code', q: 'Push the tag v1.0 to origin (fill the word).', lang: 'bash', code: 'git ___ origin v1.0', accept: ['push'], why: 'A tag must be pushed to reach GitHub.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)

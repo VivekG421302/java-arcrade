@@ -137,6 +137,7 @@ export default function Lab({ onClose }: { onClose: () => void }) {
         {task.done(repo) && <strong className="text-emerald-500">✓ Solved. </strong>}{task.goal}{' '}
         <button className="underline" onClick={() => setHint(!hint)}>Hint</button>{hint && <span className="block text-slate-500">{task.hint}</span>}
       </p>
+      {task.stages && <ul className="mt-2 text-sm">{task.stages.map(([label, ok]) => <li key={label} className={ok(repo) ? 'text-emerald-500' : ''}>{ok(repo) ? '✓' : '○'} {label}</li>)}</ul>}
       <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, workflow_dispatch (no inputs), branch, tag and path filters using * ** and !, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, matrix, if, job outputs, artifacts, a simplified cache, reusable workflows and composite actions from this repository (one level, no outputs), secrets and contents permission (read only by default here; on GitHub the default is a setting), runs matrix jobs one after another, environment approval through the lab-only environment and approve commands, a short list of branch rules set with the lab-only protect command, and its error wording differs from GitHub. Nothing touches a real GitHub account.</p>
       <div className="mt-3 space-y-4">
         <section aria-label="Branch tree" className="min-w-0">

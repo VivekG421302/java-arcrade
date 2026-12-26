@@ -53,7 +53,8 @@ Design: `docs/github-actions/course-design.md` (approved by the owner, with the 
 - **Module 10 done:** lab-only `protect` command, blocked merges and pushes, task "The gate that never opens".
 - **Module 11 done:** local reusable workflows and composite actions, task "Standing orders".
 - **Module 12 done:** environments with approval (lab-only `environment`, `approve`), deployments, task "Bad release, roll back". Concurrency is lesson only.
-- **Next:** Module 13 (final release week), then a review of "How real is this?" and README.
+- **All 13 modules done.** Final task "release week" with a staged checklist.
+- **Designed but not built:** predict-then-run cards, run replay, job graph drawing, check badges and reflog ghosts on the tree, phone bottom tabs, concurrency, per-task copyable workflow.
 - Known simplifications (say so in the app): no interactive rebase or stash; `log --graph` is not drawn (the tree replaces it); one remote, `origin`; conflict hunks can be grouped slightly differently from real Git.
 
 ## DevOps Mastery module (`src/courses/devops/`)

@@ -118,6 +118,12 @@ export function react(before: Repo, r: Repo, pushed: { ref: string; before: stri
     const from = e.before ?? (main && main !== e.after ? mergeBase(r, main, e.after) : r.commits[e.after].parents[0])
     trigger(r, 'push', name, name, e.after, files(e.after), changedPaths(files(from), files(e.after)), isTag)
   }
+  // Merging a pull request is also a push to the base branch.
+  for (const p of r.prs ?? []) {
+    if (p.state !== 'merged' || before.prs?.find((q) => q.id === p.id)?.state !== 'open') continue
+    const now = r.origin.branches[p.base], was = before.origin.branches[p.base]
+    trigger(r, 'push', p.base, p.base, now, files(now), changedPaths(files(was), files(now)))
+  }
   for (const p of r.prs ?? []) {
     const fresh = !before.prs?.some((q) => q.id === p.id)
     if (p.state !== 'open' || !(fresh || heads.includes(p.head))) continue

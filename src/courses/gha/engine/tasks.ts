@@ -1,7 +1,7 @@
 import { run } from './git'
 import { ancestors, emptyRepo, headFiles, headId, type Repo } from './repo'
 
-export interface Task { id: string; title: string; goal: string; hint: string; setup: string[]; solution: string[]; done: (r: Repo) => boolean }
+export interface Task { id: string; title: string; goal: string; hint: string; setup: string[]; solution: string[]; done: (r: Repo) => boolean; stages?: [string, (r: Repo) => boolean][] }
 
 const start = ['echo "moonLanding = 1969" > events.txt', 'git add .', 'git commit -m "Start the Archive"']
 export const build = (lines: string[]) => lines.reduce((r, l) => run(r, l).repo, emptyRepo())
@@ -160,7 +160,60 @@ jobs:
       - uses: actions/checkout@v7
       - run: ./release.sh" > .github/workflows/ci.yml`
 
+const weekCi = `echo "name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm test
+  deploy:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./release.sh" > .github/workflows/ci.yml`
+const weekRelease = `echo "name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release create \${{ github.ref_name }}
+        env:
+          GH_TOKEN: \${{ github.token }}" > .github/workflows/release.yml`
+
+const live = (r: Repo) => r.deployments?.[r.deployments.length - 1]?.content ?? ''
+const history = (r: Repo) => [...ancestors(r, r.origin.branches.main)].map((i) => r.commits[i])
+const week: [string, (r: Repo) => boolean][] = [
+  ['Monday: open a pull request for apollo', (r) => !!r.prs?.some((p) => p.head === 'apollo')],
+  ['Tuesday: bring main into apollo and solve the conflict', (r) => Object.values(r.commits).some((c) => c.parents.length === 2 && /sputnik/.test(c.files['events.txt'] ?? '') && /apollo11/.test(c.files['events.txt'] ?? '') && !/<<<<|>>>>/.test(c.files['events.txt']))],
+  ['Wednesday: turn the red build green and merge', (r) => r.prs?.find((p) => p.head === 'apollo')?.state === 'merged'],
+  ['Thursday: approve the deployment and release v1.0', (r) => !!r.releases?.includes('v1.0') && !!r.deployments?.some((d) => /apollo11/.test(d.content))],
+  ['Friday: withdraw Apollo from production through a pull request', (r) => /sputnik/.test(live(r)) && /moonLanding = 1969/.test(live(r)) && !/apollo11/.test(live(r)) && history(r).some((c) => c.message.startsWith('Revert'))],
+]
+
 export const TASKS: Task[] = [
+  { id: 'week', title: 'Final: the release week', goal: 'Guard main for a whole week. main is protected and production needs your approval.', hint: 'On apollo: git merge main. Friday: pull main, make a branch, git revert -m 1 the Apollo merge, and open a pull request.',
+    setup: [...start, 'echo {} > package.json', 'echo "moonLanding = 1969" > tests/history.test.txt', 'echo ship > release.sh', weekCi, weekRelease, 'git add .', 'git commit -m "Prepare the week"',
+      'git switch -c apollo', 'echo "moonLanding = 1968" > events.txt', 'echo "apollo11 = crewed" >> events.txt', 'git commit -am "Add Apollo"',
+      'git switch main', 'echo "sputnik = 1957" >> events.txt', 'git commit -am "Add Sputnik"', 'git push -u origin main', 'git push -u origin apollo',
+      'protect --require-pr --check test', 'environment production --reviewers', 'git switch apollo'],
+    solution: ['gh pr create', 'git merge main', 'echo "moonLanding = 1969" > events.txt', 'echo "sputnik = 1957" >> events.txt', 'echo "apollo11 = crewed" >> events.txt', 'git add events.txt', 'git commit --no-edit', 'git push', 'gh pr merge 1 --merge',
+      'approve 3', 'git switch main', 'git pull', 'git tag v1.0', 'git push origin v1.0',
+      'git switch -c undo', 'git revert -m 1 HEAD', 'git push -u origin undo', 'gh pr create', 'gh pr merge 2 --merge', 'approve 6'],
+    stages: week, done: (r) => week.every(([, ok]) => ok(r)) },
   { id: 'rollback', title: 'Bad release, roll back', goal: 'Production shows the wrong year. Cancel the bad commit without rewriting history, push, approve the deployment, and check production.', hint: 'git revert HEAD, git push, then approve the waiting run.',
     setup: [...start, 'echo ship > release.sh', ship2, 'git add .', 'git commit -m "Add the release"', 'environment production --reviewers', 'git push -u origin main', 'approve 1', year(1968), 'git commit -am "Change the year"', 'git push', 'approve 2'],
     solution: ['git revert HEAD', 'git push', 'approve 3'],

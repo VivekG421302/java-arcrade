@@ -599,3 +599,23 @@ concurrency:
 ```
 
 > **What is simulated:** `environment` and `approve` are lab-only commands for the settings page and the review button. Concurrency is not simulated. Try **Bad release, roll back**.
+
+## Module 13: The release week
+
+### 1. A week on watch
+
+This final module puts the parts together. The routine is the one many teams follow: branch, pull request, checks, merge, deploy, release, and roll back when needed.
+
+```diagram
+{"n":"A:Branch:0:0|B:Pull request:0:1|C:Checks:0:2|D:!Merge:1:2|E:Deploy:1:1|F:Release:1:0","e":"A>B|B>C|C>D|D>E|E>F"}
+```
+
+### 2. Your task
+
+Open the **Timeline lab** and pick **Final: the release week**. `main` requires the `test` check, and production waits for your approval. The checklist ticks each day as you finish it.
+
+### 3. Taking it to GitHub
+
+Use the workflows from Modules 5 to 12 in a practice repository of your own. Then set the branch rules and the environment in the repository settings, which the lab only imitates.
+
+> **What is simulated:** the whole lab. Real runs take time, can cost money, and fail for reasons a pretend runner never will.
