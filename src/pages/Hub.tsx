@@ -167,10 +167,10 @@ export default function Hub() {
               return (
                 <li data-reveal key={r.key} className={`flex min-w-0 ${i === 0 || i === rows.length - 1 ? 'lg:col-span-2' : ''}`} style={{ ...accent(r.key), transitionDelay: `${(i % 4) * 90}ms` }}>
                   <div className="glow group relative flex w-full flex-col overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 hover:border-[color:var(--c)] dark:border-white/10 dark:bg-white/[0.04]">
-                    <r.icon size={150} aria-hidden className="pointer-events-none absolute -bottom-8 -right-8 text-[color:var(--c)] opacity-10 transition duration-500 motion-safe:group-hover:-rotate-12 motion-safe:group-hover:scale-125" />
+                    <r.icon size={150} strokeWidth={0.8} aria-hidden className="pointer-events-none absolute -bottom-8 -right-8 opacity-[0.06] transition duration-500 motion-safe:group-hover:-rotate-12 motion-safe:group-hover:scale-125" />
                     <Link to={r.to} className="relative flex flex-1 flex-col p-6">
                       <span className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[color:var(--c)] text-slate-950"><r.icon size={24} aria-hidden /></span>
+                        <r.icon size={36} strokeWidth={1.4} aria-hidden className="text-slate-700 transition motion-safe:group-hover:-translate-y-1 dark:text-slate-200" />
                         <span className={`inline-flex items-center gap-1 text-xs font-semibold ${s.tone}`}><s.icon size={13} aria-hidden /> {s.label}</span>
                       </span>
                       <span className="mt-8 text-2xl font-black">{r.name}</span>
