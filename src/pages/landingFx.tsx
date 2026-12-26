@@ -91,7 +91,7 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
       const box = stage.current, inner = box?.firstElementChild as HTMLElement | null
       if (!box || !inner || still()) return
       const p = Math.min(1, Math.max(0, (innerHeight - box.getBoundingClientRect().top) / (innerHeight * 0.75)))
-      inner.style.transform = p === 1 ? '' : `perspective(1200px) rotateX(${(1 - p) * 16}deg) scale(${0.82 + 0.18 * p})`
+      inner.style.transform = p === 1 ? '' : `perspective(1200px) rotateX(${(1 - p) * 16}deg) scale(${0.78 + 0.22 * p})`
     }
     onScroll()
     window.addEventListener('resize', pile)

@@ -154,7 +154,7 @@ export default function Hub() {
                 </Link>
               )}
             </div>
-            <section aria-roledescription="carousel" aria-label="Course demos" className="mx-auto mt-10 max-w-5xl"
+            <section aria-roledescription="carousel" aria-label="Course demos" className="relative left-1/2 mt-10 w-[min(calc(100vw-40px),clamp(1120px,(100vh-40px)*1.7778,1240px))] -translate-x-1/2"
               onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); go(at + (e.key === 'ArrowRight' ? 1 : -1)) } }}>
               <div ref={tabs} className="relative flex gap-2 overflow-x-auto p-2 [scrollbar-width:none]">
                 {films.map((r, i) => (
@@ -166,7 +166,7 @@ export default function Hub() {
               </div>
               <div ref={stage} className="mt-3">
                 <div className="relative origin-top">
-                  <div className="relative aspect-[4/5] touch-pan-y overflow-hidden rounded-3xl shadow-2xl ring-1 ring-slate-900/10 dark:ring-white/10 sm:aspect-[16/10]"
+                  <div className="relative aspect-[4/5] touch-pan-y overflow-hidden rounded-3xl shadow-[0_18px_44px_-18px_rgba(15,23,42,0.45)] dark:shadow-[0_18px_48px_-14px_rgba(0,0,0,0.85)] sm:aspect-[16/10] lg:aspect-[16/9]"
                     onTouchStart={(e) => { touch.current = e.touches[0].clientX }} onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 40) go(at + (d < 0 ? 1 : -1)) }}>
                     <div key={take} className="absolute inset-0 motion-safe:animate-[enter_.7s_cubic-bezier(.2,.8,.2,1)]">
                       <Demo name={now.key} title={now.name} playing={playing} onDone={() => go(at + 1)} />
