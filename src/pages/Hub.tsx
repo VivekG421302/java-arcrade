@@ -217,9 +217,9 @@ export default function Hub() {
         <section id="features" className={`${wrap} scroll-mt-24 py-16`}>
           <h2 data-reveal className={h2}>Do it, don’t just read it</h2>
           <div className="mt-10 space-y-8">
-            {SHOWCASE.map((f, i) => (
-              // each card pins under the last one, so they stack as you scroll (wide screens only)
-              <article key={f.img} style={{ ...accent(f.key), top: `${40 + i * 22}px` }} className="glow group grid items-center gap-8 rounded-[2rem] border border-slate-200 border-t-4 border-t-[color:var(--c)] bg-white p-6 shadow-2xl dark:border-white/10 dark:border-t-[color:var(--c)] dark:bg-[#141720] md:p-10 lg:sticky lg:grid-cols-5">
+            {SHOWCASE.map((f) => (
+              // pinned and shrunk by useLandingFx, so they stack as you scroll
+              <article key={f.img} style={accent(f.key)} className="stack glow group sticky origin-top grid items-center gap-8 rounded-[2rem] border border-slate-200 border-t-4 border-t-[color:var(--c)] bg-white p-6 shadow-2xl dark:border-white/10 dark:border-t-[color:var(--c)] dark:bg-[#141720] md:p-10 lg:grid-cols-5">
                 <div className="min-w-0 lg:col-span-2">
                   <h3 className="text-2xl font-black md:text-4xl">{f.title}</h3>
                   <p className={`mt-4 ${muted}`}>{f.text}</p>

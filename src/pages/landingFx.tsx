@@ -67,7 +67,23 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
     const root = page.current
     if (!root) return
     let last = root.scrollTop
+    // feature cards: each pins, then shrinks and dims as the next one slides over it
+    const cards = [...root.querySelectorAll<HTMLElement>('.stack')]
+    const pile = () => {
+      // a card taller than the screen gets a negative top, so its lower half is seen before it pins
+      const tops = cards.map((c, i) => Math.min(40 + i * 22, innerHeight - c.offsetHeight - 16))
+      cards.forEach((c, i) => { c.style.top = `${tops[i]}px` })
+      if (still()) return
+      let depth = 0   // how many cards are lying on this one, counted from the last card up
+      for (let i = cards.length - 2; i >= 0; i--) {
+        const gap = tops[i + 1] - tops[i], travel = Math.max(1, cards[i].offsetHeight - gap)
+        depth += Math.min(1, Math.max(0, (tops[i] + cards[i].offsetHeight - cards[i + 1].getBoundingClientRect().top) / travel))
+        cards[i].style.scale = `${1 - depth * 0.06}`
+        cards[i].style.filter = depth ? `brightness(${1 - depth * 0.14})` : ''
+      }
+    }
     const onScroll = () => {
+      pile()
       const y = root.scrollTop
       if (Math.abs(y - last) > 6) { setHidden(y > last && y > 90); last = y }
       const box = stage.current, inner = box?.firstElementChild as HTMLElement | null
@@ -76,8 +92,9 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
       inner.style.transform = p === 1 ? '' : `perspective(1200px) rotateX(${(1 - p) * 16}deg) scale(${0.82 + 0.18 * p})`
     }
     onScroll()
+    window.addEventListener('resize', pile)
     root.addEventListener('scroll', onScroll, { passive: true })
-    if (still()) return () => root.removeEventListener('scroll', onScroll)
+    if (still()) return () => { root.removeEventListener('scroll', onScroll); window.removeEventListener('resize', pile) }
     // one pointer handler: cards light up and tip under the mouse, buttons lean towards it, clicks ripple from the spot
     let pulled: HTMLElement | null = null
     const aim = (e: PointerEvent) => {
@@ -97,7 +114,7 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
       if (e.isIntersecting) { e.target.setAttribute('data-reveal', 'in'); seen.unobserve(e.target) }
     }), { root, rootMargin: '0px 0px -8% 0px' })
     root.querySelectorAll('[data-reveal]').forEach((el) => seen.observe(el))
-    return () => { seen.disconnect(); root.removeEventListener('scroll', onScroll); root.removeEventListener('pointermove', aim); root.removeEventListener('pointerdown', aim) }
+    return () => { window.removeEventListener('resize', pile); seen.disconnect(); root.removeEventListener('scroll', onScroll); root.removeEventListener('pointermove', aim); root.removeEventListener('pointerdown', aim) }
   }, [page, stage, setHidden])
 }
 
