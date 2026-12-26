@@ -4,8 +4,8 @@ from playwright.sync_api import sync_playwright
 from PIL import Image
 
 # name, path, active course, code panel open
-SHOTS = [(c, f'/course/{c}', c, True) for c in ('java', 'rust', 'postgres', 'mulesoft', 'python', 'gha')]
-SHOTS += [('devops', '/devops/stage/1', 'java', False), ('mule', '/lab', 'mulesoft', False)]
+SHOTS = [('postgres', '/course/postgres', 'postgres', True), ('gha', '/course/gha', 'gha', True),
+         ('devops', '/devops/stage/1', 'java', False), ('mule', '/lab', 'mulesoft', False)]
 
 with sync_playwright() as p:
     br = p.chromium.launch()

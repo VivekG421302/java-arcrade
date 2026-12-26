@@ -47,12 +47,10 @@ Only if the course needs them:
 
 The switcher entry, the start page row, Continue and keeping the code IDE closed all follow from step 3.
 
-## Landing page preview
+## Landing page demo (optional)
 
-Add the course to `SHOTS` in `scripts/landing-shots.py` and run it. The hero carousel reads
-`public/landing/<course key>-light.webp` and `-dark.webp`.
-
-A `DEMOS` entry under the same key in `src/pages/landingFx.tsx` adds the typed code demo (optional).
+Add `DEMOS` and `ACCENT` entries under the course key in `src/pages/landingFx.tsx`. Without a `DEMOS`
+entry the course still gets its card and footer link, but no demo in the hero.
 
 ## Check
 
