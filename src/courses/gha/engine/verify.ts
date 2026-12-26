@@ -184,7 +184,7 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   check('lessons contain workflow YAML', yaml.length > 0)
   for (const [i, text] of yaml.entries()) {
     const s = session()
-    trigger(s.repo, 'push', 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': text, 'package.json': '{}' })
+    trigger(s.repo, 'push', 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': text, 'package.json': '{}', 'deploy.sh': 'x' })
     const x = s.repo.runs?.[0]
     check(`lesson YAML ${i + 1} runs green`, x?.status === 'success', x?.error)
   }
@@ -218,6 +218,21 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   check('a job output reaches the next job', !!o.jobs[1]?.log.includes('1969'), o.error)
   const f = job("on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: false\n  b:\n    needs: a\n    if: failure()\n    runs-on: x\n    steps:\n      - run: echo alarm\n  c:\n    needs: a\n    if: github.ref_name == 'main'\n    runs-on: x\n    steps:\n      - run: echo no\n")
   check('failure() runs, a plain condition is skipped', f.jobs.map((j) => j.status).join() === 'failure,success,skipped', f.error)
+}
+
+{
+  const t = session()
+  const files = (lock: string) => ({ 'package.json': lock, '.github/workflows/l.yml': "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v7\n      - uses: actions/cache@v6\n        with:\n          path: .npm\n          key: npm-${{ hashFiles('package.json') }}\n          restore-keys: npm-\n      - run: npm ci\n" })
+  const go = (branch: string, lock = '{}') => { trigger(t.repo, 'push', branch, branch, 'abcdef0', files(lock)); return t.repo.runs![t.repo.runs!.length - 1].jobs[0].log.join('\n') }
+  check('first run misses the cache', go('a').includes('Cache not found'))
+  check('same branch and key hits', go('a').includes('installed from the restored cache'))
+  check('a sibling branch cannot see it', go('b').includes('Cache not found'))
+  go('main')
+  check('every branch can see main’s cache', go('c').includes('Cache restored'))
+  check('restore-keys gives a partial match', go('main', '{ }').includes('Cache restored from key'))
+  const up = "      - uses: actions/upload-artifact@v7\n        with:\n          name: n\n          path: package.json\n"
+  trigger(t.repo, 'push', 'main', 'main', 'abcdef0', { 'package.json': '{}', '.github/workflows/l.yml': 'on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v7\n' + up + up })
+  check('an artifact name can be used once per run', t.repo.runs![t.repo.runs!.length - 1].status === 'failure')
 }
 
 check('saved repositories survive JSON', (() => { const s = base(); return session(JSON.parse(JSON.stringify(s.repo))).do('git status').code === 0 })())

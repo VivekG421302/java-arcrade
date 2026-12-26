@@ -392,6 +392,13 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('How does a job get a value made by an earlier job?', ['Through needs and job outputs', 'Through a shared shell variable', 'Through the same local folder', 'Through the commit message'], 0, 'Jobs do not share a machine.'),
     { type: 'code', q: 'Fill the key that makes this job wait for test.', lang: 'yaml', code: 'report:\n  ___: test', accept: ['needs'], why: 'needs sets the order between jobs.' },
   ],
+  8: [
+    mcq('Why can a deploy job not see files made by the build job?', ['Each job gets its own fresh machine', 'Files are deleted after each step', 'Deploy jobs cannot read any files', 'The files must be committed first'], 0, 'Use artifacts to move results between jobs.'),
+    mcq('Which is the best use of a cache?', ['Downloaded packages you can fetch again', 'The release build you must hand over', 'The logs of a run you want to keep', 'A password needed by the deploy step'], 0, 'A cache may be missing, so keep only what can be rebuilt.'),
+    mcq('When is a new cache saved?', ['After the job succeeds', 'Before the first step', 'Only when a job fails', 'Only for tagged commits'], 0, 'A failed job does not save its cache.'),
+    mcq('Can branch b use a cache made on its sibling branch a?', ['No, only its own, base or default', 'Yes, any branch can use any cache', 'Yes, if both have the same author', 'No, caches never leave one run'], 0, 'Cache access is limited by branch.'),
+    { type: 'code', q: 'Fill the key that names the upload-artifact inputs block.', lang: 'yaml', code: '- uses: actions/upload-artifact@v7\n  ___:\n    name: site\n    path: dist', accept: ['with'], why: 'with passes inputs to an action.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)

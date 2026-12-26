@@ -48,7 +48,8 @@ Design: `docs/github-actions/course-design.md` (approved by the owner, with the 
 - **Module 5 done, runner core:** `engine/actions.ts` (push, pull_request, branch filters, needs, run steps); unsupported keys error loudly. Task "The sleeping sentry".
 - **Module 6 done:** tag and path filters, `gh workflow run`, task "The silent sentry". Required checks (Pending) come with Module 10; predict cards are not built.
 - **Module 7 done:** `engine/expr.ts`, matrix, fail-fast, `if`, outputs, task "The watch rota".
-- **Next:** Modules 8 to 13. Check official docs first.
+- **Module 8 done:** artifacts, cache (branch scope, restore-keys, save on success), `hashFiles` of one file, task "Lost luggage".
+- **Next:** Modules 9 to 13. Check official docs first.
 - Known simplifications (say so in the app): no interactive rebase or stash; `log --graph` is not drawn (the tree replaces it); one remote, `origin`; conflict hunks can be grouped slightly differently from real Git.
 
 ## DevOps Mastery module (`src/courses/devops/`)

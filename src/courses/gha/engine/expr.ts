@@ -23,6 +23,12 @@ export function evaluate(source: string, ctx: Ctx, state: State): unknown {
     if (eat('(')) { const v = or(); eat(')'); return v }
     const t = tokens[i++] ?? ''
     if (t[0] === "'") return t.slice(1, -1).replace(/''/g, "'")
+    if (t === 'hashFiles' && eat('(')) {
+      const name = String(tokens[i++] ?? '').slice(1, -1)
+      if (!eat(')')) throw new Error('only hashFiles with one file name is simulated here')
+      const text = (ctx.workspace as Record<string, string> | undefined)?.[name]
+      return text == null ? '' : [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(16)
+    }
     if (eat('(')) {
       if (!eat(')')) throw new Error(`${t}() with arguments is not simulated here`)
       if (t === 'always') return true

@@ -343,3 +343,60 @@ steps:
 The job lists it under `outputs:`, and a job that `needs` it reads `needs.<job>.outputs.year`.
 
 > **Practise:** open the **Timeline lab** and pick **The watch rota**.
+
+## Module 8: Artifacts and caching
+
+### 1. Why the second job finds nothing
+
+Each job on a GitHub-hosted runner starts on a fresh machine. Files made in one job are not there in the next.
+
+### 2. Artifacts carry results
+
+`upload-artifact` stores files with the run, and `download-artifact` fetches them in a later job.
+
+```yaml
+name: Ship
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
+      - run: ./deploy.sh
+```
+
+Uploading the folder `dist` stores what is inside it, so download with `path: dist` to put it back. An artifact name can be used only once in a run. To copy this, your project needs a build script and your own `deploy.sh`.
+
+### 3. Caches save time
+
+A cache keeps things you could fetch again, such as downloaded packages.
+
+```text
+- uses: actions/cache@v6
+  with:
+    path: ~/.npm
+    key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+    restore-keys: npm-${{ runner.os }}-
+```
+
+An exact `key` match is a hit. Otherwise `restore-keys` can restore an older, close match. A new cache is saved only if the job succeeds.
+
+### 4. Who can see a cache
+
+A run can use caches from its own branch, the pull request's base branch and the default branch. It cannot use a sibling branch's cache.
+
+> **What is simulated:** the lab has no `runner.os`, no home folder and no size limits. Try the task **Lost luggage**.

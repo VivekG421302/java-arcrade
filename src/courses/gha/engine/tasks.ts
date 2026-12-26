@@ -67,7 +67,36 @@ const report = `
     steps:
       - run: echo Tests ended with \${{ needs.test.result }}`
 
+const ship = (save: string, load: string) => `echo "name: Ship
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm run build${save}
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7${load}
+      - run: ./deploy.sh" > .github/workflows/ci.yml`
+const save = `
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: dist`
+const load = `
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist`
+
 export const TASKS: Task[] = [
+  { id: 'luggage', title: 'Lost luggage', goal: 'The build job makes dist/site.txt, but deploy cannot find it. Carry it across and get a green run.', hint: 'Each job has its own machine. Upload dist in build, download it into dist in deploy.',
+    setup: [...start, 'echo {} > package.json', 'echo publish > deploy.sh', ship('', ''), 'git add .', 'git commit -m "Ship it"', 'git push -u origin main'],
+    solution: [ship(save, load), 'git commit -am "Carry the build"', 'git push'],
+    done: (r) => { const x = r.runs?.[r.runs.length - 1]; return x?.status === 'success' && x.jobs.some((j) => j.name === 'deploy' && j.log.includes('✓ deployed (pretend)')) && x.jobs.some((j) => j.log.includes('$ npm run build')) } },
   { id: 'rota', title: 'The watch rota', goal: 'This project no longer supports Node 20. Get a green run that tests Node 22 and 24, and add a job called report that runs after test even when test fails.', hint: 'Change the matrix list. report needs test, and if: with always().',
     setup: [...start, `echo '{"engines":{"node":">=22"}}' > package.json`, rota('[20, 22, 24]'), 'git add .', 'git commit -m "Set the rota"', 'git push -u origin main'],
     solution: [rota('[22, 24]', report), 'git commit -am "Fix the rota"', 'git push'],

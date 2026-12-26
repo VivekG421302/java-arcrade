@@ -4,7 +4,9 @@ import { allowed, fill, type Ctx } from './expr'
 import { short, type Files, type Repo } from './repo'
 
 export interface Job { name: string; status: 'success' | 'failure' | 'skipped' | 'cancelled'; log: string[]; needs?: string[] }
-export interface Run { id: number; name: string; event: 'push' | 'pull_request' | 'workflow_dispatch'; branch: string; sha: string; status: 'success' | 'failure'; jobs: Job[]; error?: string }
+export interface Run { id: number; name: string; event: 'push' | 'pull_request' | 'workflow_dispatch'; branch: string; sha: string; status: 'success' | 'failure'; jobs: Job[]; error?: string; artifacts?: Record<string, Files> }
+export interface Cache { key: string; branch: string; files: Files }
+interface Store { artifacts: Record<string, Files>; caches: Cache[]; scope: string[] }
 type Map = Record<string, unknown>
 
 const isMap = (v: unknown): v is Map => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -42,24 +44,34 @@ export function matches(on: unknown, event: Run['event'], ref: string, changed: 
   return true
 }
 
-function script(cmd: string, ws: Files | null, files: Files, node: number, log: string[]): boolean {
+function script(cmd: string, ws: Files, files: Files, node: number, log: string[]): boolean {
   const [name, ...args] = cmd.split(/\s+/)
   const text = args.join(' ').replace(/^["']|["']$/g, '')
   log.push('$ ' + cmd)
   const no = (m: string) => { log.push(m); return false }
   if (name === 'echo') log.push(text)
   else if (cmd === 'false') return false
-  else if (name === 'ls') log.push(Object.keys(ws ?? {}).sort().join('\n'))
-  else if (name === 'cat') { if (ws?.[text] == null) return no(`cat: ${text}: No such file or directory`); log.push(ws[text].trimEnd()) }
-  else if (cmd === 'npm test') {
-    if (!ws?.['package.json']) return no('npm error Could not read package.json' + (ws ? '' : ' (did the job check out the code?)'))
+  else if (name === 'ls') log.push(Object.keys(ws).sort().join('\n'))
+  else if (name === 'cat') { if (ws[text] == null) return no(`cat: ${text}: No such file or directory`); log.push(ws[text].trimEnd()) }
+  else if (['npm ci', 'npm test', 'npm run build'].includes(cmd) && !ws['package.json']) return no('npm error Could not read package.json (did the job check out the code?)')
+  else if (cmd === 'npm ci') {
+    log.push(ws['.npm/packages'] ? 'installed from the restored cache' : 'downloaded every package from the registry')
+    ws['.npm/packages'] = 'packages\n'
+  } else if (cmd === 'npm run build') {
+    ws['dist/site.txt'] = files['events.txt'] ?? ''
+    log.push('built dist/site.txt')
+  } else if (cmd === './deploy.sh') {
+    if (ws['deploy.sh'] == null) return no('./deploy.sh: No such file or directory (did the job check out the code?)')
+    if (ws['dist/site.txt'] == null) return no('deploy.sh: dist/site.txt: No such file or directory')
+    log.push('✓ deployed (pretend)')
+  } else if (cmd === 'npm test') {
     const wanted = Number(/"node"\s*:\s*">=(\d+)/.exec(ws['package.json'])?.[1] ?? 0)
     if (node < wanted) return no(`✗ these tests need Node ${wanted} or newer, this job has Node ${node}`)
     const data = (files['events.txt'] ?? '').split('\n')
     const missing = (files['tests/history.test.txt'] ?? '').split('\n').filter((l) => l && !data.includes(l))
     if (missing.length) return no(missing.map((l) => `✗ expected "${l}" in events.txt`).join('\n'))
     log.push('✓ all history checks passed')
-  } else return no(`${name}: not simulated here (try echo, cat, ls or npm test)`)
+  } else return no(`${name}: not simulated here (try echo, cat, ls, npm ci, npm test, npm run build or ./deploy.sh)`)
   return true
 }
 
@@ -86,23 +98,68 @@ export function expand(matrix: unknown): Map[] {
   return combos.length ? combos : bad('the matrix has no combinations')
 }
 
-function runSteps(job: Map, id: string, ctx: Ctx, files: Files, out: Job) {
+const under = (ws: Files, path: string) => {
+  const dir = path.replace(/^\.\//, '').replace(/\/$/, '')
+  return Object.keys(ws).filter((p) => p === dir || p.startsWith(dir + '/')).map((p) => ({ full: p, short: p === dir ? p.split('/').pop()! : p.slice(dir.length + 1) }))
+}
+
+/** Returns the step's outputs, or records a failure on the job. */
+function action(use: string, input: Map, ws: Files, store: Store, out: Job, later: (() => void)[]): Ctx {
+  const name = String(input.name ?? 'artifact')
+  const no = (m: string) => { out.log.push(m); out.status = 'failure'; return {} }
+  if (use === 'actions/upload-artifact@v7') {
+    const found = under(ws, String(input.path ?? ''))
+    if (!input.path) return no('Input required and not supplied: path')
+    if (!found.length) { out.log.push(`Warning: No files were found with the provided path: ${input.path}. No artifacts will be uploaded.`); return {} }
+    if (store.artifacts[name]) return no(`Failed to CreateArtifact: an artifact with this name already exists on the workflow run: ${name}`)
+    store.artifacts[name] = Object.fromEntries(found.map((f) => [f.short, ws[f.full]]))
+    out.log.push(`Artifact ${name} uploaded (${found.length} file(s))`)
+  } else if (use === 'actions/download-artifact@v8') {
+    const got = store.artifacts[name]
+    if (!input.name) return no('downloading without a name is not simulated here')
+    if (!got) return no(`Unable to download artifact(s): Artifact not found for name: ${name}`)
+    const dir = String(input.path ?? '').replace(/^\.\/?/, '').replace(/\/$/, '')
+    for (const [p, v] of Object.entries(got)) ws[dir ? `${dir}/${p}` : p] = v
+    out.log.push(`Downloaded ${name} into ${dir || 'the workspace folder'}`)
+  } else if (use === 'actions/cache@v6') {
+    const key = String(input.key ?? ''), path = String(input.path ?? '')
+    if (!key || !path) return no('cache needs both path and key')
+    const seen = store.caches.filter((c) => store.scope.includes(c.branch))
+    const exact = seen.find((c) => c.key === key)
+    const near = exact ?? [...seen].reverse().find((c) => String(input['restore-keys'] ?? '').split('\n').some((k) => k.trim() && c.key.startsWith(k.trim())))
+    if (near) Object.assign(ws, near.files)
+    out.log.push(near ? `Cache restored from key: ${near.key}` : `Cache not found for key: ${key}`)
+    if (!exact) later.push(() => {
+      const files = Object.fromEntries(under(ws, path).map((f) => [f.full, ws[f.full]]))
+      if (Object.keys(files).length) { store.caches.push({ key, branch: store.scope[0], files }); out.log.push(`Cache saved with key: ${key}`) }
+    })
+    return { 'cache-hit': exact ? 'true' : 'false' }
+  } else return no(`${use}: this action is not simulated here`)
+  return {}
+}
+
+function runSteps(job: Map, id: string, ctx: Ctx, files: Files, out: Job, store: Store) {
   const steps = Array.isArray(job.steps) && job.steps.length ? job.steps : bad(`jobs.${id}: steps is required`)
   const outputs: Record<string, Ctx> = {}
-  let ws: Files | null = null
+  const ws: Files = {}
+  const later: (() => void)[] = []
   let node = 20                                  // the lab's pretend preinstalled Node
   for (const step of steps as unknown[]) {
     const s = isMap(step) ? step : bad(`jobs.${id}: each step must be a mapping`)
     keys(s, ['name', 'uses', 'run', 'with', 'if', 'id'], ['env', 'shell', 'continue-on-error', 'timeout-minutes', 'working-directory'], `jobs.${id}.steps`)
     if ((s.uses == null) === (s.run == null)) bad(`jobs.${id}: a step needs exactly one of uses or run`)
-    const here = { ...ctx, steps: outputs }
+    const here = { ...ctx, steps: outputs, workspace: ws }
     if (!allowed(s.if, here, { ok: out.status === 'success' })) continue
     if (s.uses) {
       const use = String(s.uses)
       out.log.push(`▶ ${use}`)
-      if (use === 'actions/checkout@v7') ws = files
-      else if (use === 'actions/setup-node@v7') node = Number(fill(String((s.with as Map | undefined)?.['node-version'] ?? node), here).split('.')[0])
-      else { out.log.push(`${use}: this action is not simulated here`); out.status = 'failure' }
+      const input = Object.fromEntries(Object.entries((s.with ?? {}) as Map).map(([k, v]) => [k, typeof v === 'string' ? fill(v, here) : v]))
+      if (use === 'actions/checkout@v7') Object.assign(ws, files)
+      else if (use === 'actions/setup-node@v7') node = Number(String(input['node-version'] ?? node).split('.')[0])
+      else {
+        const made = action(use, input, ws, store, out, later)
+        if (s.id) outputs[String(s.id)] = { outputs: made }
+      }
     } else for (const line of fill(String(s.run), here).split('\n').map((l) => l.trim()).filter(Boolean)) {
       const set = /^echo\s+["']?([\w-]+)=(.*?)["']?\s*>>\s*"?\$GITHUB_OUTPUT"?$/.exec(line)
       if (set) {
@@ -111,10 +168,11 @@ function runSteps(job: Map, id: string, ctx: Ctx, files: Files, out: Job) {
       } else if (!script(line, ws, files, node, out.log)) { out.log.push('Error: Process completed with exit code 1.'); out.status = 'failure'; break }
     }
   }
+  if (out.status === 'success') later.forEach((save) => save())     // caches are saved only after success
   return outputs
 }
 
-function runJobs(doc: Map, files: Files, github: Ctx): Job[] {
+function runJobs(doc: Map, files: Files, github: Ctx, store: Store): Job[] {
   const jobs = isMap(doc.jobs) ? doc.jobs : bad('jobs is required')
   const done: Record<string, { result: string; ok: boolean; outputs: Ctx; runs: Job[] }> = {}
   const visit = (id: string, path: string[]): (typeof done)[string] => {
@@ -138,7 +196,7 @@ function runJobs(doc: Map, files: Files, github: Ctx): Job[] {
       const extra = Object.values(matrix)
       const out: Job = { name: extra.length ? `${base} (${extra.join(', ')})` : base, status: 'success', log: [], needs }
       if (stop) return { ...out, status: 'cancelled', log: ['Cancelled because another matrix job failed (fail-fast).'] }
-      const steps = runSteps(job, id, { ...ctx, matrix }, files, out)
+      const steps = runSteps(job, id, { ...ctx, matrix }, files, out, store)
       for (const [k, v] of Object.entries((job.outputs ?? {}) as Map)) outputs[k] = fill(String(v), { ...ctx, matrix, steps })
       if (out.status === 'failure' && strategy.matrix != null && strategy['fail-fast'] !== false) stop = true
       return out
@@ -162,7 +220,8 @@ export function trigger(r: Repo, event: Run['event'], branch: string, base: stri
       if (d.name) run.name = String(d.name)
       if (!d.on) bad('on is required')
       if (!matches(d.on, event, event === 'pull_request' ? base : branch, changed, isTag)) continue
-      run.jobs = runJobs(d, files, { event_name: event, ref_name: branch })
+      const store: Store = { artifacts: (run.artifacts = {}), caches: (r.caches ??= []), scope: [branch, base, 'main'] }
+      run.jobs = runJobs(d, files, { event_name: event, ref_name: branch }, store)
       if (run.jobs.some((j) => j.status === 'failure')) run.status = 'failure'
     } catch (e) {
       run.status = 'failure'
