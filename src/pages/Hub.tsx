@@ -165,7 +165,7 @@ export default function Hub() {
             {rows.map((r, i) => {
               const s = STATUS[r.status], n = r.count(uid, synced)
               return (
-                <li data-reveal key={r.key} className={`flex min-w-0 ${i === 0 || i === rows.length - 1 ? 'lg:col-span-2' : ''}`} style={{ ...accent(r.key), transitionDelay: `${(i % 4) * 90}ms` }}>
+                <li data-reveal key={r.key} className={`flex min-w-0 ${i === 0 ? 'lg:col-span-2' : ''}`} style={{ ...accent(r.key), transitionDelay: `${(i % 4) * 90}ms` }}>
                   <div className="glow group relative flex w-full flex-col overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 hover:border-[color:var(--c)] dark:border-white/10 dark:bg-white/[0.04]">
                     <r.icon size={150} strokeWidth={0.8} aria-hidden className="pointer-events-none absolute -bottom-8 -right-8 opacity-[0.06] transition duration-500 motion-safe:group-hover:-rotate-12 motion-safe:group-hover:scale-125" />
                     <Link to={r.to} className="relative flex flex-1 flex-col p-6">
