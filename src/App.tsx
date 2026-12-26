@@ -1,10 +1,11 @@
-import { Suspense, lazy } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Suspense, lazy, useEffect } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
 import Workspace from './components/Workspace'
 import MuleLabEntry from './courses/mulesoft/Entry'   // static for the same reason as DevOps: it owns the Suspense + error boundary of its lazy chunk
 import DevOpsEntry from './courses/devops/Entry'   // static on purpose: it owns the Suspense + error boundary for its own lazy chunk
 import { useCourse } from './hooks/useCourse'
+import { rememberVisit } from './lib/hubData'
 
 const Hub = lazy(() => import('./pages/Hub'))
 const CourseHome = lazy(() => import('./pages/CourseHome'))
@@ -17,6 +18,8 @@ const Projects = lazy(() => import('./pages/Projects'))
 
 export default function App() {
   const { course } = useCourse()
+  const { pathname, search, hash } = useLocation()
+  useEffect(() => { rememberVisit(pathname, search, hash, course) }, [pathname, search, hash, course])   // for "Continue where you left off"
   return (
     <Workspace>
       <Routes key={course}>

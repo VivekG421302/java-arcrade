@@ -1,10 +1,15 @@
-import { CircleCheck, Coffee, Hammer, SlidersHorizontal, type LucideIcon } from 'lucide-react'
-import { useState } from 'react'
+import { CircleCheck, Coffee, Hammer, Play, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import SettingsDialog from '../components/SettingsDialog'
 import { AuthModal, ReminderEngine, SettingsExtras, SiteFooter } from '../components/Layout'
-import { CONTENT_COURSES, MODULES, courseHome, type CourseStatus } from '../courses/registry'
-import { COURSE_IDS } from '../lib/content'
+import { ProgressBar } from '../components/ui'
+import { CONTENT_COURSES, MODULES, courseHome, type Count, type CourseStatus } from '../courses/registry'
+import { useAuth } from '../hooks/useAuth'
+import { useCourse } from '../hooks/useCourse'
+import { COURSE_IDS, COURSE_META } from '../lib/content'
+import { courseProgress, resumeTarget } from '../lib/hubData'
+import { supabase } from '../lib/supabase'
 
 const STATUS: Record<CourseStatus, { label: string; icon: LucideIcon; tone: string }> = {
   live: { label: 'Live', icon: CircleCheck, tone: 'text-emerald-700 dark:text-emerald-400' },
@@ -12,14 +17,39 @@ const STATUS: Record<CourseStatus, { label: string; icon: LucideIcon; tone: stri
 }
 
 // everything comes from the registry: a new entry there appears here without touching this file
+type Item = { key: string; to: string; name: string; unit: string; count: (uid: string, synced: number[]) => Count }
 const rows = [
-  ...COURSE_IDS.map((id) => { const c = CONTENT_COURSES[id]; return { key: id as string, name: c.meta.name, to: courseHome(id), ...c } }),
-  ...MODULES.map((m) => ({ key: m.id, to: m.path, ...m })),
+  ...COURSE_IDS.map((id) => {
+    const c = CONTENT_COURSES[id]
+    const item: Item = { key: id, to: courseHome(id), name: c.meta.name, unit: `${COURSE_META[id].unit.toLowerCase()}s`, count: (uid, synced) => courseProgress(id, uid, synced) }
+    return { ...c, ...item }
+  }),
+  ...MODULES.map((m) => ({ ...m, key: m.id, to: m.path, count: (() => m.progress()) as Item['count'] })),
 ]
+
+/** A signed-in learner's completed modules. One read; nothing is written. */
+function useSynced(userId: string | undefined) {
+  const [ids, setIds] = useState<number[]>([])
+  useEffect(() => {
+    setIds([])
+    if (!supabase || !userId) return
+    let live = true
+    void supabase.from('phase_progress').select('phase_id,status').eq('user_id', userId).then(({ data }) => {
+      if (live && data) setIds(data.filter((d) => d.status === 'completed').map((d) => d.phase_id as number))
+    })
+    return () => { live = false }
+  }, [userId])
+  return ids
+}
 
 export default function Hub() {
   const [settings, setSettings] = useState(false)
   const [signIn, setSignIn] = useState(false)
+  const { user } = useAuth()
+  const { course, setCourse } = useCourse()
+  const uid = user?.id ?? 'guest'
+  const synced = useSynced(user?.id)
+  const resume = resumeTarget(uid, course)
   return (
     <div className="flex h-full flex-col">
       <ReminderEngine />
@@ -31,9 +61,20 @@ export default function Hub() {
         <main className="px-5 pb-10 pt-4 md:px-10">
           <div className="mx-auto max-w-[760px]">
             <h1 className="text-3xl font-bold tracking-tight">Your courses</h1>
+            {resume && (
+              <Link to={resume.path} onClick={() => { if (resume.course) setCourse(resume.course) }} className="mt-5 flex min-h-[44px] items-center gap-3 rounded-xl bg-sky-500/10 px-4 py-3 hover:bg-sky-500/20">
+                <Play size={18} aria-hidden className="shrink-0 text-sky-600 dark:text-sky-400" />
+                <span className="min-w-0">
+                  <span className="block font-medium">Continue where you left off</span>
+                  <span className="block text-sm text-slate-600 dark:text-slate-400">{resume.label}</span>
+                </span>
+              </Link>
+            )}
             <ul className="mt-6 divide-y divide-slate-200/70 dark:divide-white/10">
               {rows.map((r) => {
                 const s = STATUS[r.status]
+                const n = r.count(uid, synced)
+                const passed = `${n.done} of ${n.total} ${r.unit} ${r.unit === 'stages' ? 'complete' : 'passed'}`
                 return (
                   <li key={r.key} className="py-2">
                     <Link to={r.to} className="group flex min-w-0 gap-4 rounded-xl px-2 py-3 hover:bg-slate-100 dark:hover:bg-white/5">
@@ -44,6 +85,14 @@ export default function Hub() {
                           <span className={`inline-flex items-center gap-1 text-xs font-medium ${s.tone}`}><s.icon size={13} aria-hidden /> {s.label}</span>
                         </span>
                         <span className="mt-0.5 block text-sm text-slate-500 dark:text-slate-400">{r.blurb}</span>
+                        {n.started ? (
+                          <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="w-32"><ProgressBar pct={Math.round((n.done / n.total) * 100)} label={`${r.name} progress`} /></span>
+                            <span className="text-xs text-slate-500 dark:text-slate-400">{passed}</span>
+                          </span>
+                        ) : (
+                          <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{n.total} {n.total === 1 ? r.unit.slice(0, -1) : r.unit}, not started</span>
+                        )}
                       </span>
                     </Link>
                     {r.tool && (
