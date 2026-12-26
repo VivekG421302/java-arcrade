@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CircleCheck, Cloud, Coffee, Hammer, Lock, Pause, Play, SlidersHorizontal, Type, Workflow, type LucideIcon } from 'lucide-react'
+import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CircleCheck, Cloud, Coffee, Hammer, Lock, LockOpen, Pause, Play, SlidersHorizontal, Type, Workflow, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import SettingsDialog from '../components/SettingsDialog'
@@ -74,6 +74,31 @@ function Shot({ name, alt }: { name: string; alt: string }) {
       <img src={`/landing/${name}-light.webp`} alt={alt} width={1280} height={800} loading="lazy" className={`${cls} dark:hidden`} />
       <img src={`/landing/${name}-dark.webp`} alt={alt} width={1280} height={800} loading="lazy" className={`${cls} hidden dark:block`} />
     </span>
+  )
+}
+
+/** A small looping picture of each step: choosing, running, unlocking. */
+function Scene({ step }: { step: number }) {
+  if (step === 0) return (
+    <div className="relative">
+      <span className="move-pick absolute inset-x-0 top-0 h-10 rounded-lg bg-white/10 ring-1 ring-white/30" />
+      {rows.slice(0, 3).map((r) => <span key={r.key} className="relative flex h-10 items-center gap-3 px-3 font-sans text-sm font-semibold"><r.icon size={16} />{r.name}</span>)}
+    </div>
+  )
+  if (step === 1) return (
+    <div className="space-y-2">
+      {['total = 0', 'for n in range(1, 6):', '    total += n', 'print(total)'].map((line, i) => <pre key={line} className="move-type" style={{ animationDelay: `${i * 0.5}s` }}>{line}</pre>)}
+      <pre className="move-out border-t border-white/10 pt-2 text-emerald-300">15</pre>
+    </div>
+  )
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4 font-sans">
+      <span className="relative grid h-14 w-14 place-items-center rounded-full ring-1 ring-white/20">
+        <Lock size={24} className="move-locked absolute" /><LockOpen size={24} className="move-open absolute text-emerald-400" />
+      </span>
+      <span className="h-2 w-full overflow-hidden rounded-full bg-white/10"><span className="move-fill block h-full origin-left bg-emerald-500" /></span>
+      <span className="move-out text-sm font-semibold text-emerald-300">Next module unlocked</span>
+    </div>
   )
 }
 
@@ -216,8 +241,15 @@ export default function Hub() {
 
         <section id="how" className={`${wrap} scroll-mt-24 py-20`}>
           <h2 data-reveal className={h2}>Three moves</h2>
-          <ol data-reveal className="path relative mt-12 grid gap-10 md:grid-cols-3">
-            {STEPS.map(([t, d], i) => <li key={t} className="relative"><span aria-hidden className="relative z-10 grid h-16 w-16 place-items-center rounded-2xl bg-sky-600 text-2xl font-black text-white">{i + 1}</span><h3 className="mt-5 text-xl font-bold">{t}</h3><p className={muted}>{d}</p></li>)}
+          <ol className="moves mt-10 grid gap-5 lg:grid-cols-3">
+            {STEPS.map(([t, d], i) => (
+              <li data-reveal key={t} style={{ transitionDelay: `${i * 150}ms` }} className="relative flex flex-col overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 p-6 dark:border-white/10 dark:bg-white/[0.04]">
+                <span aria-hidden className="absolute right-4 top-1 text-8xl font-black text-slate-900/[0.07] dark:text-white/[0.07]">{i + 1}</span>
+                <div aria-hidden className="mb-6 mt-10 h-40 rounded-2xl bg-[#0f1115] p-4 font-mono text-xs text-slate-300"><Scene step={i} /></div>
+                <h3 className="text-2xl font-black">{t}</h3>
+                <p className={`mt-1 ${muted}`}>{d}</p>
+              </li>
+            ))}
           </ol>
         </section>
       </main>
