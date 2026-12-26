@@ -185,7 +185,7 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   for (const [i, text] of yaml.entries()) {
     const s = session()
     const tagged = text.includes('tags:')
-    trigger(s.repo, 'push', tagged ? 'v1' : 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': text, 'package.json': '{}', 'deploy.sh': 'x' }, [], tagged)
+    trigger(s.repo, /^  push\b|on: push/m.test(text) ? 'push' : 'pull_request', tagged ? 'v1' : 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': text, 'package.json': '{}', 'deploy.sh': 'x' }, [], tagged)
     const x = s.repo.runs?.[0]
     check(`lesson YAML ${i + 1} runs green`, x?.status === 'success', x?.error)
   }
@@ -241,6 +241,15 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   const s = base().must('gh secret set K --body hunter2', 'echo "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: echo \\$V\n        env:\n          V: ${{ secrets.K }}" > .github/workflows/s.yml', 'git add .', 'git commit -m s', 'git push')
   const log = s.repo.runs![0].jobs[0].log.join('\n')
   check('secret values are masked in logs', log.includes('***') && !log.includes('hunter2'), log)
+}
+
+{
+  const s = base().must('protect --require-pr', 'echo two > a.txt', 'git commit -am two')
+  check('a protected main refuses a direct push', s.do('git push').out.includes('GH006'))
+  s.must('git switch -c alt', 'git push -u origin alt', 'gh pr create', 'protect --check test')
+  check('a check that never ran blocks as Pending', s.do('gh pr merge 1').out.includes('Pending'))
+  s.must('protect --clear', 'protect --up-to-date --review')
+  check('a required review blocks', s.do('gh pr merge 1').out.includes('approving review'))
 }
 
 check('saved repositories survive JSON', (() => { const s = base(); return session(JSON.parse(JSON.stringify(s.repo))).do('git status').code === 0 })())

@@ -34,6 +34,8 @@ function review(r: Repo, p: PR) {
 
 function merge(r: Repo, p: PR, how: string) {
   const base = r.origin.branches[p.base], tip = r.origin.branches[p.head] ?? fail('the branch is gone')
+  const why = blockers(r, p)
+  if (why.length) fail(`Merging is blocked.\n${why.join('\n')}`)
   if (conflicted(r, p).length) fail('This branch has conflicts that must be resolved. Merge main into your branch, fix, then push.')
   let next = base
   if (how === '--merge') next = makeCommit(r, [base, tip], `Merge pull request #${p.id} from ${p.head}`, merged(r, p.base, base, tip).files)
@@ -49,6 +51,41 @@ function merge(r: Repo, p: PR, how: string) {
   r.origin.branches[p.base] = next
   p.state = 'merged'
   return `Merged #${p.id} on origin. Your local main is behind: git switch main, then git pull.`
+}
+
+export interface Protection { checks: string[]; review: boolean; upToDate: boolean }
+
+/** The latest result of a job with this name on the pull request's newest commit. */
+export function checkState(r: Repo, p: PR, name: string): 'passed' | 'failed' | 'pending' {
+  const tip = r.origin.branches[p.head] ?? ''
+  const run = [...(r.runs ?? [])].reverse().find((x) => tip.startsWith(x.sha) && x.jobs.some((j) => j.name === name))
+  const job = run?.jobs.find((j) => j.name === name)
+  return !job ? 'pending' : job.status === 'success' || job.status === 'skipped' ? 'passed' : 'failed'
+}
+
+export function blockers(r: Repo, p: PR): string[] {
+  const rules = r.protection
+  if (!rules) return []
+  const out = rules.checks.flatMap((c) => {
+    const s = checkState(r, p, c)
+    return s === 'passed' ? [] : [s === 'pending' ? `Required status check "${c}" is expected (Pending).` : `Required status check "${c}" is failing.`]
+  })
+  if (rules.review && p.review !== 'approved') out.push('At least 1 approving review is required.')
+  if (rules.upToDate && !ancestors(r, r.origin.branches[p.head]).has(r.origin.branches[p.base])) out.push('This branch is out-of-date with the base branch.')
+  return out
+}
+
+/** A lab-only command standing in for the branch protection settings page. */
+export function protect(r: Repo, args: string[]): string {
+  if (args[0] === '--clear') { delete r.protection; return 'main is no longer protected' }
+  const rules = (r.protection ??= { checks: [], review: false, upToDate: false })
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--check' && args[i + 1]) { const c = args[++i]; if (!rules.checks.includes(c)) rules.checks.push(c) }
+    else if (args[i] === '--review') rules.review = true
+    else if (args[i] === '--up-to-date') rules.upToDate = true
+    else if (args[i] !== '--require-pr') fail('usage: protect [--require-pr] [--check NAME] [--review] [--up-to-date] | protect --clear')
+  }
+  return 'main is protected: changes need a pull request'
 }
 
 /** A small slice of the GitHub CLI: gh pr create | list | edit <n> --add-reviewer keeper | merge <n> */

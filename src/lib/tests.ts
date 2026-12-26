@@ -406,6 +406,13 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('Which reference to an action cannot be moved to other code?', ['A full commit SHA', 'A major tag like v7', 'A branch like main', 'A release title'], 0, 'Tags and branches can be moved.'),
     { type: 'code', q: 'Fill the context that reads a stored secret.', lang: 'yaml', code: 'env:\n  API_KEY: ${{ ___.API_KEY }}', accept: ['secrets'], why: 'Secrets are read through the secrets context.' },
   ],
+  10: [
+    mcq('A required workflow is skipped by a path filter. What does the pull request show?', ['The check stays Pending', 'The check shows as passed', 'The check disappears', 'The check fails at once'], 0, 'Nothing reports, so the merge stays blocked.'),
+    mcq('A required job is skipped by its if: condition. How does it count?', ['As a passing check', 'As a failing check', 'As a Pending check', 'As a missing check'], 0, 'A conditionally skipped job reports success.'),
+    mcq('What stops a failing pull request from being merged?', ['A rule that requires the check', 'The workflow file on its own', 'The red mark on the commit', 'A push filter on main'], 0, 'Without a rule, a failed run only informs.'),
+    mcq('Which name do you require as a status check for an Actions job?', ['The name of the job', 'The name of the file', 'The name of the step', 'The name of the branch'], 0, 'Checks are reported per job.'),
+    { type: 'code', q: 'Fill the filter that limits this to pull requests into main.', lang: 'yaml', code: 'on:\n  pull_request:\n    ___: [main]', accept: ['branches'], why: 'branches filters the base branch.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)

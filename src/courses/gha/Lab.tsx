@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { run } from './engine/git'
-import { conflicted } from './engine/pr'
+import { blockers, conflicted } from './engine/pr'
 import { build, TASKS } from './engine/tasks'
 import { byTime, ancestors, filesAt, short, subject, changedPaths, headId, type Repo } from './engine/repo'
 import { diffLines } from './engine/diff3'
@@ -137,7 +137,7 @@ export default function Lab({ onClose }: { onClose: () => void }) {
         {task.done(repo) && <strong className="text-emerald-500">✓ Solved. </strong>}{task.goal}{' '}
         <button className="underline" onClick={() => setHint(!hint)}>Hint</button>{hint && <span className="block text-slate-500">{task.hint}</span>}
       </p>
-      <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, workflow_dispatch (no inputs), branch, tag and path filters using * ** and !, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, matrix, if, job outputs, artifacts, a simplified cache, secrets and contents permission (read only by default here; on GitHub the default is a setting), runs matrix jobs one after another, and its error wording differs from GitHub. Nothing touches a real GitHub account.</p>
+      <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, workflow_dispatch (no inputs), branch, tag and path filters using * ** and !, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, matrix, if, job outputs, artifacts, a simplified cache, secrets and contents permission (read only by default here; on GitHub the default is a setting), runs matrix jobs one after another, a short list of branch rules set with the lab-only protect command, and its error wording differs from GitHub. Nothing touches a real GitHub account.</p>
       <div className="mt-3 space-y-4">
         <section aria-label="Branch tree" className="min-w-0">
           <Tree repo={repo} sel={sel} onSel={setSel} />
@@ -167,9 +167,15 @@ export default function Lab({ onClose }: { onClose: () => void }) {
               <button className={btn} onClick={() => exec('gh pr create')}>Open pull request</button>
               <button className={btn} onClick={() => exec('git pull')}>Pull</button>
             </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="mr-auto">main rules: {repo.protection ? ['pull request', ...repo.protection.checks.map((c) => `check ${c}`), ...(repo.protection.review ? ['review'] : []), ...(repo.protection.upToDate ? ['up to date'] : [])].join(', ') : 'none'}</span>
+              <button className={btn} onClick={() => exec('protect --require-pr --check test')}>Require test</button>
+              <button className={btn} onClick={() => exec('protect --clear')}>Clear rules</button>
+            </div>
             {(repo.prs ?? []).map((p) => (
               <div key={p.id} className="space-y-1">
                 <p>#{p.id} <span className="font-mono">{p.head} → {p.base}</span> · {p.state}{p.state === 'open' && repo.origin.branches[p.head] && conflicted(repo, p).length > 0 && <span className="text-amber-500"> · has conflicts</span>}</p>
+                {p.state === 'open' && repo.origin.branches[p.head] && blockers(repo, p).map((b) => <p key={b} className="text-amber-500">{b}</p>)}
                 {p.note && <p className={p.review === 'approved' ? 'text-emerald-500' : 'text-amber-500'}>keeper: {p.note}</p>}
                 {p.state === 'open' && (
                   <div className="flex flex-wrap gap-2">

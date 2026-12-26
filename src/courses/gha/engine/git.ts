@@ -1,7 +1,7 @@
 // The `git` commands, plus echo/cat/ls/rm so files can be changed from the terminal.
 import { parse, type SimpleCmd } from '../../devops/engine/parse'
 import { diffLines } from './diff3'
-import { gh, react } from './pr'
+import { gh, protect, react } from './pr'
 import {
   ancestors, byTime, changedPaths, dirtyPaths, fail, filesAt, GitError, hardReset, headFiles, headId, isAncestor,
   makeCommit, mergeBase, mergeFiles, moveHead, need, resolve, short, subject, switchFiles, type Files, type Pending, type Repo,
@@ -442,7 +442,11 @@ function push(c: Ctx, args: string[]) {
   const rest = plain(args)
   if (rest.length && rest[0] !== 'origin') fail(`fatal: '${rest[0]}' does not appear to be a git repository`)
   let names = rest.slice(1)
+  const target = names.length ? names.map((n) => (n === 'HEAD' ? r.head.branch : n)) : [r.head.branch]
+  if (r.protection && target.includes('main') && !has(args, '--tags') && r.branches.main !== r.origin.branches.main)
+    fail('remote: error: GH006: Protected branch update failed for refs/heads/main.\nremote: error: Changes must be made through a pull request.')
   if (has(args, '--delete', '-d')) {
+    if (r.protection && names.includes('main')) fail('remote: error: GH006: Protected branch update failed: main cannot be deleted.')
     for (const n of names) {
       const kind = r.origin.branches[n] ? 'branches' : r.origin.tags[n] ? 'tags' : fail(`error: unable to delete '${n}': remote ref does not exist`)
       const before = r.origin[kind as 'branches'][n]
@@ -559,6 +563,7 @@ function shell(c: Ctx, cmd: SimpleCmd) {
   const before = c.out.length
   if (name === 'git') git(c, args)
   else if (name === 'gh') c.out.push(gh(c.r, args))
+  else if (name === 'protect') c.out.push(protect(c.r, args))
   else if (name === 'echo') c.out.push(args.join(' '))
   else if (name === 'cat') for (const p of args) c.out.push((c.r.work[p] ?? fail(`cat: ${p}: No such file or directory`)).replace(/\n$/, ''))
   else if (name === 'ls') c.out.push(...Object.keys(c.r.work).sort())

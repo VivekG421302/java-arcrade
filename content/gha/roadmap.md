@@ -454,3 +454,38 @@ A pull request title can be written by anyone. Putting it straight into `run` wi
 An action runs with your job's access. Pinning it to a full commit SHA means the code cannot change under you. A tag such as `v7` can be moved.
 
 > **Practise:** the lab tasks **The sealed door** and **The spilled scroll**.
+
+## Module 10: Required checks and branch protection
+
+### 1. The gate
+
+A workflow only reports. To make it stop a bad change, **protect** the branch: require a pull request and require named checks to pass. On GitHub this is under the repository settings, as a branch protection rule or a ruleset.
+
+```diagram
+{"n":"A:Pull request:0:0|B:Check test:0:1|C:!main:0:2","e":"A>B|B>C:passed"}
+```
+
+A required check is matched by the **job** name. With this workflow, require the check `test`.
+
+```yaml
+name: Gate
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm test
+```
+
+### 2. Pending is not passing
+
+If a whole workflow is skipped by a branch or path filter, its check is never reported. It stays **Pending** and the merge stays blocked. A job skipped by `if:` counts as passing, so be careful that a condition does not skip your only test.
+
+### 3. More rules
+
+You can require approving reviews, and you can require the branch to be up to date with `main` before merging. Rules can have people who are allowed to bypass them, so check that setting on your repository.
+
+> **What is simulated:** the lab command `protect` stands for the settings page. It is not a real Git or GitHub command. Try the task **The gate that never opens**.

@@ -115,7 +115,22 @@ jobs:
         env:
           API_KEY: ${key}" > .github/workflows/ci.yml`
 
+const guard = (filter: string) => `echo "name: Gate
+on:
+  pull_request:
+    branches: [main]${filter}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm test" > .github/workflows/ci.yml`
+
 export const TASKS: Task[] = [
+  { id: 'gate', title: 'The gate that never opens', goal: 'main requires the check "test", but this pull request waits for it forever. Get it merged without removing the rule.', hint: 'The workflow has a path filter, and this change is outside it, so the check is never reported.',
+    setup: [...start, 'echo {} > package.json', 'echo "moonLanding = 1969" > tests/history.test.txt', guard("\n    paths: ['src/**']"), 'git add .', 'git commit -m "Build the gate"', 'git push -u origin main', 'protect --require-pr --check test', 'git switch -c apollo', 'echo "apollo11 = crewed" >> events.txt', 'git commit -am "Add crew"', 'git push -u origin apollo', 'gh pr create'],
+    solution: [guard(''), 'git commit -am "Always check"', 'git push', 'gh pr merge 1 --merge'],
+    done: (r) => r.prs?.[0]?.state === 'merged' && !!r.protection?.checks.includes('test') },
   { id: 'door', title: 'The sealed door', goal: 'The release job is refused. Give it just the permission it needs and get v1.0 released.', hint: 'Creating a release needs contents: write.',
     setup: [...start, releaseFlow('read'), 'git add .', 'git commit -m "Seal the age"', 'git push -u origin main'],
     solution: [releaseFlow('write'), 'git commit -am "Allow the release"', 'git push'],
