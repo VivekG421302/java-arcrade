@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { run } from './engine/git'
+import { conflicted } from './engine/pr'
 import { build, TASKS } from './engine/tasks'
 import { byTime, ancestors, filesAt, short, subject, changedPaths, headId, type Repo } from './engine/repo'
 import { diffLines } from './engine/diff3'
@@ -159,6 +160,26 @@ export default function Lab({ onClose }: { onClose: () => void }) {
             <button className={btn} onClick={() => name && exec(`git switch -c ${name}`)}>New branch</button>
           </div>
           <button className={btn} onClick={() => exec(`echo "entry ${Object.keys(repo.commits).length}" >> events.txt`, 'git add .', `git commit -m "Entry ${Object.keys(repo.commits).length}"`)}>+ Commit</button>
+          <div className="space-y-2 rounded-lg bg-slate-100 p-2 text-sm dark:bg-white/5">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="mr-auto">Pull requests</strong>
+              <button className={btn} onClick={() => exec(repo.upstream[repo.head.branch ?? ''] ? 'git push' : `git push -u origin ${repo.head.branch}`)}>Push</button>
+              <button className={btn} onClick={() => exec('gh pr create')}>Open pull request</button>
+              <button className={btn} onClick={() => exec('git pull')}>Pull</button>
+            </div>
+            {(repo.prs ?? []).map((p) => (
+              <div key={p.id} className="space-y-1">
+                <p>#{p.id} <span className="font-mono">{p.head} → {p.base}</span> · {p.state}{p.state === 'open' && repo.origin.branches[p.head] && conflicted(repo, p).length > 0 && <span className="text-amber-500"> · has conflicts</span>}</p>
+                {p.note && <p className={p.review === 'approved' ? 'text-emerald-500' : 'text-amber-500'}>keeper: {p.note}</p>}
+                {p.state === 'open' && (
+                  <div className="flex flex-wrap gap-2">
+                    <button className={btn} onClick={() => exec(`gh pr edit ${p.id} --add-reviewer keeper`)}>Request review</button>
+                    {(['merge', 'squash', 'rebase'] as const).map((m) => <button key={m} className={btn} onClick={() => exec(`gh pr merge ${p.id} --${m}`)}>{m === 'merge' ? 'Merge commit' : m === 'squash' ? 'Squash and merge' : 'Rebase and merge'}</button>)}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
           {others.map((b) => (
             <div key={b} className="flex flex-wrap items-center gap-2">
               <span className="mr-auto font-mono text-sm">{b}</span>

@@ -162,3 +162,41 @@ git push origin v1.0
 ```
 
 A plain `git push` does not send this tag, so push it by name.
+
+## Module 4: Pull requests and reviews
+
+### 1. Asking the council
+
+A `pull request` asks to merge one branch into another on GitHub. Others can read the changes and comment before anything reaches `main`. Push your branch first, then open the request.
+
+```bash
+git push -u origin timeline/apollo
+gh pr create
+```
+
+`gh` is the GitHub CLI. The website has a button for the same thing. The real `gh pr create` also asks for a title and a description.
+
+### 2. Reviews
+
+A reviewer can comment, approve or request changes. To answer, commit on the same branch and push. The pull request updates by itself.
+
+> **What to remember:** a requested change does not block merging by itself. It blocks only when the branch is protected by a rule that requires reviews.
+
+### 3. Three ways to merge
+
+A **merge commit** keeps every commit and adds one with two parents. **Squash and merge** turns the branch into one commit. **Rebase and merge** copies the commits onto `main` as new commits with new ids.
+
+```diagram
+{"n":"A:Pull request:0:1|B:Merge commit:1:0|C:Squash:1:1|D:Rebase:1:2","e":"A>B|A>C|A>D"}
+```
+
+### 4. After the merge
+
+The merge happens on `origin`. Your local `main` does not change until you pull.
+
+```bash
+git switch main
+git pull
+```
+
+> **Practise:** open the **Timeline lab** and pick **Face the council**. The reviewer there is scripted and only looks for unfinished `TODO` lines.

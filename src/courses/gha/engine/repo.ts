@@ -24,6 +24,7 @@ export interface Repo {
   index: Files
   work: Files
   pending: Pending | null
+  prs?: import('./pr').PR[]
   reflog: { id: string; what: string }[]
   clock: number
   author: string

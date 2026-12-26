@@ -168,6 +168,16 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   check(`${t.id}: solution solves it`, t.done(build([...t.setup, ...t.solution])))
 }
 
+{
+  const s = base().must('git switch -c alt', 'echo two > a.txt', 'git commit -am two')
+  check('a PR needs a pushed branch', s.do('gh pr create').out.includes('push the branch first'))
+  s.must('git push -u origin alt', 'gh pr create')
+  const was = s.repo.branches.alt
+  s.must('gh pr merge 1 --rebase')
+  check('rebase and merge makes new commit ids', s.repo.origin.branches.main !== was)
+  check('merging on origin leaves local main behind', s.repo.branches.main !== s.repo.origin.branches.main)
+}
+
 check('saved repositories survive JSON', (() => { const s = base(); return session(JSON.parse(JSON.stringify(s.repo))).do('git status').code === 0 })())
 
 console.log(`verify:gha — ${passed} passed, ${failures.length} failed`)

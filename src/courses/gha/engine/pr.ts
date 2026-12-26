@@ -1,0 +1,62 @@
+// Pretend pull requests. They live on origin, like on github.com.
+import { ancestors, byTime, fail, makeCommit, mergeBase, mergeFiles, subject, type Repo } from './repo'
+
+export interface PR { id: number; head: string; base: string; title: string; state: 'open' | 'merged'; review: 'none' | 'approved' | 'changes'; note: string }
+
+const merged = (r: Repo, base: string, ours: string, theirs: string, from = mergeBase(r, ours, theirs)) =>
+  mergeFiles(from ? r.commits[from].files : {}, r.commits[ours].files, r.commits[theirs].files, base, 'the pull request')
+
+const find = (r: Repo, id: number) => r.prs?.find((p) => p.id === id && p.state === 'open') ?? fail(`no open pull request #${id}`)
+
+export const conflicted = (r: Repo, p: PR) => merged(r, p.base, r.origin.branches[p.base], r.origin.branches[p.head]).conflicts
+
+function create(r: Repo) {
+  const head = r.head.branch ?? fail('you are not on a branch')
+  if (head === 'main') fail('switch to the branch you want to merge into main')
+  const base = r.origin.branches.main ?? fail('main is not on origin yet. Run: git push origin main')
+  const tip = r.origin.branches[head] ?? fail(`push the branch first: git push -u origin ${head}`)
+  if (ancestors(r, base).has(tip)) fail(`No commits between main and ${head}`)
+  r.prs ??= []
+  if (r.prs.some((p) => p.head === head && p.state === 'open')) fail(`a pull request for ${head} is already open`)
+  r.prs.push({ id: r.prs.length + 1, head, base: 'main', title: subject(r.commits[tip]), state: 'open', review: 'none', note: '' })
+  return `Opened pull request #${r.prs.length}: ${head} into main`
+}
+
+/** The scripted second Keeper rejects any line that still says TODO. */
+function review(r: Repo, p: PR) {
+  const tip = r.origin.branches[p.head] ?? fail('the branch is gone')
+  const bad = Object.entries(r.commits[tip].files).find(([, v]) => v.includes('TODO'))
+  p.review = bad ? 'changes' : 'approved'
+  p.note = bad ? `${bad[0]} still says TODO. Please finish it.` : 'Looks right. Approved.'
+  return `keeper: ${p.note}`
+}
+
+function merge(r: Repo, p: PR, how: string) {
+  const base = r.origin.branches[p.base], tip = r.origin.branches[p.head] ?? fail('the branch is gone')
+  if (conflicted(r, p).length) fail('This branch has conflicts that must be resolved. Merge main into your branch, fix, then push.')
+  let next = base
+  if (how === '--merge') next = makeCommit(r, [base, tip], `Merge pull request #${p.id} from ${p.head}`, merged(r, p.base, base, tip).files)
+  else if (how === '--squash') next = makeCommit(r, [base], `${p.title} (#${p.id})`, merged(r, p.base, base, tip).files)
+  else {
+    const known = ancestors(r, base)
+    for (const c of byTime(r, [...ancestors(r, tip)].filter((i) => !known.has(i))).reverse().filter((k) => k.parents.length < 2)) {
+      const m = merged(r, p.base, next, c.id, c.parents[0] ?? null)
+      if (m.conflicts.length) fail('This branch cannot be rebased due to conflicts.')
+      next = makeCommit(r, [next], c.message, m.files, c.author)
+    }
+  }
+  r.origin.branches[p.base] = next
+  p.state = 'merged'
+  return `Merged #${p.id} on origin. Your local main is behind: git switch main, then git pull.`
+}
+
+/** A small slice of the GitHub CLI: gh pr create | list | edit <n> --add-reviewer keeper | merge <n> */
+export function gh(r: Repo, args: string[]): string {
+  const [group, cmd, n, ...rest] = args
+  if (group !== 'pr') fail('only "gh pr" is simulated here')
+  if (cmd === 'create') return create(r)
+  if (cmd === 'list') return (r.prs ?? []).map((p) => `#${p.id} ${p.head} → ${p.base} [${p.state}]`).join('\n') || 'no pull requests'
+  if (cmd === 'edit' && rest.includes('--add-reviewer')) return review(r, find(r, Number(n)))
+  if (cmd === 'merge') return merge(r, find(r, Number(n)), rest.find((a) => ['--merge', '--squash', '--rebase'].includes(a)) ?? '--merge')
+  return fail(`gh pr ${cmd ?? ''} is not simulated here`)
+}

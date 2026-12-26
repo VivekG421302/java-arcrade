@@ -364,6 +364,13 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('How does a tag differ from a branch?', ['It stays put when you make new commits', 'It moves forward with each new commit', 'It holds a second copy of the files', 'It can exist only on the server side'], 0, 'A tag marks one moment.'),
     { type: 'code', q: 'Undo the latest commit by adding a new one (fill the command).', lang: 'bash', code: 'git ___ HEAD', accept: ['revert'], why: 'revert creates the opposite change as a new commit.' },
   ],
+  4: [
+    mcq('How do you answer requested changes on an open pull request?', ['Commit on the same branch and push it', 'Close it and open a brand new one', 'Commit straight to main and push it', 'Delete the branch and start it again'], 0, 'The pull request follows its branch.'),
+    mcq('A reviewer requested changes and main has no protection rules. Can it be merged?', ['Yes, nothing blocks the merge button', 'No, GitHub always blocks that merge', 'No, not until the reviewer is removed', 'Yes, but only by deleting the review'], 0, 'Only a protection rule makes reviews required.'),
+    mcq('Which merge method turns a whole branch into one commit?', ['Squash and merge', 'Merge commit', 'Rebase and merge', 'Fast-forward only'], 0, 'Squash combines the changes into a single commit.'),
+    mcq('You merged on GitHub. Why does your local main not show it?', ['You have not pulled from origin yet', 'The merge failed without saying so', 'GitHub removed main from your disk', 'Local branches can never be updated'], 0, 'The merge happened on the server copy.'),
+    { type: 'code', q: 'Open a pull request with the GitHub CLI (fill the command).', lang: 'bash', code: 'gh pr ___', accept: ['create'], why: 'gh pr create opens a pull request for the current branch.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)

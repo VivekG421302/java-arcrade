@@ -1,6 +1,7 @@
 // The `git` commands, plus echo/cat/ls/rm so files can be changed from the terminal.
 import { parse, type SimpleCmd } from '../../devops/engine/parse'
 import { diffLines } from './diff3'
+import { gh } from './pr'
 import {
   ancestors, byTime, changedPaths, dirtyPaths, fail, filesAt, GitError, hardReset, headFiles, headId, isAncestor,
   makeCommit, mergeBase, mergeFiles, moveHead, need, resolve, short, subject, switchFiles, type Files, type Pending, type Repo,
@@ -557,6 +558,7 @@ function shell(c: Ctx, cmd: SimpleCmd) {
   const redirect = cmd.redirs.find((x) => x.op === '>' || x.op === '>>')
   const before = c.out.length
   if (name === 'git') git(c, args)
+  else if (name === 'gh') c.out.push(gh(c.r, args))
   else if (name === 'echo') c.out.push(args.join(' '))
   else if (name === 'cat') for (const p of args) c.out.push((c.r.work[p] ?? fail(`cat: ${p}: No such file or directory`)).replace(/\n$/, ''))
   else if (name === 'ls') c.out.push(...Object.keys(c.r.work).sort())

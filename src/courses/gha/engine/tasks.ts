@@ -20,6 +20,10 @@ const demo = [
 ]
 
 export const TASKS: Task[] = [
+  { id: 'pr', title: 'Face the council', goal: 'Open a pull request for apollo, get it approved, merge it, then update your local main.', hint: 'Open it, request a review, finish the TODO line, commit, push, request the review again.',
+    setup: [...start, 'git push -u origin main', 'git switch -c apollo', 'echo "apollo11 = TODO" >> events.txt', 'git commit -am "Add Apollo 11"', 'git push -u origin apollo'],
+    solution: ['gh pr create', 'gh pr edit 1 --add-reviewer keeper', 'echo "moonLanding = 1969" > events.txt', 'git commit -am "Finish"', 'git push', 'gh pr edit 1 --add-reviewer keeper', 'gh pr merge 1 --squash', 'git switch main', 'git pull'],
+    done: (r) => !!r.prs?.some((p) => p.state === 'merged' && p.review === 'approved') && r.branches.main === r.origin.branches.main && !(headFiles(r)['events.txt'] ?? 'TODO').includes('TODO') },
   { id: 'free', title: 'Free sandbox', goal: 'Try anything. Nothing here can break.', hint: 'Make a branch, commit on it, then merge it.', setup: demo, solution: [], done: () => false },
   { id: 'branch', title: 'Open a timeline', goal: 'Create a branch called apollo and commit on it. Leave main unchanged.', hint: 'git switch -c apollo, change a file, commit.', setup: start,
     solution: ['git switch -c apollo', 'echo crew >> events.txt', 'git commit -am "Crew"'],
