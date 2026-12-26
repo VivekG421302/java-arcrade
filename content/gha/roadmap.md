@@ -489,3 +489,66 @@ If a whole workflow is skipped by a branch or path filter, its check is never re
 You can require approving reviews, and you can require the branch to be up to date with `main` before merging. Rules can have people who are allowed to bypass them, so check that setting on your repository.
 
 > **What is simulated:** the lab command `protect` stands for the settings page. It is not a real Git or GitHub command. Try the task **The gate that never opens**.
+
+## Module 11: Reusable workflows and composite actions
+
+### 1. Write the orders once
+
+When two workflows repeat the same work, share it. A **reusable workflow** shares whole jobs. A **composite action** shares a group of steps.
+
+### 2. A reusable workflow
+
+It listens for `workflow_call` and declares its inputs. Save this as `.github/workflows/checks.yml`.
+
+```yaml
+name: Checks
+on:
+  workflow_call:
+    inputs:
+      node:
+        required: true
+        type: string
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node }}
+      - run: npm test
+```
+
+A job calls it with `uses`. That job has no `runs-on` and no `steps` of its own.
+
+```yaml
+name: CI
+on: push
+jobs:
+  check:
+    uses: ./.github/workflows/checks.yml
+    with:
+      node: '24'
+```
+
+Secrets are not passed on unless you give them under `secrets:` or write `secrets: inherit`. The check is then named `check / test`.
+
+### 3. A composite action
+
+Save this as `.github/actions/greet/action.yml`. Every `run` step in it must name a `shell`.
+
+```text
+name: Greet
+inputs:
+  who:
+    default: Keeper
+runs:
+  using: composite
+  steps:
+    - run: echo hello ${{ inputs.who }}
+      shell: bash
+```
+
+A step uses it with `uses: ./.github/actions/greet`, after checking out the code.
+
+> **Practise:** open the **Timeline lab** and pick **Standing orders**.

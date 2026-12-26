@@ -126,7 +126,33 @@ jobs:
       - uses: actions/checkout@v7
       - run: npm test" > .github/workflows/ci.yml`
 
+const checks = `echo "name: Checks
+on:
+  workflow_call:
+    inputs:
+      node:
+        required: true
+        type: string
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: \${{ inputs.node }}
+      - run: npm test" > .github/workflows/checks.yml`
+const caller = (extra: string) => `echo "name: CI
+on: push
+jobs:
+  check:
+    uses: ./.github/workflows/checks.yml${extra}" > .github/workflows/ci.yml`
+
 export const TASKS: Task[] = [
+  { id: 'orders', title: 'Standing orders', goal: 'ci.yml calls the shared checks workflow, but the run is invalid. Call it correctly and get a green run.', hint: 'Read the error. checks.yml requires an input named node. Pass it with with:.',
+    setup: [...start, 'echo {} > package.json', checks, caller(''), 'git add .', 'git commit -m "Write standing orders"', 'git push -u origin main'],
+    solution: [caller('\n    with:\n      node: 24'), 'git commit -am "Pass the version"', 'git push'],
+    done: (r) => { const x = r.runs?.[r.runs.length - 1]; return x?.status === 'success' && x.jobs.some((j) => j.name === 'check / test' && j.log.includes('$ npm test')) } },
   { id: 'gate', title: 'The gate that never opens', goal: 'main requires the check "test", but this pull request waits for it forever. Get it merged without removing the rule.', hint: 'The workflow has a path filter, and this change is outside it, so the check is never reported.',
     setup: [...start, 'echo {} > package.json', 'echo "moonLanding = 1969" > tests/history.test.txt', guard("\n    paths: ['src/**']"), 'git add .', 'git commit -m "Build the gate"', 'git push -u origin main', 'protect --require-pr --check test', 'git switch -c apollo', 'echo "apollo11 = crewed" >> events.txt', 'git commit -am "Add crew"', 'git push -u origin apollo', 'gh pr create'],
     solution: [guard(''), 'git commit -am "Always check"', 'git push', 'gh pr merge 1 --merge'],

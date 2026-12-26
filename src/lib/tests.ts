@@ -413,6 +413,13 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('Which name do you require as a status check for an Actions job?', ['The name of the job', 'The name of the file', 'The name of the step', 'The name of the branch'], 0, 'Checks are reported per job.'),
     { type: 'code', q: 'Fill the filter that limits this to pull requests into main.', lang: 'yaml', code: 'on:\n  pull_request:\n    ___: [main]', accept: ['branches'], why: 'branches filters the base branch.' },
   ],
+  11: [
+    mcq('Which event makes a workflow callable by another one?', ['workflow_call', 'workflow_run', 'push', 'release'], 0, 'workflow_call marks it as reusable.'),
+    mcq('What does a composite action share?', ['A group of steps', 'A set of runners', 'Whole workflows', 'Branch rules'], 0, 'It is used as one step inside a job.'),
+    mcq('What must every run step in a composite action state?', ['Its shell', 'Its runner', 'Its branch', 'Its event'], 0, 'shell is required there.'),
+    mcq('How can a called workflow receive all the caller secrets?', ['secrets: inherit', 'permissions: all', 'with: secrets', 'env: inherit'], 0, 'Secrets are not passed on by default.'),
+    { type: 'code', q: 'Fill the key that calls a reusable workflow.', lang: 'yaml', code: 'check:\n  ___: ./.github/workflows/checks.yml', accept: ['uses'], why: 'uses at job level calls a workflow.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)

@@ -159,6 +159,25 @@ function action(use: string, input: Map, ws: Files, store: Store, out: Job, late
   return {}
 }
 
+/** A local composite action: the job must have checked the code out first. */
+function composite(use: string, input: Map, ws: Files, files: Files, node: number, out: Job, shell: { env: Env; write: boolean; releases: string[] }, ctx: Ctx) {
+  const dir = use.slice(2).replace(/\/$/, '')
+  const text = ws[`${dir}/action.yml`]
+  const no = (m: string) => { out.log.push(m); out.status = 'failure' }
+  if (text == null) return no(`Can't find 'action.yml' under '${dir}'. Did you forget to run actions/checkout before running your local action?`)
+  const doc = parseYaml(text) as unknown as Map
+  const runs = (doc?.runs ?? {}) as Map
+  if (runs.using !== 'composite' || !Array.isArray(runs.steps)) return no('only composite actions are simulated here: runs.using: composite with a list of steps')
+  const inputs = Object.fromEntries(Object.entries((doc.inputs ?? {}) as Map).map(([k, v]) => [k, input[k] ?? (v as Map | null)?.default ?? '']))
+  for (const step of runs.steps as Map[]) {
+    if (!step.run) return no('only run steps are simulated inside a composite action')
+    if (!step.shell) return no(`Required property is missing: shell (${dir}/action.yml)`)
+    for (const line of fill(String(step.run), { ...ctx, inputs }).split('\n').map((l) => l.trim()).filter(Boolean)) {
+      if (!script(line, ws, files, node, out.log, shell)) { out.log.push('Error: Process completed with exit code 1.'); out.status = 'failure'; return }
+    }
+  }
+}
+
 function runSteps(job: Map, id: string, ctx: Ctx, files: Files, out: Job, store: Store, base: { env: Env; write: boolean }) {
   const steps = Array.isArray(job.steps) && job.steps.length ? job.steps : bad(`jobs.${id}: steps is required`)
   const outputs: Record<string, Ctx> = {}
@@ -169,7 +188,7 @@ function runSteps(job: Map, id: string, ctx: Ctx, files: Files, out: Job, store:
     const s = isMap(step) ? step : bad(`jobs.${id}: each step must be a mapping`)
     keys(s, ['name', 'uses', 'run', 'with', 'if', 'id', 'env'], ['shell', 'continue-on-error', 'timeout-minutes', 'working-directory'], `jobs.${id}.steps`)
     if ((s.uses == null) === (s.run == null)) bad(`jobs.${id}: a step needs exactly one of uses or run`)
-    const scope = { ...ctx, steps: outputs, workspace: ws }
+    const scope: Ctx = { ...ctx, steps: outputs, workspace: ws }
     const env = { ...base.env, ...envOf(s.env, scope) }
     const here = { ...scope, env }
     if (!allowed(s.if, here, { ok: out.status === 'success' })) continue
@@ -179,6 +198,7 @@ function runSteps(job: Map, id: string, ctx: Ctx, files: Files, out: Job, store:
       const input = Object.fromEntries(Object.entries((s.with ?? {}) as Map).map(([k, v]) => [k, typeof v === 'string' ? fill(v, here) : v]))
       if (use === 'actions/checkout@v7') Object.assign(ws, files)
       else if (use === 'actions/setup-node@v7') node = Number(String(input['node-version'] ?? node).split('.')[0])
+      else if (use.startsWith('./')) composite(use, input, ws, files, node, out, { env, write: base.write, releases: store.releases }, here)
       else {
         const made = action(use, input, ws, store, out, later)
         if (s.id) outputs[String(s.id)] = { outputs: made }
@@ -195,7 +215,25 @@ function runSteps(job: Map, id: string, ctx: Ctx, files: Files, out: Job, store:
   return outputs
 }
 
-function runJobs(doc: Map, files: Files, github: Ctx, store: Store): Job[] {
+/** A job with `uses` runs the jobs of another workflow file that listens for workflow_call. */
+function callWorkflow(job: Map, id: string, ctx: Ctx, files: Files, github: Ctx, store: Store, depth: number): Job[] {
+  keys(job, ['name', 'uses', 'with', 'secrets', 'needs', 'if'], ['permissions', 'strategy', 'concurrency'], `jobs.${id} (a job that calls a workflow cannot have runs-on or steps)`)
+  if (depth > 1) bad('nested reusable workflows are not simulated here')
+  const path = String(job.uses).replace(/^\.\//, '')
+  if (!String(job.uses).startsWith('./.github/workflows/')) bad('only workflows in this repository (./.github/workflows/...) are simulated here')
+  const doc = parseYaml(files[path] ?? bad(`workflow was not found: ${job.uses}`)) as unknown as Map
+  const on = doc?.on
+  if (!(isMap(on) ? 'workflow_call' in on : list(on).includes('workflow_call'))) bad(`${path} is not reusable: it has no on.workflow_call`)
+  const declared = ((isMap(on) ? (on.workflow_call as Map | null)?.inputs : null) ?? {}) as Record<string, Map>
+  const given = (job.with ?? {}) as Map
+  for (const k of Object.keys(given)) if (!(k in declared)) bad(`Invalid input, ${k} is not defined in ${path}`)
+  for (const [k, v] of Object.entries(declared)) if (v?.required && given[k] == null) bad(`Input ${k} is required, but not provided while calling ${path}`)
+  const inputs = Object.fromEntries(Object.entries(declared).map(([k, v]) => [k, given[k] != null ? fill(String(given[k]), ctx) : v?.default ?? '']))
+  const secrets = job.secrets === 'inherit' ? store.secrets : envOf(job.secrets, ctx)
+  return runJobs(doc, files, github, { ...store, secrets }, inputs, depth + 1)
+}
+
+function runJobs(doc: Map, files: Files, github: Ctx, store: Store, inputs: Ctx = {}, depth = 0): Job[] {
   const jobs = isMap(doc.jobs) ? doc.jobs : bad('jobs is required')
   const done: Record<string, { result: string; ok: boolean; outputs: Ctx; runs: Job[] }> = {}
   const visit = (id: string, path: string[]): (typeof done)[string] => {
@@ -204,11 +242,22 @@ function runJobs(doc: Map, files: Files, github: Ctx, store: Store): Job[] {
     const j = jobs[id]
     if (!isMap(j)) bad(path.length ? `job '${path[path.length - 1]}' needs unknown job '${id}'` : `job '${id}' is empty`)
     const job = j as Map
+    if (job.uses != null) {
+      const needs = list(job.needs)
+      const before = needs.map((n) => visit(n, [...path, id]))
+      const ctx: Ctx = { github, inputs, secrets: store.secrets, needs: Object.fromEntries(needs.map((n, i) => [n, { result: before[i].result, outputs: before[i].outputs }])) }
+      const base = String(job.name ?? id)
+      const runs: Job[] = allowed(job.if, ctx, { ok: before.every((b) => b.ok) })
+        ? callWorkflow(job, id, ctx, files, github, store, depth).map((r) => ({ ...r, name: `${base} / ${r.name}` }))
+        : [{ name: base, status: 'skipped', log: [], needs }]
+      const ok = runs.every((r) => r.status === 'success')
+      return (done[id] = { result: ok ? 'success' : 'failure', ok: ok && before.every((b) => b.ok), outputs: {}, runs })
+    }
     keys(job, ['name', 'runs-on', 'needs', 'steps', 'if', 'strategy', 'outputs', 'env', 'permissions'], ['environment', 'uses', 'with', 'secrets', 'concurrency', 'timeout-minutes', 'continue-on-error', 'defaults', 'services', 'container'], `jobs.${id}`)
     if (!job['runs-on']) bad(`jobs.${id}: runs-on is required`)
     const needs = list(job.needs)
     const before = needs.map((n) => visit(n, [...path, id]))
-    const ctx: Ctx = { github, secrets: { ...store.secrets, GITHUB_TOKEN: github.token }, needs: Object.fromEntries(needs.map((n, i) => [n, { result: before[i].result, outputs: before[i].outputs }])) }
+    const ctx: Ctx = { github, inputs, secrets: { ...store.secrets, GITHUB_TOKEN: github.token }, needs: Object.fromEntries(needs.map((n, i) => [n, { result: before[i].result, outputs: before[i].outputs }])) }
     const base = String(job.name ?? id)
     if (!allowed(job.if, ctx, { ok: before.every((b) => b.ok) })) return (done[id] = { result: 'skipped', ok: false, outputs: {}, runs: [{ name: base, status: 'skipped', log: [], needs }] })
     const strategy = (job.strategy ?? {}) as Map
