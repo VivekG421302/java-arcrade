@@ -17,14 +17,14 @@ const STATUS: Record<CourseStatus, { label: string; icon: LucideIcon; tone: stri
 }
 
 // everything comes from the registry: a new entry there appears here without touching this file
-type Item = { key: string; to: string; name: string; unit: string; count: (uid: string, synced: number[]) => Count }
+type Item = { key: string; to: string; name: string; unit: string; verb: string; count: (uid: string, synced: number[]) => Count }
 const rows = [
   ...COURSE_IDS.map((id) => {
     const c = CONTENT_COURSES[id]
-    const item: Item = { key: id, to: courseHome(id), name: c.meta.name, unit: `${COURSE_META[id].unit.toLowerCase()}s`, count: (uid, synced) => courseProgress(id, uid, synced) }
+    const item: Item = { key: id, to: courseHome(id), name: c.meta.name, verb: 'passed', unit: `${COURSE_META[id].unit.toLowerCase()}s`, count: (uid, synced) => courseProgress(id, uid, synced) }
     return { ...c, ...item }
   }),
-  ...MODULES.map((m) => ({ ...m, key: m.id, to: m.path, count: (() => m.progress()) as Item['count'] })),
+  ...MODULES.map((m) => ({ ...m, key: m.id, to: m.path, verb: 'complete', count: (() => m.progress()) as Item['count'] })),
 ]
 
 /** A signed-in learner's completed modules. One read; nothing is written. */
@@ -74,7 +74,7 @@ export default function Hub() {
               {rows.map((r) => {
                 const s = STATUS[r.status]
                 const n = r.count(uid, synced)
-                const passed = `${n.done} of ${n.total} ${r.unit} ${r.unit === 'stages' ? 'complete' : 'passed'}`
+                const passed = `${n.done} of ${n.total} ${r.unit} ${r.verb}`
                 return (
                   <li key={r.key} className="py-2">
                     <Link to={r.to} className="group flex min-w-0 gap-4 rounded-xl px-2 py-3 hover:bg-slate-100 dark:hover:bg-white/5">

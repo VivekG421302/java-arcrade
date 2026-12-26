@@ -106,6 +106,9 @@ Everything you adjust is remembered per browser: theme, reminder on/off, the doc
 
 Cursors follow the action: grab/grabbing on scrollable chip rows (drag to scroll), resize cursors on the drag handles, not-allowed on disabled controls, progress while code is running.
 
+## Start page
+`/` lists every course and `/course/:id` is a course home. To add a course, see `docs/adding-a-course.md`.
+
 ## Courses: Java and Rust
 The app hosts two complete, independent courses. Pick one from the dropdown in the middle of the top bar, on the home page, or with Alt+O; the choice is remembered.
 
