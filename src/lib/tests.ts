@@ -399,6 +399,13 @@ export const GHA_TESTS: Record<number, TestQ[]> = {
     mcq('Can branch b use a cache made on its sibling branch a?', ['No, only its own, base or default', 'Yes, any branch can use any cache', 'Yes, if both have the same author', 'No, caches never leave one run'], 0, 'Cache access is limited by branch.'),
     { type: 'code', q: 'Fill the key that names the upload-artifact inputs block.', lang: 'yaml', code: '- uses: actions/upload-artifact@v7\n  ___:\n    name: site\n    path: dist', accept: ['with'], why: 'with passes inputs to an action.' },
   ],
+  9: [
+    mcq('A key was committed and pushed. What do you do first?', ['Revoke or replace the key', 'Delete the line and commit', 'Rewrite the branch history', 'Make the repository private'], 0, 'Assume a published key has been copied.'),
+    mcq('A workflow lists only permissions: issues: write. What can the token do with contents?', ['Nothing, it is set to none', 'Read and write all of them', 'Read them, as before that', 'Write them, but not read'], 0, 'Unlisted permissions become none.'),
+    mcq('Why pass a pull request title through env instead of writing it into run?', ['So it cannot run as a command', 'So the step finishes faster', 'So the title is kept secret', 'So the log shows more detail'], 0, 'Text pasted into a script can be executed.'),
+    mcq('Which reference to an action cannot be moved to other code?', ['A full commit SHA', 'A major tag like v7', 'A branch like main', 'A release title'], 0, 'Tags and branches can be moved.'),
+    { type: 'code', q: 'Fill the context that reads a stored secret.', lang: 'yaml', code: 'env:\n  API_KEY: ${{ ___.API_KEY }}', accept: ['secrets'], why: 'Secrets are read through the secrets context.' },
+  ],
 }
 
 export const testsFor = (course: CourseId): Record<number, TestQ[]> => (course === 'rust' ? RUST_TESTS : course === 'postgres' ? POSTGRES_TESTS : course === 'mulesoft' ? MULESOFT_TESTS : course === 'python' ? PYTHON_TESTS : course === 'gha' ? GHA_TESTS : JAVA_TESTS)

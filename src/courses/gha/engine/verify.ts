@@ -2,7 +2,7 @@
 import { merge3 } from './diff3'
 import { run, type Result } from './git'
 import { build, TASKS } from './tasks'
-import { expand, matches, trigger } from './actions'
+import { canWrite, expand, matches, trigger } from './actions'
 import { emptyRepo, headFiles, headId, type Repo } from './repo'
 
 let passed = 0
@@ -184,7 +184,8 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   check('lessons contain workflow YAML', yaml.length > 0)
   for (const [i, text] of yaml.entries()) {
     const s = session()
-    trigger(s.repo, 'push', 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': text, 'package.json': '{}', 'deploy.sh': 'x' })
+    const tagged = text.includes('tags:')
+    trigger(s.repo, 'push', tagged ? 'v1' : 'main', 'main', 'abcdef0', { '.github/workflows/l.yml': text, 'package.json': '{}', 'deploy.sh': 'x' }, [], tagged)
     const x = s.repo.runs?.[0]
     check(`lesson YAML ${i + 1} runs green`, x?.status === 'success', x?.error)
   }
@@ -233,6 +234,13 @@ for (const t of TASKS.filter((t) => t.solution.length)) {
   const up = "      - uses: actions/upload-artifact@v7\n        with:\n          name: n\n          path: package.json\n"
   trigger(t.repo, 'push', 'main', 'main', 'abcdef0', { 'package.json': '{}', '.github/workflows/l.yml': 'on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v7\n' + up + up })
   check('an artifact name can be used once per run', t.repo.runs![t.repo.runs!.length - 1].status === 'failure')
+}
+
+{
+  check('unlisted permissions are none', !canWrite({ issues: 'write' }) && canWrite('write-all') && !canWrite(undefined))
+  const s = base().must('gh secret set K --body hunter2', 'echo "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: echo \\$V\n        env:\n          V: ${{ secrets.K }}" > .github/workflows/s.yml', 'git add .', 'git commit -m s', 'git push')
+  const log = s.repo.runs![0].jobs[0].log.join('\n')
+  check('secret values are masked in logs', log.includes('***') && !log.includes('hunter2'), log)
 }
 
 check('saved repositories survive JSON', (() => { const s = base(); return session(JSON.parse(JSON.stringify(s.repo))).do('git status').code === 0 })())

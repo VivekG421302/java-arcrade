@@ -27,6 +27,8 @@ export interface Repo {
   prs?: import('./pr').PR[]
   runs?: import('./actions').Run[]
   caches?: import('./actions').Cache[]
+  secrets?: Record<string, string>
+  releases?: string[]
   reflog: { id: string; what: string }[]
   clock: number
   author: string

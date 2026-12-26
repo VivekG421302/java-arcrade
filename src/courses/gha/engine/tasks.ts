@@ -92,7 +92,38 @@ const load = `
           name: site
           path: dist`
 
+const releaseFlow = (level: string) => `echo "name: Seal
+on: push
+permissions:
+  contents: ${level}
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: gh release create v1.0
+        env:
+          GH_TOKEN: \${{ github.token }}" > .github/workflows/ci.yml`
+const notify = (key: string) => `echo "name: Herald
+on: push
+jobs:
+  tell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./notify.sh
+        env:
+          API_KEY: ${key}" > .github/workflows/ci.yml`
+
 export const TASKS: Task[] = [
+  { id: 'door', title: 'The sealed door', goal: 'The release job is refused. Give it just the permission it needs and get v1.0 released.', hint: 'Creating a release needs contents: write.',
+    setup: [...start, releaseFlow('read'), 'git add .', 'git commit -m "Seal the age"', 'git push -u origin main'],
+    solution: [releaseFlow('write'), 'git commit -am "Allow the release"', 'git push'],
+    done: (r) => !!r.releases?.includes('v1.0') && /contents: write/.test(headFiles(r)['.github/workflows/ci.yml'] ?? '') },
+  { id: 'leak', title: 'The spilled scroll', goal: 'A key is written into the workflow. Replace it with a new key, store it as the secret API_KEY, use the secret, and get a green run.', hint: 'Old commits keep the old key, so change the key first: gh secret set API_KEY --body demo-new-key. Then use ${{ secrets.API_KEY }}.',
+    setup: [...start, 'echo tell > notify.sh', notify('demo-old-key'), 'git add .', 'git commit -m "Add the herald"', 'git push -u origin main'],
+    solution: ['gh secret set API_KEY --body demo-new-key', notify('\\${{ secrets.API_KEY }}'), 'git commit -am "Use the secret"', 'git push'],
+    done: (r) => { const x = r.runs?.[r.runs.length - 1]; const key = r.secrets?.API_KEY; return !!key && key !== 'demo-old-key' && x?.status === 'success' && x.jobs.some((j) => j.log.includes('notifying with key ***')) && !Object.values(headFiles(r)).some((f) => f.includes('demo-old-key') || f.includes(key)) } },
   { id: 'luggage', title: 'Lost luggage', goal: 'The build job makes dist/site.txt, but deploy cannot find it. Carry it across and get a green run.', hint: 'Each job has its own machine. Upload dist in build, download it into dist in deploy.',
     setup: [...start, 'echo {} > package.json', 'echo publish > deploy.sh', ship('', ''), 'git add .', 'git commit -m "Ship it"', 'git push -u origin main'],
     solution: [ship(save, load), 'git commit -am "Carry the build"', 'git push'],

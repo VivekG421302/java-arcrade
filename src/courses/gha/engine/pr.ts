@@ -55,6 +55,10 @@ function merge(r: Repo, p: PR, how: string) {
 export function gh(r: Repo, args: string[]): string {
   const [group, cmd, n, ...rest] = args
   if (group === 'workflow' && cmd === 'run') return dispatch(r, n)
+  if (group === 'secret' && cmd === 'set' && n && rest[0] === '--body' && rest[1]) {
+    ;(r.secrets ??= {})[n] = rest[1]
+    return `✓ Set Actions secret ${n}`
+  }
   if (group !== 'pr') fail('only "gh pr" and "gh workflow run" are simulated here')
   if (cmd === 'create') return create(r)
   if (cmd === 'list') return (r.prs ?? []).map((p) => `#${p.id} ${p.head} → ${p.base} [${p.state}]`).join('\n') || 'no pull requests'

@@ -400,3 +400,57 @@ An exact `key` match is a hit. Otherwise `restore-keys` can restore an older, cl
 A run can use caches from its own branch, the pull request's base branch and the default branch. It cannot use a sibling branch's cache.
 
 > **What is simulated:** the lab has no `runner.os`, no home folder and no size limits. Try the task **Lost luggage**.
+
+## Module 9: Secrets, permissions and security
+
+### 1. Sealed scrolls
+
+A `secret` is a value stored in repository settings, not in your files. A workflow reads it as `secrets.NAME`, and GitHub replaces the value with `***` in logs. Masking is a safety net, not a guarantee: a changed or encoded value may still show. Pull requests from forks do not receive your secrets.
+
+```bash
+gh secret set API_KEY --body demo-new-key
+```
+
+On your own computer, leave out `--body` so the value is asked for and stays out of your shell history.
+
+### 2. When a secret leaks
+
+**Revoke or replace it first.** Deleting the line, or even rewriting history, does not make a published key safe again. In the lab, setting a new value stands for making a new key at the service that issued it.
+
+### 3. The token and its permissions
+
+Each job gets a `GITHUB_TOKEN`. `permissions` says what it may do. Once you list any permission, the ones you leave out are set to none. Give the least that works.
+
+```yaml
+name: Seal
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: gh release create "$TAG" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+```
+
+### 4. Do not paste outside text into scripts
+
+A pull request title can be written by anyone. Putting it straight into `run` with `${{ }}` lets it run as a command. Pass it through `env` and quote the variable.
+
+```text
+- run: echo "$TITLE"
+  env:
+    TITLE: ${{ github.event.pull_request.title }}
+```
+
+### 5. Trusting actions
+
+An action runs with your job's access. Pinning it to a full commit SHA means the code cannot change under you. A tag such as `v7` can be moved.
+
+> **Practise:** the lab tasks **The sealed door** and **The spilled scroll**.
