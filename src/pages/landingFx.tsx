@@ -41,7 +41,7 @@ export function Demo({ name, title, playing, onDone }: { name: string; title: st
   const panel = (on: boolean) => `rounded-xl border p-3 transition duration-700 ${shot === 'wide' ? 'border-white/10' : on ? 'border-white/30 bg-white/[0.03]' : 'border-white/5 opacity-30 blur-[1px]'}`
   const shown = Math.max(0, Math.floor((t - pressed - 14) / 8) + 1)
   return (
-    <div aria-hidden className="absolute inset-0 overflow-hidden bg-[#0b0d12] text-left font-mono text-[11px] leading-relaxed text-slate-200 sm:text-sm">
+    <div aria-hidden className={`${!still() && t > end - 14 ? 'opacity-0' : 'opacity-100'} transition-opacity duration-500 absolute inset-0 overflow-hidden bg-[#0b0d12] text-left font-mono text-[11px] leading-relaxed text-slate-200 sm:text-sm`}>
       <div className="absolute inset-0 flex origin-top-left flex-col gap-2 p-2 transition-transform duration-[900ms] ease-[cubic-bezier(.7,0,.2,1)] sm:p-4" style={{ transform: `translate(${at(x)}%, ${at(y)}%) scale(${k})` }}>
         <div className={`${panel(shot === 'run')} flex items-center justify-between !py-1.5`}>
           <span className="font-sans font-semibold">{title} <span className="ml-2 font-mono font-normal text-slate-400">{file}</span></span>
@@ -55,8 +55,8 @@ export function Demo({ name, title, playing, onDone }: { name: string; title: st
         </div>
         <pre className={`${panel(shot === 'out')} min-h-[30%] whitespace-pre-wrap text-emerald-300`}>{shown ? lines.slice(0, shown).join('\n') : t > pressed ? 'Running…' : ''}{t >= printed && <span className="ml-3 inline-flex animate-[pop_.4s] items-center gap-1 rounded-full bg-emerald-500 px-2 font-sans text-xs font-bold text-slate-950"><Check size={12} /> Done</span>}</pre>
       </div>
-      {!still() && t > typed - 8 && t < pressed + 12 && (
-        <MousePointer2 size={30} className="absolute fill-white text-slate-900 transition-all duration-700" style={t > typed ? { left: `${at(0.93) + 93 * k}%`, top: `${at(0.07) + 7 * k}%` } : { left: '55%', top: '60%' }} />
+      {!still() && (
+        <MousePointer2 size={30} className={`absolute fill-white text-slate-900 transition-all duration-700 ${t > typed - 8 && t < pressed + 12 ? 'opacity-100' : 'opacity-0'}`} style={t > typed ? { left: `${at(0.93) + 93 * k}%`, top: `${at(0.07) + 7 * k}%` } : { left: '55%', top: '60%' }} />
       )}
     </div>
   )
@@ -120,7 +120,7 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
 }
 
 /** The footer word. The course icons pop out from behind it when it comes into view. */
-export function Blast({ items }: { items: { key: string; icon: LucideIcon }[] }) {
+export function Blast({ items }: { items: { key: string; icon: LucideIcon; name: string }[] }) {
   const ref = useRef<HTMLParagraphElement>(null)
   const [boom, setBoom] = useState(false)
   // A fresh random burst each time: one slice of the half circle per icon, so they never bunch up.
@@ -133,21 +133,30 @@ export function Blast({ items }: { items: { key: string; icon: LucideIcon }[] })
     })
   }
   const [spots, setSpots] = useState(scatter)
+  const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    // watch the word itself; re-arm only once it has left, so it never flickers
-    const io = new IntersectionObserver(([e]) => { if (e.intersectionRatio >= 0.9) setBoom(true); else if (!e.isIntersecting) { setBoom(false); setSpots(scatter()) } }, { threshold: [0, 0.9] })
-    if (ref.current) io.observe(ref.current)
-    return () => io.disconnect()
-  }, [])
+    // Burst when the word is in view. Re-arm only when the whole block has left, so icons never vanish in sight.
+    const word = new IntersectionObserver(([e]) => { if (e.intersectionRatio >= 0.9) setBoom(true) }, { threshold: [0, 0.9] })
+    const whole = new IntersectionObserver(([e]) => { if (!e.isIntersecting) { setBoom(false); setSpots(scatter()) } })
+    if (ref.current) word.observe(ref.current)
+    if (box.current) whole.observe(box.current)
+    return () => { word.disconnect(); whole.disconnect() }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div aria-hidden data-boom={boom} className="blast relative select-none pt-[calc(var(--h)+5rem)] text-center">
+    <div ref={box} data-boom={boom} className="blast relative select-none pt-[calc(var(--h)+5rem)] text-center">
       <div className="pointer-events-none absolute inset-x-0 bottom-0 text-slate-500 dark:text-slate-400">
-        {items.map(({ key, icon: Icon }, i) => {
+        {items.map(({ key, icon: Icon, name }, i) => {
           const s = spots[i] ?? { x: 0, k: 0.5, turn: 0, wait: 0 }
-          return <span key={key} className="rocket" style={{ '--x': `${s.x}vw`, '--k': s.k, '--turn': `${s.turn}deg`, animationDelay: `${s.wait}ms` } as CSSProperties}><Icon size="100%" strokeWidth={1.4} /></span>
+          const side = s.x > 25 ? 'right-0' : s.x < -25 ? 'left-0' : 'left-1/2 -translate-x-1/2'   // keeps edge labels on screen
+          return (
+            <span key={key} role="img" aria-label={name} tabIndex={0} className="rocket group pointer-events-auto rounded-lg hover:z-20 focus:z-20" style={{ '--x': `${s.x}vw`, '--k': s.k, '--turn': `${s.turn}deg`, animationDelay: `${s.wait}ms` } as CSSProperties}>
+              <span className="block h-full w-full transition-transform duration-300 ease-out group-hover:scale-125 group-focus:scale-125 motion-reduce:transition-none"><Icon size="100%" strokeWidth={1.4} aria-hidden /></span>
+              <span aria-hidden style={{ rotate: `${-s.turn}deg` }} className={`pointer-events-none absolute bottom-full mb-2 translate-y-1 whitespace-nowrap rounded-full bg-slate-900 px-3 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus:translate-y-0 group-focus:opacity-100 dark:bg-white dark:text-slate-900 ${side}`}>{name}</span>
+            </span>
+          )
         })}
       </div>
-      <p ref={ref} className="relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT<span className="ml-[0.06em] inline-block aspect-square w-[0.19em] rounded-full bg-slate-400 dark:bg-slate-600" /></p>
+      <p ref={ref} aria-hidden className="relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT<span className="ml-[0.06em] inline-block aspect-square w-[0.19em] rounded-full bg-slate-400 dark:bg-slate-600" /></p>
     </div>
   )
 }

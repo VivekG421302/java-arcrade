@@ -232,9 +232,9 @@ export default function Hub() {
         </section>
 
         <section aria-label="More features" className="marquee overflow-hidden py-10">
-          <ul className="marquee-row flex w-max gap-5 px-5">
+          <ul className="marquee-row flex w-max motion-reduce:pl-5">
             {[0, 1].flatMap((copy) => EXTRAS.map(([I, t, d]) => (
-              <li key={`${copy}${t}`} aria-hidden={copy === 1} className={`w-64 shrink-0 rounded-3xl border border-slate-200 p-5 dark:border-white/10 ${copy ? 'twin' : ''}`}><I size={28} aria-hidden className="text-sky-500" /><h3 className="mt-4 font-bold">{t}</h3><p className={`mt-1 text-sm ${muted}`}>{d}</p></li>
+              <li key={`${copy}${t}`} aria-hidden={copy === 1} className={`mr-5 w-64 shrink-0 rounded-3xl border border-slate-200 p-5 dark:border-white/10 ${copy ? 'twin' : ''}`}><I size={28} aria-hidden className="text-sky-500" /><h3 className="mt-4 font-bold">{t}</h3><p className={`mt-1 text-sm ${muted}`}>{d}</p></li>
             )))}
           </ul>
         </section>

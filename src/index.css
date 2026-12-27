@@ -353,11 +353,11 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 @keyframes pop { from { scale: 0 } 70% { scale: 1.25 } }
 @keyframes enter { from { opacity: 0; transform: translateX(45%) scale(.8) rotate(3deg) } }
 .landing .move-locked { opacity: 0; }   /* the still picture shows the finished state */
-@keyframes pick { 0%, 25% { translate: 0 0 } 35%, 60% { translate: 0 100% } 70%, 95% { translate: 0 200% } }
-@keyframes type { 0% { clip-path: inset(0 100% 0 0) } 22%, 100% { clip-path: inset(0) } }
-@keyframes appear { 0%, 58% { opacity: 0; scale: .6 } 66%, 100% { opacity: 1; scale: 1 } }
-@keyframes gone { 0%, 58% { opacity: 1 } 66%, 100% { opacity: 0 } }
-@keyframes fill { 0% { scale: 0 1 } 55%, 100% { scale: 1 1 } }
+@keyframes pick { 0%, 20% { translate: 0 0 } 30%, 50% { translate: 0 100% } 60%, 80% { translate: 0 200% } 95%, 100% { translate: 0 0 } }
+@keyframes type { 0% { clip-path: inset(0 100% 0 0); opacity: 1 } 22%, 88% { clip-path: inset(0); opacity: 1 } 96% { clip-path: inset(0); opacity: 0 } 100% { clip-path: inset(0 100% 0 0); opacity: 0 } }
+@keyframes appear { 0%, 58% { opacity: 0; scale: .6 } 66%, 90% { opacity: 1; scale: 1 } 100% { opacity: 0; scale: .6 } }
+@keyframes gone { 0%, 58% { opacity: 1 } 66%, 90% { opacity: 0 } 100% { opacity: 1 } }
+@keyframes fill { 0% { scale: 0 1; opacity: 1 } 55%, 86% { scale: 1 1; opacity: 1 } 96% { scale: 1 1; opacity: 0 } 100% { scale: 0 1; opacity: 0 } }
 /* footer: icons pop out from behind the word. Without motion they simply sit in their arc */
 .blast .rocket { position: absolute; bottom: 0; left: 50%; width: clamp(28px, 4.5vw, 56px); height: clamp(28px, 4.5vw, 56px); margin-left: calc(clamp(28px, 4.5vw, 56px) / -2); translate: var(--x) calc(-15vw - 4px - var(--k) * var(--h)); rotate: var(--turn); }
 .blast { --h: clamp(190px, 28vw, 380px); }
