@@ -8,12 +8,17 @@ from playwright.sync_api import sync_playwright
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 # A pointer for the recording: headless browsers do not draw one.
 POINTER = """addEventListener('DOMContentLoaded', () => {
-  const d = document.createElement('div')
-  d.style.cssText = 'position:fixed;left:-40px;top:0;z-index:99999;pointer-events:none;width:22px;height:22px;margin:-4px 0 0 -4px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 0 0 5px rgba(56,189,248,.45);transition:transform .15s'
-  document.body.appendChild(d)
-  addEventListener('mousemove', e => { d.style.left = e.clientX + 'px'; d.style.top = e.clientY + 'px' }, true)
-  addEventListener('mousedown', () => d.style.transform = 'scale(.6)', true)
-  addEventListener('mouseup', () => d.style.transform = '', true)
+  const arrow = document.createElement('div')
+  arrow.innerHTML = '<svg width="30" height="36" viewBox="0 0 20 24"><path d="M2 1.5v18.2l4.6-4.3 3 7 3.4-1.5-3-6.8h6.4z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+  arrow.style.cssText = 'position:fixed;left:-60px;top:0;z-index:2147483647;pointer-events:none;margin:-2px 0 0 -3px;filter:drop-shadow(0 3px 5px rgba(0,0,0,.5))'
+  document.body.appendChild(arrow)
+  addEventListener('mousemove', e => { arrow.style.left = e.clientX + 'px'; arrow.style.top = e.clientY + 'px' }, true)
+  addEventListener('mousedown', e => {
+    const ring = document.createElement('div')
+    ring.style.cssText = `position:fixed;left:${e.clientX - 26}px;top:${e.clientY - 26}px;width:52px;height:52px;border-radius:50%;border:3px solid #38bdf8;z-index:2147483646;pointer-events:none`
+    document.body.appendChild(ring)
+    ring.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.2)', opacity: 0 }], { duration: 600, easing: 'ease-out' }).onfinish = () => ring.remove()
+  }, true)
 })"""
 
 def click(pg, target, wait=900):
@@ -101,6 +106,7 @@ with sync_playwright() as p:
         c.add_init_script(f"localStorage.setItem('theme','dark');localStorage.setItem('ui:course','\"{course}\"');localStorage.setItem('ide:open','{str(ide).lower()}');localStorage.setItem('ide:hidden','{str(ide and PHONE).lower()}')")
         c.add_init_script(POINTER)
         t0 = time.time(); pg = c.new_page(); pg.goto('http://localhost:4173' + path); pg.wait_for_timeout(3000)
+        pg.mouse.move(size['width'] * 0.6, size['height'] * 0.6); pg.wait_for_timeout(100)   # the pointer is there from the first frame
         skip = time.time() - t0 - 0.4
         try:
             act(pg)
