@@ -364,11 +364,12 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 /* footer: icons pop out from behind the word. Without motion they simply sit in their arc */
 .blast .rocket { position: absolute; bottom: 0; left: 50%; width: clamp(28px, 4.5vw, 56px); height: clamp(28px, 4.5vw, 56px); margin-left: calc(clamp(28px, 4.5vw, 56px) / -2); translate: var(--x) calc(-15vw - 4px - var(--k) * var(--h)); rotate: var(--turn); }
 .blast { --h: clamp(190px, 28vw, 380px); }
+/* transitions, not keyframes, so the way back is animated too and can turn around halfway */
 @media (prefers-reduced-motion: no-preference) {
-  .blast .rocket { opacity: 0; }
-  .blast[data-boom='true'] .rocket { opacity: 1; animation: popout .9s cubic-bezier(.2, 1.15, .3, 1) both; }
+  .blast .rocket { opacity: 0; translate: calc(var(--x) * .2) -5vw; rotate: 0deg; scale: .5; transition: translate .7s cubic-bezier(.5, 0, .3, 1) var(--d), rotate .7s ease var(--d), scale .7s ease var(--d), opacity .25s ease calc(var(--d) + .45s); }
+  .blast[data-boom='true'] .rocket { opacity: 1; translate: var(--x) calc(-15vw - 4px - var(--k) * var(--h)); rotate: var(--turn); scale: 1; transition: translate .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), rotate .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), scale .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), opacity .2s ease var(--d); }
+  .blast[data-boom='false'] .rocket { pointer-events: none; }
 }
-@keyframes popout { from { opacity: 0; translate: 0 -6vw; scale: .3; rotate: 0deg } }
 @keyframes marquee { to { translate: -50% 0 } }
 @media (prefers-reduced-motion: no-preference) {
   .landing .btn { transition: scale .15s, box-shadow .25s; }

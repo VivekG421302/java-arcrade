@@ -49,12 +49,18 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
     let last = root.scrollTop
     // feature cards: each pins, then shrinks and dims as the next one slides over it
     const cards = [...root.querySelectorAll<HTMLElement>('.stack')]
-    const pile = () => {
-      // equal heights and one shared base keep every covered card's top edge showing, even on a short window
+    const step = 22
+    let tall = 0, base = 0
+    // heights are measured only when content or window changes: doing it while scrolling shortens the page
+    // for an instant, and the browser then pulls the reader up from the bottom
+    const fit = () => {
       cards.forEach((c) => { c.style.minHeight = '' })
-      const tall = Math.max(0, ...cards.map((c) => c.offsetHeight)), step = 22
-      const base = Math.min(40, innerHeight - tall - 16 - step * (cards.length - 1))
+      tall = Math.max(0, ...cards.map((c) => c.offsetHeight))
+      base = Math.min(40, innerHeight - tall - 16 - step * (cards.length - 1))
       cards.forEach((c, i) => { c.style.minHeight = `${tall}px`; c.style.top = `${base + i * step}px` })
+      pile()
+    }
+    const pile = () => {
       if (still()) return
       let depth = 0   // how many cards are lying on this one, counted from the last card up
       for (let i = cards.length - 2; i >= 0; i--) {
@@ -74,9 +80,12 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
       inner.style.transform = p === 1 ? '' : `perspective(1200px) rotateX(${(1 - p) * 16}deg) scale(${0.78 + 0.22 * p})`
     }
     onScroll()
-    window.addEventListener('resize', pile)
+    window.addEventListener('resize', fit)
+    const sizes = new ResizeObserver(fit)   // text size, fonts, images
+    cards.forEach((c) => [...c.children].forEach((child) => sizes.observe(child)))
+    fit()
     root.addEventListener('scroll', onScroll, { passive: true })
-    if (still()) return () => { root.removeEventListener('scroll', onScroll); window.removeEventListener('resize', pile) }
+    if (still()) return () => { root.removeEventListener('scroll', onScroll); window.removeEventListener('resize', fit); sizes.disconnect() }
     // one pointer handler: the card's light follows the mouse and the card tips towards it
     let pulled: HTMLElement | null = null
     const aim = (e: PointerEvent) => {
@@ -95,13 +104,12 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
       if (e.isIntersecting) { e.target.setAttribute('data-reveal', 'in'); seen.unobserve(e.target) }
     }), { root, rootMargin: '0px 0px -8% 0px' })
     root.querySelectorAll('[data-reveal]').forEach((el) => seen.observe(el))
-    return () => { window.removeEventListener('resize', pile); seen.disconnect(); root.removeEventListener('scroll', onScroll); root.removeEventListener('pointermove', aim); root.removeEventListener('pointerdown', aim) }
+    return () => { window.removeEventListener('resize', fit); sizes.disconnect(); seen.disconnect(); root.removeEventListener('scroll', onScroll); root.removeEventListener('pointermove', aim); root.removeEventListener('pointerdown', aim) }
   }, [page, stage, setHidden])
 }
 
 /** The footer word. The course icons pop out from behind it when it comes into view. */
 export function Blast({ items }: { items: { key: string; icon: LucideIcon; name: string }[] }) {
-  const ref = useRef<HTMLParagraphElement>(null)
   const [boom, setBoom] = useState(false)
   // A fresh random burst each time: one slice of the half circle per icon, so they never bunch up.
   const scatter = () => {
@@ -116,12 +124,20 @@ export function Blast({ items }: { items: { key: string; icon: LucideIcon; name:
   const [tip, setTip] = useState('')
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    // Burst when the word is in view. Re-arm only when the whole block has left, so icons never vanish in sight.
-    const word = new IntersectionObserver(([e]) => { if (e.intersectionRatio >= 0.9) setBoom(true) }, { threshold: [0, 0.9] })
-    const whole = new IntersectionObserver(([e]) => { if (!e.isIntersecting) { setBoom(false); setSpots(scatter()) } })
-    if (ref.current) word.observe(ref.current)
+    // Out at the very bottom; a short scroll up sends them back behind the word while it is still on screen.
+    const root = box.current?.closest('.landing')
+    if (!root) return
+    const check = () => {
+      const left = root.scrollHeight - root.scrollTop - root.clientHeight
+      setBoom((was) => left < (was ? 90 : 30))
+      if (left >= 90) setTip('')
+    }
+    check()
+    root.addEventListener('scroll', check, { passive: true })
+    // a new scatter only once the block is out of sight, so icons never jump while you watch them
+    const whole = new IntersectionObserver(([e]) => { if (!e.isIntersecting) setSpots(scatter()) })
     if (box.current) whole.observe(box.current)
-    return () => { word.disconnect(); whole.disconnect() }
+    return () => { root.removeEventListener('scroll', check); whole.disconnect() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={box} data-boom={boom} className="blast relative select-none pt-[calc(var(--h)+5rem)] text-center">
@@ -130,14 +146,14 @@ export function Blast({ items }: { items: { key: string; icon: LucideIcon; name:
           const s = spots[i] ?? { x: 0, k: 0.5, turn: 0, wait: 0 }
           const side = s.x > 25 ? 'right-0' : s.x < -25 ? 'left-0' : 'left-1/2 -translate-x-1/2'   // keeps edge labels on screen
           return (
-            <span key={key} role="img" aria-label={name} tabIndex={0} title={name} onPointerEnter={() => setTip(key)} onPointerLeave={() => setTip('')} onFocus={() => setTip(key)} onBlur={() => setTip('')} onClick={() => setTip(key)} className="rocket pointer-events-auto rounded-lg hover:z-20 focus:z-20" style={{ '--x': `${s.x}vw`, '--k': s.k, '--turn': `${s.turn}deg`, animationDelay: `${s.wait}ms` } as CSSProperties}>
+            <span key={key} role="img" aria-label={name} tabIndex={0} title={name} onPointerEnter={() => setTip(key)} onPointerLeave={() => setTip('')} onFocus={() => setTip(key)} onBlur={() => setTip('')} onClick={() => setTip(key)} className="rocket pointer-events-auto rounded-lg hover:z-20 focus:z-20" style={{ '--x': `${s.x}vw`, '--k': s.k, '--turn': `${s.turn}deg`, '--d': `${s.wait}ms` } as CSSProperties}>
               <span className={`block h-full w-full transition-transform duration-300 ease-out motion-reduce:transition-none ${tip === key ? 'scale-125' : ''}`}><Icon size="100%" strokeWidth={1.4} aria-hidden /></span>
               <span aria-hidden style={{ rotate: `${-s.turn}deg` }} className={`pointer-events-none absolute bottom-full mb-2 whitespace-nowrap rounded-full bg-slate-900 px-3 py-1 text-xs font-semibold text-white shadow-lg transition duration-200 dark:bg-white dark:text-slate-900 ${side} ${tip === key ? 'opacity-100' : 'translate-y-1 opacity-0'}`}>{name}</span>
             </span>
           )
         })}
       </div>
-      <p ref={ref} aria-hidden className="relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT<span className="ml-[0.06em] inline-block aspect-square w-[0.19em] rounded-full bg-slate-400 dark:bg-slate-600" /></p>
+      <p aria-hidden className="relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT<span className="ml-[0.06em] inline-block aspect-square w-[0.19em] rounded-full bg-slate-400 dark:bg-slate-600" /></p>
     </div>
   )
 }
