@@ -371,6 +371,7 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
   .blast[data-boom='false'] .rocket { pointer-events: none; }
 }
 @keyframes fadeIn { from { opacity: 0 } }
+@keyframes load { from { transform: scaleX(0) } }
 @keyframes marquee { to { translate: -50% 0 } }
 @media (prefers-reduced-motion: no-preference) {
   .landing .btn { transition: scale .15s, box-shadow .25s; }

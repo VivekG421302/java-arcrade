@@ -6,7 +6,8 @@ import { ProgressBar } from '../components/ui'
 import { CONTENT_COURSES, MODULES, courseHome, type Count, type CourseStatus } from '../courses/registry'
 import { useAuth } from '../hooks/useAuth'
 import { COURSE_IDS, COURSE_META } from '../lib/content'
-import { ACCENT, Blast, DEMOS, Demo, still, useDragLoop, useLandingFx } from './landingFx'
+import { ACCENT, Blast, still, useDragLoop, useLandingFx } from './landingFx'
+import { DEMOS, Film } from './Film'
 import { courseProgress } from '../lib/hubData'
 import { supabase } from '../lib/supabase'
 import { STAGE_CATALOG } from '../courses/devops/data/catalog'
@@ -104,7 +105,6 @@ export default function Hub() {
   const [hidden, setHidden] = useState(false)
   const [at, setAt] = useState(0)
   const [playing, setPlaying] = useState(true)
-  const [take, setTake] = useState(0)   // remounts the demo, including when there is only one to repeat
   const page = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null), tabs = useRef<HTMLDivElement>(null)
   const touch = useRef(0)
   const { user } = useAuth()
@@ -112,7 +112,7 @@ export default function Hub() {
   const synced = useSynced(user?.id)
   const films = rows.filter((r) => r.key in DEMOS)
   const now = films[at]
-  const go = (i: number) => { setAt((i + films.length) % films.length); setTake((v) => v + 1) }
+  const go = (i: number) => setAt((i + films.length) % films.length)
   useLandingFx(page, stage, setHidden)
   const strip = useRef<HTMLUListElement>(null)
   useDragLoop(strip)
@@ -162,9 +162,7 @@ export default function Hub() {
                 <div className="relative origin-top">
                   <div className="relative aspect-[4/5] touch-pan-y overflow-hidden rounded-3xl shadow-[0_18px_44px_-18px_rgba(15,23,42,0.45)] dark:shadow-[0_18px_48px_-14px_rgba(0,0,0,0.85)] sm:aspect-[16/10] lg:aspect-[16/9]"
                     onTouchStart={(e) => { touch.current = e.touches[0].clientX }} onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 40) go(at + (d < 0 ? 1 : -1)) }}>
-                    <div key={take} className="absolute inset-0 motion-safe:animate-[fadeIn_.6s]">
-                      <Demo name={now.key} title={now.name} playing={playing} onDone={() => go(at + 1)} />
-                    </div>
+                    <Film items={films} at={at} playing={playing} onNext={() => go(at + 1)} />
                   </div>
                   <button type="button" onClick={() => go(at - 1)} aria-label="Previous demo" className={`${half} cur-prev left-0 justify-start`}><span className={arrow}><ChevronLeft size={22} aria-hidden /></span></button>
                   <button type="button" onClick={() => go(at + 1)} aria-label="Next demo" className={`${half} cur-next right-0 justify-end`}><span className={arrow}><ChevronRight size={22} aria-hidden /></span></button>

@@ -49,9 +49,8 @@ The switcher entry, the start page row, Continue and keeping the code IDE closed
 
 ## Landing page demo (optional)
 
-Add the course to `HERO` in `scripts/landing-shots.py` (what to look at, what to click) and run it. It captures the
-real screens and records their positions in `src/pages/demoShots.json`. Then add its three captions to `SAYS` and its
-colour to `ACCENT` in `src/pages/landingFx.tsx`. **Rerun the script whenever those screens change.**
+Add a `DEMOS` entry under the course key in `src/pages/Film.tsx` (code already there, the line to type, output)
+and a colour to `ACCENT` in `src/pages/landingFx.tsx`. The output is scripted, so keep it true to the code.
 
 ## Check
 
