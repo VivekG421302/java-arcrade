@@ -146,7 +146,7 @@ export default function Hub() {
               Learn <span key={now.key} className="inline-block text-[color:var(--c)] motion-safe:animate-[rise_.5s]">{now.name}</span><span className="block">by running it.</span>
             </h1>
             <div className="mt-8 flex flex-wrap justify-center gap-4">
-              <a href="#courses" className="btn btn-main">Browse courses <ArrowRight size={18} aria-hidden /></a>
+              <a href="#courses" className="btn btn-main">Browse courses <ArrowRight size={18} aria-hidden className="go shrink-0" /></a>
               {resume && (
                 <Link to={resume.path} onClick={() => { if (resume.course) setCourse(resume.course) }} className="btn btn-line text-left">
                   <Play size={18} aria-hidden className="shrink-0" />
@@ -177,7 +177,7 @@ export default function Hub() {
                 </div>
               </div>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-                <Link to={now.to} className="btn btn-main">Open {now.name} <ArrowRight size={18} aria-hidden /></Link>
+                <Link to={now.to} className="btn btn-main">Open {now.name} <ArrowRight size={18} aria-hidden className="go shrink-0" /></Link>
                 {!still() && <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? 'Pause demo' : 'Play demo'} className="btn btn-line !px-3">{playing ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}</button>}
               </div>
             </section>
@@ -203,7 +203,7 @@ export default function Hub() {
                       {n.started && <span className="mt-4 block"><ProgressBar pct={Math.round((n.done / n.total) * 100)} label={`${r.name} progress`} /></span>}
                       <span className="mt-4 flex items-center justify-between gap-2 text-sm font-semibold">
                         {n.started ? `${n.done} of ${n.total} ${r.unit} ${r.verb}` : `${n.total} ${n.total === 1 ? r.unit.slice(0, -1) : r.unit}`}
-                        <ArrowRight size={20} aria-hidden className="shrink-0 transition motion-safe:group-hover:translate-x-2" />
+                        <ArrowRight size={20} aria-hidden className="go shrink-0" />
                       </span>
                     </Link>
                     {r.tool && <Link to={r.tool.path} className="relative inline-flex min-h-[44px] items-center gap-2 border-t border-slate-200 px-6 text-sm font-semibold hover:text-[color:var(--c)] dark:border-white/10"><r.tool.icon size={16} aria-hidden /> {r.tool.label}</Link>}
@@ -223,7 +223,7 @@ export default function Hub() {
                 <div className="min-w-0 lg:col-span-2">
                   <h3 className="text-2xl font-black md:text-4xl">{f.title}</h3>
                   <p className={`mt-4 ${muted}`}>{f.text}</p>
-                  <Link to={f.to} className="btn btn-line mt-6">{f.go} <ArrowRight size={18} aria-hidden /></Link>
+                  <Link to={f.to} className="btn btn-line mt-6">{f.go} <ArrowRight size={18} aria-hidden className="go shrink-0" /></Link>
                 </div>
                 <div className="min-w-0 lg:col-span-3"><Shot name={f.img} alt={f.title} /></div>
               </article>

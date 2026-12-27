@@ -97,18 +97,17 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
     window.addEventListener('resize', pile)
     root.addEventListener('scroll', onScroll, { passive: true })
     if (still()) return () => { root.removeEventListener('scroll', onScroll); window.removeEventListener('resize', pile) }
-    // one pointer handler: cards light up and tip under the mouse, buttons lean towards it, clicks ripple from the spot
+    // one pointer handler: the card's light follows the mouse and the card tips towards it
     let pulled: HTMLElement | null = null
     const aim = (e: PointerEvent) => {
-      const el = (e.target as Element).closest<HTMLElement>('.glow, .btn')
-      if (pulled && pulled !== el) { pulled.style.translate = ''; pulled.style.rotate = ''; pulled = null }
+      const el = (e.target as Element).closest<HTMLElement>('.glow')
+      if (pulled && pulled !== el) { pulled.style.rotate = ''; pulled.style.removeProperty('--x'); pulled.style.removeProperty('--y'); pulled = null }
       if (!el) return
       const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top
       el.style.setProperty('--x', `${x}px`); el.style.setProperty('--y', `${y}px`)
       if (e.pointerType !== 'mouse') return
       const dx = x / r.width - 0.5, dy = y / r.height - 0.5
-      if (el.classList.contains('btn')) el.style.translate = `${dx * 12}px ${dy * 10}px`
-      else if (!el.classList.contains('stack')) el.style.rotate = `${-dy} ${dx} 0 7deg`
+      if (!el.classList.contains('stack')) el.style.rotate = `${-dy} ${dx} 0 7deg`
       pulled = el
     }
     root.addEventListener('pointermove', aim); root.addEventListener('pointerdown', aim)
