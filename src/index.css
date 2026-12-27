@@ -359,12 +359,13 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 @keyframes gone { 0%, 58% { opacity: 1 } 66%, 100% { opacity: 0 } }
 @keyframes fill { 0% { scale: 0 1 } 55%, 100% { scale: 1 1 } }
 /* footer: icons pop out from behind the word. Without motion they simply sit in their arc */
-.blast .rocket { position: absolute; bottom: 0; left: 50%; width: clamp(28px, 4.5vw, 56px); height: clamp(28px, 4.5vw, 56px); margin-left: calc(clamp(28px, 4.5vw, 56px) / -2); translate: var(--x) calc(-6vw - 16px - var(--k) * 90px); }
+.blast .rocket { position: absolute; bottom: 0; left: 50%; width: clamp(28px, 4.5vw, 56px); height: clamp(28px, 4.5vw, 56px); margin-left: calc(clamp(28px, 4.5vw, 56px) / -2); translate: var(--x) calc(-15vw - 4px - var(--k) * var(--h)); rotate: var(--turn); }
+.blast { --h: clamp(190px, 28vw, 380px); }
 @media (prefers-reduced-motion: no-preference) {
   .blast .rocket { opacity: 0; }
   .blast[data-boom='true'] .rocket { opacity: 1; animation: popout .9s cubic-bezier(.2, 1.15, .3, 1) both; }
 }
-@keyframes popout { from { opacity: 0; translate: calc(var(--x) * .25) 40px; scale: .6 } }
+@keyframes popout { from { opacity: 0; translate: 0 -6vw; scale: .3; rotate: 0deg } }
 @keyframes marquee { to { translate: -50% 0 } }
 @media (prefers-reduced-motion: no-preference) {
   .landing .btn { transition: scale .15s, box-shadow .25s; }

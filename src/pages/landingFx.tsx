@@ -123,21 +123,31 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
 export function Blast({ items }: { items: { key: string; icon: LucideIcon }[] }) {
   const ref = useRef<HTMLParagraphElement>(null)
   const [boom, setBoom] = useState(false)
+  // A fresh random burst each time: one slice of the half circle per icon, so they never bunch up.
+  const scatter = () => {
+    const near = Math.random() < 0.5 ? 0 : 1
+    return items.map((_, i) => {
+      const a = Math.PI * (1 - (i + 0.2 + Math.random() * 0.6) / items.length)
+      const r = (i + near) % 2 ? 0.45 + Math.random() * 0.2 : 0.8 + Math.random() * 0.2
+      return { x: Math.cos(a) * r * 45, k: Math.sin(a) * r, turn: Math.round(Math.random() * 50 - 25), wait: Math.round(Math.random() * 180) }
+    })
+  }
+  const [spots, setSpots] = useState(scatter)
   useEffect(() => {
     // watch the word itself; re-arm only once it has left, so it never flickers
-    const io = new IntersectionObserver(([e]) => { if (e.intersectionRatio >= 0.9) setBoom(true); else if (!e.isIntersecting) setBoom(false) }, { threshold: [0, 0.9] })
+    const io = new IntersectionObserver(([e]) => { if (e.intersectionRatio >= 0.9) setBoom(true); else if (!e.isIntersecting) { setBoom(false); setSpots(scatter()) } }, { threshold: [0, 0.9] })
     if (ref.current) io.observe(ref.current)
     return () => io.disconnect()
   }, [])
   return (
-    <div aria-hidden data-boom={boom} className="blast relative select-none pt-44 text-center md:pt-56">
-      <div className="pointer-events-none absolute inset-x-0 bottom-[6vw] text-slate-500 dark:text-slate-400">
+    <div aria-hidden data-boom={boom} className="blast relative select-none pt-[calc(var(--h)+5rem)] text-center">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 text-slate-500 dark:text-slate-400">
         {items.map(({ key, icon: Icon }, i) => {
-          const a = Math.PI * (1 - (i + 0.5) / items.length)   // an arc from left to right over the word
-          return <span key={key} className="rocket" style={{ '--x': `${Math.cos(a) * 36}vw`, '--k': Math.sin(a), animationDelay: `${i * 60}ms` } as CSSProperties}><Icon size="100%" strokeWidth={1.4} /></span>
+          const s = spots[i] ?? { x: 0, k: 0.5, turn: 0, wait: 0 }
+          return <span key={key} className="rocket" style={{ '--x': `${s.x}vw`, '--k': s.k, '--turn': `${s.turn}deg`, animationDelay: `${s.wait}ms` } as CSSProperties}><Icon size="100%" strokeWidth={1.4} /></span>
         })}
       </div>
-      <p ref={ref} className="relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT.</p>
+      <p ref={ref} className="relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT<span className="ml-[0.06em] inline-block aspect-square w-[0.19em] rounded-full bg-slate-400 dark:bg-slate-600" /></p>
     </div>
   )
 }
