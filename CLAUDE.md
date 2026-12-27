@@ -2,6 +2,8 @@
 
 Guidance for working in this repo (`VivekG421302/java-arcrade`): a React 18 + Vite + TypeScript + Tailwind learning app, hosted statically on Vercel.
 
+**Start page demos (owner rule): real app only, never drawn imitations.** `src/pages/Recordings.tsx` plays `public/landing/demo-*` (and `-phone`), made by `scripts/record-demos.py [--phone]`. `Film.tsx` is unused.
+
 ## Working style
 
 - Prefer surgical fixes over broad rewrites. Deliver complete, working code, and type-check before calling anything done.
