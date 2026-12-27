@@ -142,4 +142,31 @@ export function Blast({ items }: { items: { key: string; icon: LucideIcon; name:
   )
 }
 
+/** Lets the moving feature strip be dragged: it scrubs the same CSS animation, so the loop stays endless. */
+export function useDragLoop(ref: RefObject<HTMLUListElement>) {
+  useEffect(() => {
+    const row = ref.current
+    if (!row || still()) return
+    let from: { x: number; t: number; anim: Animation } | null = null
+    const down = (e: PointerEvent) => {
+      const anim = row.getAnimations()[0]
+      if (!anim || e.button !== 0) return
+      from = { x: e.clientX, t: Number(anim.currentTime ?? 0), anim }
+      row.setPointerCapture(e.pointerId)
+      row.classList.add('dragging')   // CSS pauses it; calling anim.play() would override the hover pause
+    }
+    const move = (e: PointerEvent) => {
+      if (!from) return
+      const d = Number(from.anim.effect?.getTiming().duration)
+      // one loop moves half the row (the two copies are identical)
+      const t = from.t - ((e.clientX - from.x) / (row.scrollWidth / 2)) * d
+      from.anim.currentTime = ((t % d) + d) % d
+    }
+    const up = () => { from = null; row.classList.remove('dragging') }
+    row.addEventListener('pointerdown', down); row.addEventListener('pointermove', move)
+    row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up)
+    return () => { row.removeEventListener('pointerdown', down); row.removeEventListener('pointermove', move); row.removeEventListener('pointerup', up); row.removeEventListener('pointercancel', up) }
+  }, [ref])
+}
+
 export function still() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches }

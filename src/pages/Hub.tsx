@@ -8,7 +8,7 @@ import { CONTENT_COURSES, MODULES, courseHome, type Count, type CourseStatus } f
 import { useAuth } from '../hooks/useAuth'
 import { useCourse } from '../hooks/useCourse'
 import { COURSE_IDS, COURSE_META } from '../lib/content'
-import { ACCENT, Blast, DEMOS, Demo, still, useLandingFx } from './landingFx'
+import { ACCENT, Blast, DEMOS, Demo, still, useDragLoop, useLandingFx } from './landingFx'
 import { courseProgress, resumeTarget } from '../lib/hubData'
 import { supabase } from '../lib/supabase'
 import { STAGE_CATALOG } from '../courses/devops/data/catalog'
@@ -120,6 +120,8 @@ export default function Hub() {
   const now = films[at]
   const go = (i: number) => { setAt((i + films.length) % films.length); setTake((v) => v + 1) }
   useLandingFx(page, stage, setHidden)
+  const strip = useRef<HTMLUListElement>(null)
+  useDragLoop(strip)
   useEffect(() => {   // keep the chosen tab in view without scrolling the page
     const row = tabs.current, el = row?.children[at] as HTMLElement | undefined
     if (row && el) row.scrollTo({ left: el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' })
@@ -176,8 +178,8 @@ export default function Hub() {
                       <Demo name={now.key} title={now.name} playing={playing} onDone={() => go(at + 1)} />
                     </div>
                   </div>
-                  <button type="button" onClick={() => go(at - 1)} aria-label="Previous demo" className={`${half} left-0 justify-start`}><span className={arrow}><ChevronLeft size={22} aria-hidden /></span></button>
-                  <button type="button" onClick={() => go(at + 1)} aria-label="Next demo" className={`${half} right-0 justify-end`}><span className={arrow}><ChevronRight size={22} aria-hidden /></span></button>
+                  <button type="button" onClick={() => go(at - 1)} aria-label="Previous demo" className={`${half} cur-prev left-0 justify-start`}><span className={arrow}><ChevronLeft size={22} aria-hidden /></span></button>
+                  <button type="button" onClick={() => go(at + 1)} aria-label="Next demo" className={`${half} cur-next right-0 justify-end`}><span className={arrow}><ChevronRight size={22} aria-hidden /></span></button>
                 </div>
               </div>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
@@ -236,7 +238,7 @@ export default function Hub() {
         </section>
 
         <section aria-label="More features" className="marquee overflow-hidden py-10">
-          <ul className="marquee-row flex w-max motion-reduce:pl-5">
+          <ul ref={strip} className="marquee-row flex w-max motion-reduce:pl-5">
             {[0, 1].flatMap((copy) => EXTRAS.map(([I, t, d]) => (
               <li key={`${copy}${t}`} aria-hidden={copy === 1} className={`mr-5 w-64 shrink-0 rounded-3xl border border-slate-200 p-5 dark:border-white/10 ${copy ? 'twin' : ''}`}><I size={28} aria-hidden className="text-sky-500" /><h3 className="mt-4 font-bold">{t}</h3><p className={`mt-1 text-sm ${muted}`}>{d}</p></li>
             )))}
