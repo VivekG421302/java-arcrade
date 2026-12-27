@@ -4,41 +4,28 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 
 // Scripted, not executed: keep every output exactly what the code would print. A course without an entry just shows its screenshot.
 type Script = { file: string; code: string; out: string }
-// Real captures of each course (scripts/landing-shots.py). Two looks per course: [across, down, zoom].
-export const DEMOS: Record<string, { after: boolean; look: [number, number, number][] }> = {
-  java: { after: false, look: [[0.62, 0.15, 1.45], [0.62, 0.95, 1.35]] },
-  rust: { after: false, look: [[0.62, 0.12, 1.45], [0.62, 0.95, 1.35]] },
-  python: { after: true, look: [[0.62, 0.12, 1.45], [0.5, 1, 1.5]] },
-  postgres: { after: true, look: [[0.62, 0.15, 1.45], [0.5, 1, 1.5]] },
-  gha: { after: true, look: [[0.55, 0.3, 1.35], [0.85, 0.3, 1.45]] },
-  mulesoft: { after: true, look: [[0.45, 0.25, 1.35], [0.62, 0, 1.45]] },
-  devops: { after: true, look: [[0.45, 0.85, 1.4], [0.55, 0.4, 1.3]] },
-}
+// Recordings of the real app being used (scripts/record-demos.py).
+export const DEMOS: Record<string, true> = { java: true, rust: true, python: true, postgres: true, gha: true, mulesoft: true, devops: true }
 
 export const ACCENT: Record<string, string> = { java: '#f97316', rust: '#ef4444', postgres: '#3b82f6', mulesoft: '#06b6d4', python: '#eab308', gha: '#a855f7', devops: '#10b981' }
 
-/** One take: the whole screen, a closer look, then the same screen after using it. */
+/** Plays one course's recording, then hands over to the next. */
 export function Demo({ name, title, playing, onDone }: { name: string; title: string; playing: boolean; onDone: () => void }) {
-  const { after, look } = DEMOS[name]
-  const end = 100
-  const [t, setT] = useState(() => (still() ? end - 10 : 0))
+  const video = useRef<HTMLVideoElement>(null)
+  const [leaving, setLeaving] = useState(false)
   useEffect(() => {
-    if (still() || !playing) return
-    if (t >= end) { onDone(); return }
-    const id = setTimeout(() => setT(t + 1), 100)
-    return () => clearTimeout(id)
-  }, [t, playing]) // eslint-disable-line react-hooks/exhaustive-deps
-  const [x, y, k] = still() || t < 20 || t >= 85 ? [look[t < 50 ? 0 : 1][0], look[t < 50 ? 0 : 1][1], 1] : look[t < 50 ? 0 : 1]
-  const second = after && t >= 50
-  const place = { objectPosition: `${x * 100}% ${y * 100}%`, transformOrigin: `${x * 100}% ${y * 100}%`, transform: `scale(${k})` }
-  const img = 'absolute inset-0 h-full w-full object-cover transition-all duration-[1400ms] ease-[cubic-bezier(.6,0,.2,1)]'
+    const v = video.current
+    if (!v || still()) return
+    if (playing) void v.play().catch(() => undefined)     // a blocked autoplay just leaves the first frame
+    else v.pause()
+  }, [playing])
   return (
-    <div className={`absolute inset-0 overflow-hidden bg-[#0b0d12] transition-opacity duration-500 ${!still() && t > end - 6 ? 'opacity-0' : 'opacity-100'}`}>
-      {(['a', 'b'] as const).filter((f) => f === 'a' || after).flatMap((f) => (['light', 'dark'] as const).map((theme) => (
-        <img key={f + theme} src={`/landing/hero-${name}-${f}-${theme}.webp`} alt={f === 'a' && theme === 'light' ? `The ${title} course screen` : ''} loading="lazy"
-          style={{ ...place, opacity: f === 'a' || second ? 1 : 0 }} className={`${img} ${theme === 'light' ? 'dark:hidden' : 'hidden dark:block'}`} />
-      )))}
-    </div>
+    <video ref={video} muted playsInline preload="auto" poster={`/landing/demo-${name}.webp`} aria-label={`Recording of the ${title} course in use`}
+      onTimeUpdate={(e) => setLeaving(e.currentTarget.duration - e.currentTarget.currentTime < 0.5)} onEnded={onDone}
+      className={`absolute inset-0 h-full w-full bg-[#07080b] object-cover sm:object-contain ${name === 'mulesoft' ? 'object-center' : 'object-right-top'} transition-opacity duration-500 ${leaving ? 'opacity-0' : 'opacity-100'}`}>
+      <source src={`/landing/demo-${name}.mp4`} type="video/mp4" />
+      <source src={`/landing/demo-${name}.webm`} type="video/webm" />
+    </video>
   )
 }
 

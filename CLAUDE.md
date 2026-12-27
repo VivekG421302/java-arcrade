@@ -55,7 +55,7 @@ Design: `docs/github-actions/course-design.md` (approved by the owner, with the 
 - **Module 12 done:** environments with approval (lab-only `environment`, `approve`), deployments, task "Bad release, roll back". Concurrency is lesson only.
 - **All 13 modules done.** Final task "release week" with a staged checklist.
 - Lab motion: `MOTION` styles in `Lab.tsx` (gliding lanes, popping commits, staggered jobs), all off under reduced motion. Branch lanes keep creation order; do not sort them.
-- Start page carousel shows real captures (`public/landing/hero-*`), never drawn mock-ups (owner rule). Retake with `scripts/landing-shots.py` after UI changes.
+- Start page carousel shows real usage, never drawn mock-ups (owner rule). They are screen recordings (`public/landing/demo-*`) of real use; re-record with `scripts/record-demos.py` after UI changes. Java and Rust include Run only when the script can reach the compiler.
 - **Designed but not built:** predict-then-run cards, run replay, job graph drawing, check badges and reflog ghosts on the tree, phone bottom tabs, concurrency, per-task copyable workflow.
 - Known simplifications (say so in the app): no interactive rebase or stash; `log --graph` is not drawn (the tree replaces it); one remote, `origin`; conflict hunks can be grouped slightly differently from real Git.
 

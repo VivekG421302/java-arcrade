@@ -166,7 +166,7 @@ export default function Hub() {
               </div>
               <div ref={stage} className="mt-3">
                 <div className="relative origin-top">
-                  <div className="relative aspect-[4/5] touch-pan-y overflow-hidden rounded-3xl shadow-[0_18px_44px_-18px_rgba(15,23,42,0.45)] dark:shadow-[0_18px_48px_-14px_rgba(0,0,0,0.85)] sm:aspect-[16/10] lg:aspect-[16/9]"
+                  <div className="relative aspect-[4/3] sm:aspect-video touch-pan-y overflow-hidden rounded-3xl shadow-[0_18px_44px_-18px_rgba(15,23,42,0.45)] dark:shadow-[0_18px_48px_-14px_rgba(0,0,0,0.85)]"
                     onTouchStart={(e) => { touch.current = e.touches[0].clientX }} onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 40) go(at + (d < 0 ? 1 : -1)) }}>
                     <div key={take} className="absolute inset-0 motion-safe:animate-[enter_.7s_cubic-bezier(.2,.8,.2,1)]">
                       <Demo name={now.key} title={now.name} playing={playing} onDone={() => go(at + 1)} />
