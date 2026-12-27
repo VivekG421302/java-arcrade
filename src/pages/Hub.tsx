@@ -148,9 +148,13 @@ export default function Hub() {
             <div className="mt-8 flex flex-wrap justify-center gap-4">
               <a href="#courses" className="btn btn-main">Browse courses <ArrowRight size={18} aria-hidden className="go shrink-0" /></a>
               {resume && (
-                <Link to={resume.path} onClick={() => { if (resume.course) setCourse(resume.course) }} className="btn btn-line text-left">
-                  <Play size={18} aria-hidden className="shrink-0" />
-                  <span className="min-w-0">Continue where you left off<span className={`block text-xs font-normal ${muted}`}>{resume.label}</span></span>
+                <Link to={resume.path} onClick={() => { if (resume.course) setCourse(resume.course) }} className="btn btn-line group/go">
+                  <Play size={18} aria-hidden className="go shrink-0 fill-current" />
+                  {/* both labels share one grid cell, so the button does not change width when the text swaps */}
+                  <span className="grid text-center">
+                    <span className="col-start-1 row-start-1 group-hover/go:invisible group-focus-visible/go:invisible">Continue Where You Left</span>
+                    <span className="invisible col-start-1 row-start-1 group-hover/go:visible group-focus-visible/go:visible">Continue with {resume.course ? COURSE_META[resume.course].name : MODULES.find((m) => resume.path.startsWith(m.path))?.name}</span>
+                  </span>
                 </Link>
               )}
             </div>
