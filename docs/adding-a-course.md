@@ -49,8 +49,9 @@ The switcher entry, the start page row, Continue and keeping the code IDE closed
 
 ## Landing page demo (optional)
 
-Add `DEMOS` and `ACCENT` entries under the course key in `src/pages/landingFx.tsx`. Without a `DEMOS`
-entry the course still gets its card and footer link, but no demo in the hero.
+Add the course to `HERO` in `scripts/landing-shots.py` (what to look at, what to click) and run it. It captures the
+real screens and records their positions in `src/pages/demoShots.json`. Then add its three captions to `SAYS` and its
+colour to `ACCENT` in `src/pages/landingFx.tsx`. **Rerun the script whenever those screens change.**
 
 ## Check
 

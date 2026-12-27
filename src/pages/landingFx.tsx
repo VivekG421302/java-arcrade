@@ -1,43 +1,85 @@
 /** Motion for the landing page: the filmed code demo, pointer effects, scroll reveals, hiding header. */
-import { type LucideIcon } from 'lucide-react'
+import { MousePointer2, type LucideIcon } from 'lucide-react'
+import shots from './demoShots.json'
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 
-// Scripted, not executed: keep every output exactly what the code would print. A course without an entry just shows its screenshot.
-type Script = { file: string; code: string; out: string }
-// Real captures of each course (scripts/landing-shots.py). Two looks per course: [across, down, zoom].
-export const DEMOS: Record<string, { after: boolean; look: [number, number, number][] }> = {
-  java: { after: false, look: [[0.62, 0.15, 1.45], [0.62, 0.95, 1.35]] },
-  rust: { after: false, look: [[0.62, 0.12, 1.45], [0.62, 0.95, 1.35]] },
-  python: { after: true, look: [[0.62, 0.12, 1.45], [0.5, 1, 1.5]] },
-  postgres: { after: true, look: [[0.62, 0.15, 1.45], [0.5, 1, 1.5]] },
-  gha: { after: true, look: [[0.55, 0.3, 1.35], [0.85, 0.3, 1.45]] },
-  mulesoft: { after: true, look: [[0.45, 0.25, 1.35], [0.62, 0, 1.45]] },
-  devops: { after: true, look: [[0.45, 0.85, 1.4], [0.55, 0.4, 1.3]] },
+// Each entry is a real screen of the app, captured by scripts/landing-shots.py, which also records where things are on it.
+type Mark = { look: number[]; click: number[] | null; then: number[] }   // boxes and points on a 1280 x 800 screen
+export const DEMOS = shots as Record<string, Mark>
+const SAYS: Record<string, string[]> = {
+  java: ['Write Java beside the lesson', '', 'Unlock it module by module'],
+  rust: ['Write Rust beside the lesson', '', 'Unlock it module by module'],
+  python: ['Write Python beside the lesson', 'Press Run', 'See the output right here'],
+  postgres: ['Write real SQL', 'Press Run', 'Read the result table'],
+  gha: ['See your history as a tree', 'Create a branch', 'Watch it appear'],
+  mulesoft: ['Edit a real Mule flow', 'Deploy it', 'It is running'],
+  devops: ['Follow a guided lab', 'Open FileZilla', 'Move files to your server'],
 }
-
 export const ACCENT: Record<string, string> = { java: '#f97316', rust: '#ef4444', postgres: '#3b82f6', mulesoft: '#06b6d4', python: '#eab308', gha: '#a855f7', devops: '#10b981' }
 
-/** One take: the whole screen, a closer look, then the same screen after using it. */
+type Step = 'intro' | 'look' | 'point' | 'press' | 'then' | 'outro'
+const HOLD: Record<Step, number> = { intro: 1700, look: 2900, point: 1500, press: 500, then: 3200, outro: 1500 }
+const MOVE = 'duration-[1100ms] ease-[cubic-bezier(.65,0,.25,1)]'
+
+/** A product film of one course: the whole screen, a close look, one real click, the result. */
 export function Demo({ name, title, playing, onDone }: { name: string; title: string; playing: boolean; onDone: () => void }) {
-  const { after, look } = DEMOS[name]
-  const end = 100
-  const [t, setT] = useState(() => (still() ? end - 10 : 0))
+  const { look, click, then } = DEMOS[name]
+  const steps: Step[] = click ? ['intro', 'look', 'point', 'press', 'then', 'outro'] : ['intro', 'look', 'then', 'outro']
+  const [at, setAt] = useState(0)
+  const view = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  const step: Step = still() ? 'intro' : steps[at]
+  useEffect(() => {
+    if (!view.current) return
+    const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }))
+    ro.observe(view.current)
+    return () => ro.disconnect()
+  }, [])
   useEffect(() => {
     if (still() || !playing) return
-    if (t >= end) { onDone(); return }
-    const id = setTimeout(() => setT(t + 1), 100)
+    const id = setTimeout(() => (at + 1 < steps.length ? setAt(at + 1) : onDone()), HOLD[steps[at]])
     return () => clearTimeout(id)
-  }, [t, playing]) // eslint-disable-line react-hooks/exhaustive-deps
-  const [x, y, k] = still() || t < 20 || t >= 85 ? [look[t < 50 ? 0 : 1][0], look[t < 50 ? 0 : 1][1], 1] : look[t < 50 ? 0 : 1]
-  const second = after && t >= 50
-  const place = { objectPosition: `${x * 100}% ${y * 100}%`, transformOrigin: `${x * 100}% ${y * 100}%`, transform: `scale(${k})` }
-  const img = 'absolute inset-0 h-full w-full object-cover transition-all duration-[1400ms] ease-[cubic-bezier(.6,0,.2,1)]'
+  }, [at, playing]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the camera: resize and move the picture itself (no CSS scale), so the browser always draws from the full-size capture
+  const whole = Math.min(size.w / 1280, size.h / 800) * 0.94
+  const focus = step === 'look' ? look : step === 'then' ? then : (step === 'point' || step === 'press') && click ? [click[0] - 210, click[1] - 130, 420, 260] : null
+  // a phone cannot fit a wide panel legibly: frame 460px of it (the new branch is at the right of the tree)
+  const narrow = size.w < 600
+  const fw = focus && narrow ? Math.min(focus[2], 460) : focus?.[2] ?? 0
+  const fx = focus ? focus[0] + (name === 'gha' ? focus[2] - fw : 0) : 0
+  const zoom = focus ? Math.max(whole, Math.min((size.w / fw) * 0.92, (size.h / focus[3]) * 0.88, whole * (narrow ? 4 : 2.6), 1.8)) : whole
+  const [cx, cy] = focus ? [fx + fw / 2, focus[1] + focus[3] / 2] : [640, 400]
+  // never show past the edge of the screen once it is bigger than the stage
+  const place = (view_: number, full: number, c: number) => (full <= view_ ? (view_ - full) / 2 : Math.min(0, Math.max(view_ - full, view_ / 2 - c * zoom)))
+  const left = place(size.w, 1280 * zoom, cx), top = place(size.h, 800 * zoom, cy)
+  const done = click ? at >= 4 && !still() : false
+  const says = SAYS[name]
+  const chapter = !click ? (step === 'then' || step === 'outro' ? 2 : 0) : done ? 2 : step === 'point' || step === 'press' ? 1 : 0
   return (
-    <div className={`absolute inset-0 overflow-hidden bg-[#0b0d12] transition-opacity duration-500 ${!still() && t > end - 6 ? 'opacity-0' : 'opacity-100'}`}>
-      {(['a', 'b'] as const).filter((f) => f === 'a' || after).flatMap((f) => (['light', 'dark'] as const).map((theme) => (
-        <img key={f + theme} src={`/landing/hero-${name}-${f}-${theme}.webp`} alt={f === 'a' && theme === 'light' ? `The ${title} course screen` : ''} loading="lazy"
-          style={{ ...place, opacity: f === 'a' || second ? 1 : 0 }} className={`${img} ${theme === 'light' ? 'dark:hidden' : 'hidden dark:block'}`} />
-      )))}
+    <div className="absolute inset-0 flex flex-col bg-[#07080b]">
+      <div ref={view} className="relative min-h-0 flex-1 overflow-hidden">
+        <div className={`absolute overflow-hidden rounded-xl shadow-[0_24px_60px_-12px_rgba(0,0,0,.8)] transition-all ${MOVE}`} style={{ left, top, width: 1280 * zoom, height: 800 * zoom }}>
+          {(click ? ['a', 'b'] : ['a']).flatMap((f) => ['light', 'dark'].map((theme) => (
+            <img key={f + theme} src={`/landing/hero-${name}-${f}-${theme}.webp`} alt={f === 'a' && theme === 'light' ? `The ${title} screen` : ''} loading="lazy" draggable={false}
+              className={`absolute inset-0 h-full w-full transition-opacity duration-500 ${f === 'b' && !done ? 'opacity-0' : ''} ${theme === 'light' ? 'dark:hidden' : 'hidden dark:block'}`} />
+          )))}
+        </div>
+        {click && (
+          // same timing as the picture, so the pointer stays on the button while the camera moves
+          <span aria-hidden className={`pointer-events-none absolute transition-all ${MOVE} ${step === 'point' || step === 'press' ? 'opacity-100' : 'opacity-0'}`}
+            style={{ left: left + click[0] * zoom + (step === 'intro' || step === 'look' ? 140 : 0), top: top + click[1] * zoom + (step === 'intro' || step === 'look' ? 110 : 0) }}>
+            {step === 'press' && <span className="absolute -left-6 -top-6 h-12 w-12 animate-ping rounded-full bg-white/70" />}
+            <MousePointer2 size={34} className={`relative -ml-1.5 -mt-1.5 fill-white text-slate-900 drop-shadow-lg transition-transform duration-150 ${step === 'press' ? 'scale-75' : ''}`} />
+          </span>
+        )}
+      </div>
+      <div className="flex shrink-0 flex-col items-center gap-2 px-3 pb-3 pt-2 text-center">
+        <p key={chapter} className="text-base font-bold tracking-tight text-white motion-safe:animate-[fadeIn_.6s] sm:text-2xl">{says[chapter]}</p>
+        <span aria-hidden className="flex gap-1.5">
+          {steps.map((x, i) => <span key={x} className="h-1 w-8 overflow-hidden rounded-full bg-white/15"><span className={`block h-full origin-left bg-white transition-transform ease-linear ${i <= at ? 'scale-x-100' : 'scale-x-0'}`} style={{ transitionDuration: `${i === at ? HOLD[x] : 200}ms` }} /></span>)}
+        </span>
+      </div>
     </div>
   )
 }
@@ -77,7 +119,7 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
       const box = stage.current, inner = box?.firstElementChild as HTMLElement | null
       if (!box || !inner || still()) return
       const p = Math.min(1, Math.max(0, (innerHeight - box.getBoundingClientRect().top) / (innerHeight * 0.75)))
-      inner.style.transform = p === 1 ? '' : `perspective(1200px) rotateX(${(1 - p) * 16}deg) scale(${0.78 + 0.22 * p})`
+      inner.style.transform = p === 1 ? '' : `scale(${0.82 + 0.18 * p})`
     }
     onScroll()
     window.addEventListener('resize', fit)

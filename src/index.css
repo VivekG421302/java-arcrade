@@ -370,6 +370,7 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
   .blast[data-boom='true'] .rocket { opacity: 1; translate: var(--x) calc(-15vw - 4px - var(--k) * var(--h)); rotate: var(--turn); scale: 1; transition: translate .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), rotate .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), scale .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), opacity .2s ease var(--d); }
   .blast[data-boom='false'] .rocket { pointer-events: none; }
 }
+@keyframes fadeIn { from { opacity: 0 } }
 @keyframes marquee { to { translate: -50% 0 } }
 @media (prefers-reduced-motion: no-preference) {
   .landing .btn { transition: scale .15s, box-shadow .25s; }
