@@ -54,6 +54,7 @@ Design: `docs/github-actions/course-design.md` (approved by the owner, with the 
 - **Module 11 done:** local reusable workflows and composite actions, task "Standing orders".
 - **Module 12 done:** environments with approval (lab-only `environment`, `approve`), deployments, task "Bad release, roll back". Concurrency is lesson only.
 - **All 13 modules done.** Final task "release week" with a staged checklist.
+- Lab motion: `MOTION` styles in `Lab.tsx` (gliding lanes, popping commits, staggered jobs), all off under reduced motion. Branch lanes keep creation order; do not sort them.
 - **Designed but not built:** predict-then-run cards, run replay, job graph drawing, check badges and reflog ghosts on the tree, phone bottom tabs, concurrency, per-task copyable workflow.
 - Known simplifications (say so in the app): no interactive rebase or stash; `log --graph` is not drawn (the tree replaces it); one remote, `origin`; conflict hunks can be grouped slightly differently from real Git.
 

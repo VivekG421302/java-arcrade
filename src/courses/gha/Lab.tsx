@@ -14,7 +14,7 @@ const load = (id: string): Repo => {
 
 /** One lane per branch; main is always leftmost. Commits no branch or tag reaches are hidden. */
 function layout(r: Repo) {
-  const names = Object.keys(r.branches).sort((a, b) => (a === 'main' ? -1 : b === 'main' ? 1 : a.localeCompare(b)))
+  const names = Object.keys(r.branches).sort((a, b) => Number(b === 'main') - Number(a === 'main'))
   const tips = [...names.map((n) => r.branches[n]), ...Object.values(r.tags), ...(r.head.commit ? [r.head.commit] : [])]
   const rows = byTime(r, new Set(tips.flatMap((t) => [...ancestors(r, t)])))
   const lane: Record<string, number> = {}
@@ -31,14 +31,37 @@ function layout(r: Repo) {
 
 const W = 76, LANE = 66
 
+// All motion lives here, and all of it switches off for people who ask for reduced motion.
+const MOTION = `
+.tl g[role=button]:focus{outline:none}.tl g[role=button]:focus-visible circle:nth-of-type(2){stroke:#fff;stroke-width:3}
+.tl-draw{stroke-dasharray:1;animation:tl-draw .7s cubic-bezier(.4,0,.2,1) backwards}
+.tl-line{transition:d .5s cubic-bezier(.4,0,.2,1)}
+.tl-move{transition:transform .5s cubic-bezier(.34,1.3,.64,1)}
+.tl-pop{animation:tl-pop .45s cubic-bezier(.34,1.56,.64,1) backwards}
+.tl-dot{transition:r .2s}.tl g[role=button]:hover .tl-dot{r:12px}
+.tl-pulse{animation:tl-pulse 1.8s ease-in-out infinite}
+.tl-rise{animation:tl-rise .4s ease-out backwards}
+.tl button{transition:transform .12s,color .15s}.tl button:active{transform:scale(.95)}
+@keyframes tl-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes tl-pop{from{opacity:0;transform:scale(0)}}
+@keyframes tl-pulse{50%{opacity:.35}}
+@keyframes tl-rise{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){.tl *{animation:none!important;transition:none!important}}
+`
+
 /** Left is the past. main runs through the middle; other timelines split off above and below it. */
 function Tree({ repo, sel, onSel }: { repo: Repo; sel: string | null; onSel: (id: string) => void }) {
   const { rows, lane } = layout(repo)
   const box = useRef<HTMLDivElement>(null)
+  const settled = useRef(false)
+  useEffect(() => { settled.current = true }, [])
+  // First view: the history plays from the past. Later: a new dot lands as its line arrives.
+  const delay = (i: number) => `${settled.current ? 0.45 : Math.min(i * 0.07, 1.2)}s`
+  const move = (px: number, py: number) => ({ transform: `translate(${px}px, ${py}px)` })
   const nodes = [...rows].reverse()
   const col = Object.fromEntries(nodes.map((c, i) => [c.id, i]))
   const side = (n: number) => (n % 2 ? -(n + 1) / 2 : n / 2)
-  const names = Object.keys(repo.branches).sort((a, b) => (a === 'main' ? -1 : b === 'main' ? 1 : a.localeCompare(b)))
+  const names = Object.keys(repo.branches).sort((a, b) => Number(b === 'main') - Number(a === 'main'))
 
   // A branch with no commit of its own still shows as a new strand, so creating it is visible.
   let lanes = Math.max(0, ...Object.values(lane)) + 1
@@ -71,27 +94,28 @@ function Tree({ repo, sel, onSel }: { repo: Repo; sel: string | null; onSel: (id
 
   return (
     <div ref={box} className="overflow-x-auto rounded-xl bg-black">
-      <style>{'g[role=button]:focus{outline:none}g[role=button]:focus-visible circle:nth-child(2){stroke:#fff;stroke-width:3}.tl-draw{stroke-dasharray:1;animation:tl-d .7s ease-out}@keyframes tl-d{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}.tl-pulse{animation:tl-p 1.6s ease-in-out infinite}@keyframes tl-p{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){.tl-draw,.tl-pulse{animation:none}}'}</style>
       <svg width={width} height={height} className="mx-auto block">
         {nodes.flatMap((c) => c.parents.map((p, i) => {
           const colr = colour(i ? lane[p] : lane[c.id])
           const d = path(p, c.id, i > 0)
-          return <g key={c.id + p} fill="none" stroke={colr} strokeLinecap="round"><path d={d} strokeWidth={14} opacity={0.18} /><path d={d} strokeWidth={5} pathLength={1} className="tl-draw" /></g>
+          return <g key={c.id + p} fill="none" stroke={colr} strokeLinecap="round"><path d={d} style={{ d: `path("${d}")`, animationDelay: delay(col[c.id]) }} strokeWidth={14} opacity={0.18} className="tl-line tl-rise" /><path d={d} style={{ d: `path("${d}")`, animationDelay: delay(Math.max(0, col[c.id] - 1)) }} strokeWidth={5} pathLength={1} className="tl-line tl-draw" /></g>
         }))}
         {tips.filter((t) => !t.own).map((t) => <path key={t.n} d={`M${x(t.id)},${y(t.id)} ${bend(x(t.id), y(t.id), at(t).x, at(t).y)}`} fill="none" stroke={colour(t.l)} strokeWidth={5} strokeLinecap="round" pathLength={1} className="tl-draw" />)}
         {nodes.map((c) => (
-          <g key={c.id} role="button" tabIndex={0} aria-label={`Commit ${subject(c)}`} aria-pressed={sel === c.id} onClick={() => onSel(c.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSel(c.id) } }} className="cursor-pointer">
-            <circle cx={x(c.id)} cy={y(c.id)} r={22} fill="transparent" />
-            <circle cx={x(c.id)} cy={y(c.id)} r={sel === c.id ? 12 : 9} fill={colour(lane[c.id])} />
-            <circle cx={x(c.id)} cy={y(c.id)} r={4} fill="#fff" />
+          <g key={c.id} role="button" tabIndex={0} aria-label={`Commit ${subject(c)}`} aria-pressed={sel === c.id} onClick={() => onSel(c.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSel(c.id) } }} className="tl-move cursor-pointer" style={move(x(c.id), y(c.id))}>
+            <circle r={22} fill="transparent" />
+            <g className="tl-pop" style={{ animationDelay: delay(col[c.id]) }}>
+              <circle r={sel === c.id ? 12 : 9} fill={colour(lane[c.id])} className="tl-dot" />
+              <circle r={4} fill="#fff" pointerEvents="none" />
+            </g>
           </g>
         ))}
-        {tips.filter((t) => !t.own).map((t) => <circle key={t.n} cx={at(t).x} cy={at(t).y} r={8} fill="#000" stroke={colour(t.l)} strokeWidth={4} />)}
+        {tips.filter((t) => !t.own).map((t) => <g key={t.n} className="tl-move" style={move(at(t).x, at(t).y)}><circle r={8} fill="#000" stroke={colour(t.l)} strokeWidth={4} className="tl-pop" style={{ animationDelay: '.5s' }} /></g>)}
         {tips.map((t) => {
-          const w = t.n.length * 7 + 18, p = at(t)
-          return <g key={t.n} pointerEvents="none"><rect x={p.x - w / 2} y={p.y + (side(t.l) > 0 ? 14 : -34)} width={w} height={20} rx={10} fill={colour(t.l)} /><text x={p.x} y={p.y + (side(t.l) > 0 ? 28 : -20)} textAnchor="middle" className="fill-black font-mono text-[11px]">{t.n}</text></g>
+          const w = t.n.length * 7 + 18, p = at(t), below = side(t.l) > 0
+          return <g key={t.n} pointerEvents="none" className="tl-move" style={move(p.x, p.y)}><g className="tl-rise" style={{ animationDelay: delay(col[t.id]) }}><rect x={-w / 2} y={below ? 14 : -34} width={w} height={20} rx={10} fill={colour(t.l)} /><text y={below ? 28 : -20} textAnchor="middle" className="fill-black font-mono text-[11px]">{t.n}</text></g></g>
         })}
-        {head && <circle cx={headTip ? at(headTip).x : x(head)} cy={headTip ? at(headTip).y : y(head)} r={18} fill="none" stroke="#f472b6" strokeWidth={3} className="tl-pulse" pointerEvents="none" />}
+        {head && <g className="tl-move" pointerEvents="none" style={move(headTip ? at(headTip).x : x(head), headTip ? at(headTip).y : y(head))}><circle r={18} fill="none" stroke="#f472b6" strokeWidth={3} className="tl-pulse" /></g>}
       </svg>
     </div>
   )
@@ -124,7 +148,8 @@ export default function Lab({ onClose }: { onClose: () => void }) {
   const field = 'min-h-[44px] min-w-0 rounded-lg border border-slate-300 bg-transparent px-3 dark:border-white/20'
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+    <div className="tl min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+      <style>{MOTION}</style>
       <header className="mb-3 flex flex-wrap items-center gap-2">
         <h1 className="mr-auto font-semibold">Timeline lab</h1>
         <select aria-label="Practice task" value={taskId} onChange={(e) => open(e.target.value)} className={field + ' bg-white dark:bg-[#0f1115]'}>
@@ -134,16 +159,16 @@ export default function Lab({ onClose }: { onClose: () => void }) {
         <button onClick={onClose} aria-label="Close the lab" className={btn}>✕</button>
       </header>
       <p className="rounded-lg bg-sky-500/10 p-3 text-sm">
-        {task.done(repo) && <strong className="text-emerald-500">✓ Solved. </strong>}{task.goal}{' '}
+        {task.done(repo) && <strong className="tl-pop inline-block text-emerald-500">✓ Solved. </strong>}{task.goal}{' '}
         <button className="underline" onClick={() => setHint(!hint)}>Hint</button>{hint && <span className="block text-slate-500">{task.hint}</span>}
       </p>
-      {task.stages && <ul className="mt-2 text-sm">{task.stages.map(([label, ok]) => <li key={label} className={ok(repo) ? 'text-emerald-500' : ''}>{ok(repo) ? '✓' : '○'} {label}</li>)}</ul>}
-      <p className="mt-1 text-xs text-slate-500">Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, workflow_dispatch (no inputs), branch, tag and path filters using * ** and !, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, matrix, if, job outputs, artifacts, a simplified cache, reusable workflows and composite actions from this repository (one level, no outputs), secrets and contents permission (read only by default here; on GitHub the default is a setting), runs matrix jobs one after another, environment approval through the lab-only environment and approve commands, a short list of branch rules set with the lab-only protect command, and its error wording differs from GitHub. Nothing touches a real GitHub account.</p>
+      {task.stages && <ul className="mt-2 text-sm">{task.stages.map(([label, ok]) => <li key={label + ok(repo)} className={ok(repo) ? 'tl-rise text-emerald-500' : ''}>{ok(repo) ? '✓' : '○'} {label}</li>)}</ul>}
+      <details className="mt-1 text-xs text-slate-500"><summary className="min-h-[44px] cursor-pointer py-3">How real is this?</summary>Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, workflow_dispatch (no inputs), branch, tag and path filters using * ** and !, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, matrix, if, job outputs, artifacts, a simplified cache, reusable workflows and composite actions from this repository (one level, no outputs), secrets and contents permission (read only by default here; on GitHub the default is a setting), runs matrix jobs one after another, environment approval through the lab-only environment and approve commands, a short list of branch rules set with the lab-only protect command, and its error wording differs from GitHub. Nothing touches a real GitHub account.</details>
       <div className="mt-3 space-y-4">
         <section aria-label="Branch tree" className="min-w-0">
           <Tree repo={repo} sel={sel} onSel={setSel} />
           {picked && (
-            <div className="mt-2 rounded-lg bg-slate-100 p-3 text-xs dark:bg-white/5">
+            <div key={picked.id} className="tl-rise mt-2 rounded-lg bg-slate-100 p-3 text-xs dark:bg-white/5">
               <p className="font-medium">{picked.message}</p>
               <div className="my-2 flex flex-wrap gap-2">
                 <button className={btn} onClick={() => exec(`git revert ${picked.parents.length > 1 ? '-m 1 ' : ''}${short(picked.id)}`)}>Revert</button>
@@ -197,11 +222,11 @@ export default function Lab({ onClose }: { onClose: () => void }) {
             {repo.runs?.filter((x) => x.status === 'waiting').map((x) => <button key={x.id} className={btn} onClick={() => exec(`approve ${x.id}`)}>Approve deployment (run {x.id})</button>)}
             {!repo.runs?.length && <p className="text-slate-500">None yet. Runs start when you push a commit that holds a workflow file.</p>}
             {[...(repo.runs ?? [])].reverse().slice(0, 6).map((x) => (
-              <details key={x.id} open={x.id === repo.runs!.length}>
-                <summary className="min-h-[44px] cursor-pointer py-3"><span className={x.status === 'success' ? 'text-emerald-500' : x.status === 'waiting' ? 'text-amber-500' : 'text-red-500'}>{x.status === 'success' ? '✓' : x.status === 'waiting' ? '…' : '✗'}</span> {x.name} · {x.event} · {x.branch} · <span className="font-mono">{x.sha}</span></summary>
+              <details key={x.id + x.status} className="tl-rise" open={x.id === repo.runs!.length}>
+                <summary className="min-h-[44px] cursor-pointer py-3"><span className={x.status === 'success' ? 'text-emerald-500' : x.status === 'waiting' ? 'tl-pulse inline-block text-amber-500' : 'text-red-500'}>{x.status === 'success' ? '✓' : x.status === 'waiting' ? '…' : '✗'}</span> {x.name} · {x.event} · {x.branch} · <span className="font-mono">{x.sha}</span></summary>
                 {x.error && <pre className="whitespace-pre-wrap text-xs text-red-500">{x.error}</pre>}
                 {Object.keys(x.artifacts ?? {}).length > 0 && <p className="text-xs">Artifacts: {Object.keys(x.artifacts!).join(', ')}</p>}
-                {x.jobs.map((j) => <div key={j.name} className="mb-2"><p>{j.status === 'success' ? '✓' : j.status === 'failure' ? '✗' : '⊘'} job {j.name} ({j.status}){!!j.needs?.length && <span className="text-slate-500"> · needs {j.needs.join(', ')}</span>}</p><pre className="max-h-40 overflow-auto rounded bg-black p-2 text-xs text-slate-200">{j.log.join('\n')}</pre></div>)}
+                {x.jobs.map((j, i) => <div key={j.name + j.status} className="tl-rise mb-2" style={{ animationDelay: `${i * 0.35}s` }}><p>{j.status === 'success' ? '✓' : j.status === 'failure' ? '✗' : '⊘'} job {j.name} ({j.status}){!!j.needs?.length && <span className="text-slate-500"> · needs {j.needs.join(', ')}</span>}</p><pre className="max-h-40 overflow-auto rounded bg-black p-2 text-xs text-slate-200">{j.log.join('\n')}</pre></div>)}
               </details>
             ))}
           </div>
