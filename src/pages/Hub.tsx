@@ -1,15 +1,13 @@
-import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CircleCheck, Cloud, Coffee, Hammer, Lock, LockOpen, Pause, Play, SlidersHorizontal, Type, Workflow, type LucideIcon } from 'lucide-react'
+import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CircleCheck, Cloud, Coffee, Hammer, Lock, LockOpen, Pause, Play, Type, Workflow, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
-import SettingsDialog from '../components/SettingsDialog'
-import { AuthModal, ReminderEngine, SettingsExtras, SiteFooter } from '../components/Layout'
+import { ReminderEngine, SiteFooter } from '../components/Layout'
 import { ProgressBar } from '../components/ui'
 import { CONTENT_COURSES, MODULES, courseHome, type Count, type CourseStatus } from '../courses/registry'
 import { useAuth } from '../hooks/useAuth'
-import { useCourse } from '../hooks/useCourse'
 import { COURSE_IDS, COURSE_META } from '../lib/content'
 import { ACCENT, Blast, DEMOS, Demo, still, useDragLoop, useLandingFx } from './landingFx'
-import { courseProgress, resumeTarget } from '../lib/hubData'
+import { courseProgress } from '../lib/hubData'
 import { supabase } from '../lib/supabase'
 import { STAGE_CATALOG } from '../courses/devops/data/catalog'
 
@@ -103,8 +101,6 @@ function Scene({ step }: { step: number }) {
 }
 
 export default function Hub() {
-  const [settings, setSettings] = useState(false)
-  const [signIn, setSignIn] = useState(false)
   const [hidden, setHidden] = useState(false)
   const [at, setAt] = useState(0)
   const [playing, setPlaying] = useState(true)
@@ -112,10 +108,8 @@ export default function Hub() {
   const page = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null), tabs = useRef<HTMLDivElement>(null)
   const touch = useRef(0)
   const { user } = useAuth()
-  const { course, setCourse } = useCourse()
   const uid = user?.id ?? 'guest'
   const synced = useSynced(user?.id)
-  const resume = resumeTarget(uid, course)
   const films = rows.filter((r) => r.key in DEMOS)
   const now = films[at]
   const go = (i: number) => { setAt((i + films.length) % films.length); setTake((v) => v + 1) }
@@ -137,7 +131,6 @@ export default function Hub() {
           <Coffee size={22} aria-hidden className="shrink-0 text-sky-500" />
           <span className="min-w-0 flex-1 truncate font-bold">{BRAND}</span>
           <nav aria-label="Page sections" className="hidden md:flex">{NAV.map(([id, t]) => <a key={id} href={`#${id}`} className={navLink}>{t}</a>)}</nav>
-          <button type="button" onClick={() => setSettings(true)} aria-haspopup="dialog" aria-expanded={settings} aria-label="Settings" className="grid h-[44px] w-[44px] shrink-0 place-items-center rounded-full hover:bg-slate-200/70 dark:hover:bg-white/10"><SlidersHorizontal size={20} aria-hidden /></button>
         </div>
       </header>
       <main>
@@ -149,16 +142,11 @@ export default function Hub() {
             </h1>
             <div className="mt-8 flex flex-wrap justify-center gap-4">
               <a href="#courses" className="btn btn-main">Browse courses <ArrowRight size={18} aria-hidden className="go shrink-0" /></a>
-              {resume && (
-                <Link to={resume.path} onClick={() => { if (resume.course) setCourse(resume.course) }} className="btn btn-line group/go">
-                  <Play size={18} aria-hidden className="go shrink-0 fill-current" />
-                  {/* both labels share one grid cell, so the button does not change width when the text swaps */}
-                  <span className="grid text-center">
-                    <span className="col-start-1 row-start-1 group-hover/go:invisible group-focus-visible/go:invisible">Continue Where You Left</span>
-                    <span className="invisible col-start-1 row-start-1 group-hover/go:visible group-focus-visible/go:visible">Continue with {resume.course ? COURSE_META[resume.course].name : MODULES.find((m) => resume.path.startsWith(m.path))?.name}</span>
-                  </span>
-                </Link>
-              )}
+              <Link to={now.to} className="btn btn-line">
+                {/* every name shares one grid cell, so the button keeps its width as the demo moves on */}
+                <span className="grid text-center">{films.map((f) => <span key={f.key} className={`col-start-1 row-start-1 ${f.key === now.key ? '' : 'invisible'}`}>Open {f.name}</span>)}</span>
+                <ArrowRight size={18} aria-hidden className="go shrink-0" />
+              </Link>
             </div>
             <section aria-roledescription="carousel" aria-label="Course demos" className="relative left-1/2 mt-10 w-[min(calc(100vw-40px),clamp(1120px,(100vh-40px)*1.7778,1240px))] -translate-x-1/2"
               onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); go(at + (e.key === 'ArrowRight' ? 1 : -1)) } }}>
@@ -183,7 +171,6 @@ export default function Hub() {
                 </div>
               </div>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-                <Link to={now.to} className="btn btn-main">Open {now.name} <ArrowRight size={18} aria-hidden className="go shrink-0" /></Link>
                 {!still() && <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? 'Pause demo' : 'Play demo'} className="btn btn-line !px-3">{playing ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}</button>}
               </div>
             </section>
@@ -265,8 +252,6 @@ export default function Hub() {
         <Blast items={rows} />
         <SiteFooter className="px-5 md:px-10" />
       </footer>
-      {settings && <SettingsDialog onClose={() => setSettings(false)} extras={<SettingsExtras onClose={() => setSettings(false)} onSignIn={() => { setSettings(false); setSignIn(true) }} />} />}
-      {signIn && <AuthModal onClose={() => setSignIn(false)} />}
     </div>
   )
 }

@@ -188,14 +188,14 @@ export function Blast({ items }: { items: { key: string; icon: LucideIcon; name:
           const s = spots[i] ?? { x: 0, k: 0.5, turn: 0, wait: 0 }
           const side = s.x > 25 ? 'right-0' : s.x < -25 ? 'left-0' : 'left-1/2 -translate-x-1/2'   // keeps edge labels on screen
           return (
-            <span key={key} role="img" aria-label={name} tabIndex={0} title={name} onPointerEnter={() => setTip(key)} onPointerLeave={() => setTip('')} onFocus={() => setTip(key)} onBlur={() => setTip('')} onClick={() => setTip(key)} className="rocket pointer-events-auto rounded-lg hover:z-20 focus:z-20" style={{ '--x': `${s.x}vw`, '--k': s.k, '--turn': `${s.turn}deg`, '--d': `${s.wait}ms` } as CSSProperties}>
+            <span key={key} role="img" aria-label={name} tabIndex={0} onPointerEnter={() => setTip(key)} onPointerLeave={() => setTip('')} onFocus={() => setTip(key)} onBlur={() => setTip('')} onClick={() => setTip(key)} className="rocket pointer-events-auto rounded-lg hover:z-20 focus:z-20" style={{ '--x': `${s.x}vw`, '--k': s.k, '--turn': `${s.turn}deg`, '--d': `${s.wait}ms` } as CSSProperties}>
               <span className={`block h-full w-full transition-transform duration-300 ease-out motion-reduce:transition-none ${tip === key ? 'scale-125' : ''}`}><Icon size="100%" strokeWidth={1.4} aria-hidden /></span>
               <span aria-hidden style={{ rotate: `${-s.turn}deg` }} className={`pointer-events-none absolute bottom-full mb-2 whitespace-nowrap rounded-full bg-slate-900 px-3 py-1 text-xs font-semibold text-white shadow-lg transition duration-200 dark:bg-white dark:text-slate-900 ${side} ${tip === key ? 'opacity-100' : 'translate-y-1 opacity-0'}`}>{name}</span>
             </span>
           )
         })}
       </div>
-      <p aria-hidden className="relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT<span className="ml-[0.06em] inline-block aspect-square w-[0.19em] rounded-full bg-slate-400 dark:bg-slate-600" /></p>
+      <p aria-hidden className="pointer-events-none relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT<span className="ml-[0.06em] inline-block aspect-square w-[0.19em] rounded-full bg-slate-400 dark:bg-slate-600" /></p>
     </div>
   )
 }
