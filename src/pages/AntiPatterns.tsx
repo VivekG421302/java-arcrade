@@ -34,7 +34,19 @@ export default function AntiPatterns() {
         ))}
         <input type="search" aria-label="Search anti-patterns" placeholder="Search…" value={text} onChange={(e) => setText(e.target.value)} className="min-h-[44px] flex-1 rounded-md border border-slate-300 bg-transparent px-3 dark:border-white/15" />
       </div>
-      <div className="mt-4 overflow-x-auto">
+      {rows.length === 0 && <p role="status" className="mt-4 text-slate-500">Nothing matches these filters. Choose “All” or clear the search.</p>}
+      {/* phones: one block per row, so nothing has to be scrolled sideways */}
+      <ul className="mt-4 divide-y divide-slate-200 md:hidden dark:divide-white/10">
+        {rows.map((r) => (
+          <li key={r.n} className="py-4 text-sm leading-6">
+            <p className="flex items-center justify-between gap-3 text-slate-500"><span>{r.n}. {r.domain}</span><span className={`rounded-full px-2 py-0.5 text-xs ${sev[r.severity] ?? ''}`}>{r.severity}</span></p>
+            <p className="mt-1 font-semibold"><Inline md={r.pattern} /></p>
+            <p className="mt-2"><span className="text-slate-500">Cause: </span><Inline md={r.cause} /></p>
+            <p className="mt-1"><span className="text-slate-500">Fix: </span><Inline md={r.fix} /></p>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 hidden overflow-x-auto md:block">
         <table className="w-full min-w-[900px] border-collapse border-y-2 border-slate-700 text-sm dark:border-slate-300">
           <thead className="border-b border-slate-700 text-left dark:border-slate-300">
             <tr>{['#', 'Domain', 'Anti-pattern', 'Severity', 'Root cause & impact', 'Remediation'].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}</tr>
