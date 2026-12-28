@@ -35,7 +35,7 @@ export const courseHome = (id: CourseId) => `/course/${id}`
 export const CONTENT_COURSES: Record<CourseId, ContentEntry> = {
   java: {
     blurb: 'Core Java to Spring, databases and production.', icon: Coffee, status: 'live',
-    meta: { name: 'Java', title: 'Java Developer Mastery Roadmap', tagline: 'Eleven modules, from the story of Java and plain-English backend ideas to Spring, databases and production.', unit: 'Module', lang: 'java', ide: true, off: 200, sfx: ':mod', file: 'Main.java', build: 'javac Main.java && java Main' },
+    meta: { name: 'Java', title: 'Java Developer Mastery Roadmap', tagline: 'Twelve modules, from the story of Java and plain-English backend ideas to Spring, databases and production.', unit: 'Module', lang: 'java', ide: true, off: 200, sfx: ':mod', file: 'Main.java', build: 'javac Main.java && java Main' },
   },
   rust: {
     blurb: 'Ownership, async, web services and production Rust.', icon: Cog, status: 'live',
@@ -56,7 +56,7 @@ export const CONTENT_COURSES: Record<CourseId, ContentEntry> = {
   },
   gha: {
     blurb: 'Git commits and branches first, then GitHub Actions.', icon: GitBranch, status: 'in-progress',
-    meta: { name: 'GitHub Actions', title: 'Timeline Keeper: Git Branching and GitHub Actions', tagline: 'Guard the one true timeline: commits and branches first, with more modules on the way.', unit: 'Module', lang: 'java', ide: true, off: 700, sfx: ':ghamod', file: '', build: '' },
+    meta: { name: 'GitHub Actions', title: 'Timeline Keeper: Git Branching and GitHub Actions', tagline: 'Guard the one true timeline: thirteen modules, from commits and branches to workflows, security, environments and releases.', unit: 'Module', lang: 'java', ide: true, off: 700, sfx: ':ghamod', file: '', build: '' },
   },
 }
 
