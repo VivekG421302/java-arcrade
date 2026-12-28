@@ -74,7 +74,7 @@ export function Accordion({ title, meta, actions, children, defaultOpen = false,
           className="flex min-h-[44px] min-w-0 flex-1 items-start gap-3 rounded-lg px-4 py-3 text-left font-sans font-semibold hover:bg-slate-100 dark:hover:bg-white/5">
           <ChevronRight size={16} aria-hidden className={`mt-1 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} />
           <span className="min-w-0 flex-1">
-            <span className="block">{title}</span>
+            <span className="block [overflow-wrap:anywhere]">{title}</span>
             {meta && <span className="mt-1.5 block">{meta}</span>}
           </span>
         </button>

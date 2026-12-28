@@ -20,7 +20,7 @@ export default function AntiPatterns() {
       <h1 className="text-3xl font-bold tracking-tight">Code Review Anti-Patterns</h1>
       {content.antiPatterns.length > 0 && <h2 className="mt-8 text-xl font-semibold">Deep dives (1–{content.antiPatterns.length})</h2>}
       {content.antiPatterns.map((a, i) => (
-        <Accordion key={a.n} defaultOpen={i === 0} title={`${a.n}. ${a.title}`}>
+        <Accordion key={a.n} defaultOpen={i === 0} title={<span>{a.n}. <Inline md={a.title} /></span>}>
           <DiffView bad={a.bad} good={a.good} lang={a.lang} />
           <h3 className="mt-2 font-sans font-semibold">Code review explanation</h3>
           <Markdown md={a.why} />
@@ -32,7 +32,7 @@ export default function AntiPatterns() {
         {['All', 'Critical', 'High', 'Medium', 'Low'].map((v) => (
           <button key={v} aria-pressed={s === v} onClick={() => setS(v)} className={`min-h-[44px] rounded-full border px-4 text-sm ${s === v ? 'border-sky-500 bg-sky-500/15 text-sky-500' : 'border-slate-300 dark:border-white/15'}`}>{v}</button>
         ))}
-        <input type="search" aria-label="Search anti-patterns" placeholder="Search…" value={text} onChange={(e) => setText(e.target.value)} className="min-h-[44px] flex-1 rounded-md border border-slate-300 bg-transparent px-3 dark:border-white/15" />
+        <input type="search" aria-label="Search anti-patterns" placeholder="Search…" value={text} onChange={(e) => setText(e.target.value)} className="min-h-[44px] w-32 min-w-0 flex-1 rounded-md border border-slate-300 bg-transparent px-3 dark:border-white/15" />
       </div>
       {rows.length === 0 && <p role="status" className="mt-4 text-slate-500">Nothing matches these filters. Choose “All” or clear the search.</p>}
       {/* phones: one block per row, so nothing has to be scrolled sideways */}
