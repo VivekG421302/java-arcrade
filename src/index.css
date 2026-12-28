@@ -72,6 +72,8 @@ code[class*='language-'], pre code { background: none; }
 [data-tip]:focus-visible::after, [data-tip][data-tip-open]::after { opacity: 1; }
 /* an open menu or panel must not be covered by the tooltip of the button that opened it */
 [data-tip][aria-expanded='true']::after { opacity: 0 !important; }
+/* touch screens have no keyboard: leave the shortcut out of the tooltip */
+@media (hover: none) { [data-tip][data-key]::after { content: attr(data-tip); } }
 .dark [data-tip]::after { background: #e2e8f0; color: #0f172a; }
 
 .no-scrollbar { scrollbar-width: none; }
