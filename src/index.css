@@ -278,15 +278,11 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 /* DevOps topology map: dots travel along a live link, a broken link blinks, a node flashes when its health changes */
 .dvx-flow { stroke-dasharray: 0.1 22; animation: dvx-flow 0.9s linear infinite; }
 .dvx-broken { animation: dvx-blink 1.2s ease-in-out infinite; }
-.dvx-node { animation: dvx-node 1.4s ease-out; --dvx: rgb(16 185 129); }
-.dvx-node-warn { --dvx: rgb(245 158 11); }
-.dvx-node-bad { --dvx: rgb(244 63 94); }
 @keyframes dvx-flow { from { stroke-dashoffset: 22.1; } to { stroke-dashoffset: 0; } }
 @keyframes dvx-blink { 50% { opacity: 0.35; } }
-@keyframes dvx-node { 0%, 35% { stroke-width: 6; fill: color-mix(in srgb, var(--dvx) 35%, transparent); filter: drop-shadow(0 0 8px var(--dvx)); } }
 @media (prefers-reduced-motion: reduce) {
   .dvx-flow { display: none; }
-  .dvx-broken, .dvx-node { animation: none; }
+  .dvx-broken { animation: none; }
 }
 
 /* DevOps terminal: new output prints line by line */
@@ -316,7 +312,6 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 .dvx-tick { animation: dvx-tick 0.5s ease-out; }
 .dvx-now { animation: dvx-fade 0.9s ease-in-out infinite alternate; }
 .dvx-alarm { animation: dvx-fail 0.45s ease-in-out, dvx-glow 1.4s ease-out; }
-.dvx-wire { animation: dvx-wire 0.7s ease-out; }
 .dvx-route { background: repeating-linear-gradient(90deg, rgb(16 185 129) 0 8px, transparent 8px 14px); animation: dvx-route 0.7s linear infinite; }
 .dvx-flight { animation: dvx-flight 1.1s ease-in-out both; }
 .dvx-flight-down { animation-direction: reverse; }
@@ -324,12 +319,35 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 @keyframes dvx-rise { from { opacity: 0; transform: translateY(14px); } }
 @keyframes dvx-tick { from { transform: scale(0.2) rotate(-40deg); } 60% { transform: scale(1.35); } }
 @keyframes dvx-glow { 0%, 30% { box-shadow: 0 0 0 4px rgb(244 63 94 / 0.55); } 100% { box-shadow: 0 0 0 0 transparent; } }
-@keyframes dvx-wire { from { opacity: 0; stroke-width: 7; } }
 @keyframes dvx-route { to { background-position-x: 14px; } }
 @keyframes dvx-flight { from { left: 0; transform: translateX(0); } to { left: 100%; transform: translateX(-100%); } }
 @media (prefers-reduced-motion: reduce) {
-  .dvx-panel, .dvx-step, .dvx-editor, .dvx-tick, .dvx-now, .dvx-alarm, .dvx-wire, .dvx-route { animation: none; }
+  .dvx-panel, .dvx-step, .dvx-editor, .dvx-tick, .dvx-now, .dvx-alarm, .dvx-route { animation: none; }
   .dvx-flight { display: none; }
+}
+
+/* DevOps View: a change since the last look plays once (see TopologyMap) */
+.dvc-tile { transition: fill 0.4s, stroke 0.4s; }
+.dvc-node-ok { animation: dvc-pop 0.6s ease-out; transform-box: fill-box; transform-origin: center; }
+.dvc-node-bad { animation: dvc-shake 0.5s ease-in-out 2; }
+.dvc-ripple { transform-box: fill-box; transform-origin: center; opacity: 0; animation: dvc-ripple 1.1s ease-out; }
+.dvc-draw { stroke-dasharray: 1 1; animation: dvc-draw 0.9s ease-in-out both; }
+.dvc-spark { stroke-dasharray: 0.12 2; opacity: 0; animation: dvc-spark 0.9s ease-in 0.8s; }
+.dvc-to-live .dvc-final { animation: dvc-appear 0.3s 1.5s both; }
+.dvc-to-broken .dvc-final, .dvc-to-idle .dvc-final { animation: dvc-appear 0.4s 0.8s both; }
+.dvc-retract { stroke-dasharray: 1 1; animation: dvc-retract 0.7s ease-in 0.2s both; }
+.dvc-burst { transform-box: fill-box; transform-origin: center; animation: dvc-burst 1.8s ease-out both; }
+@keyframes dvc-pop { from { transform: scale(0.82); } 55% { transform: scale(1.1); } }
+@keyframes dvc-shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+@keyframes dvc-ripple { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.7); } }
+@keyframes dvc-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes dvc-spark { from { opacity: 1; stroke-dashoffset: 0.12; } to { opacity: 1; stroke-dashoffset: -1; } }
+@keyframes dvc-appear { from { opacity: 0; } }
+@keyframes dvc-retract { to { stroke-dashoffset: 1; visibility: hidden; } }
+@keyframes dvc-burst { 0%, 30% { opacity: 0; transform: scale(0.2); } 45% { opacity: 1; transform: scale(1.4); } 55%, 80% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .dvc-wire *, .dvc-node, .dvc-ripple { animation: none !important; }
+  .dvc-retract, .dvc-burst, .dvc-spark, .dvc-draw, .dvc-ripple { display: none; }
 }
 
 /* Landing page. `translate`, `scale` and `rotate` are used so Tailwind transforms are left alone. */

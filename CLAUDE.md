@@ -67,6 +67,8 @@ Fixed: empty course parts, Start/Continue on course home, sidebar counts, code i
 
 ## DevOps Mastery module (`src/courses/devops/`)
 
+- **View map replays changes once** (`TopologyMap.tsx`, `useReplay`): it shows the last seen picture (saved in `devops:v1:seen:stage-N`), holds it 700 ms once on screen, then animates the difference (draw, snap, retract, pop, shake, ripple) and lists it above the map. Reopening or reloading shows it still. Keep new node or line states going through `shown`, not straight from the world.
+
 Practical-zone animations (`dvx-*` classes at the end of index.css, each with a reduced-motion override): TopologyMap moves dots on live links, blinks broken ones and flashes a node whose badge changed. TerminalPane prints new output line by line. StepBar pops on a pass and shakes on a miss. FileZillaPane lights up a file that just arrived.
 
 Course: "Full-Stack Deployment & DevOps Mastery: Spring Boot + PostgreSQL/MySQL". Source of truth is `fullstack-devops-mastery-spec.md` (8 stages, each with Imagine card, diagrams, labs, chaos labs, pain-point table, unlock gate). Routes: `/devops` (hub), `/devops/stage/:n`. Entry points: the course switcher and a link on the Landing page.

@@ -147,7 +147,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
             {/* both stay mounted so the map and the hint keep their state while the other one is in front */}
             <div className="min-h-0 flex-1 overflow-auto">
               <div id="zone-panel-view" role="tabpanel" aria-label="View" className={stripTab === 'view' ? 'dvx-panel' : 'hidden'}>
-                <div><TopologyMap world={sim.world} nodes={def.spec.topology.nodes} /></div>
+                <div><TopologyMap key={def.stage.number} seenKey={`devops:v1:seen:stage-${def.stage.number}`} world={sim.world} nodes={def.spec.topology.nodes} /></div>
               </div>
               <div id="zone-panel-hint" role="tabpanel" aria-label="Hint" className={stripTab === 'hint' ? 'dvx-panel' : 'hidden'}><StepBar /></div>
             </div>
