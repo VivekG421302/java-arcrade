@@ -1,3 +1,4 @@
+import EmptyPart from '../components/EmptyPart'
 import { useState } from 'react'
 import { useCourse } from '../hooks/useCourse'
 import { Accordion } from '../components/ui'
@@ -9,11 +10,13 @@ export default function Scenarios() {
   const t = text.toLowerCase()
   const full = content.scenarios.filter((s) => `${s.title} ${s.question} ${s.answer}`.toLowerCase().includes(t))
   const quick = content.scenarioMatrix.filter((s) => `${s.symptom} ${s.cause} ${s.fix}`.toLowerCase().includes(t))
+  if (content.scenarios.length + content.scenarioMatrix.length === 0) return <EmptyPart title="Production Scenarios" />
   return (
     <div>
       <h1 className="text-3xl font-bold tracking-tight">Production Scenarios</h1>
       <input type="search" aria-label="Search scenarios" placeholder="Search scenarios…" value={text} onChange={(e) => setText(e.target.value)} className="mt-4 min-h-[44px] w-full rounded-md border border-slate-300 bg-transparent px-3 dark:border-white/15" />
-      <h2 className="mt-8 text-xl font-semibold">Detailed triage walkthroughs</h2>
+      {full.length + quick.length === 0 && <p role="status" className="mt-6 text-slate-500">No scenario matches “{text}”. Try a shorter word.</p>}
+      {full.length > 0 && <h2 className="mt-8 text-xl font-semibold">Detailed triage walkthroughs</h2>}
       {full.map((s) => (
         <Accordion key={s.n} title={`Scenario ${s.n}: ${s.title}`}>
           <p className="font-sans font-semibold">{s.question}</p>
@@ -21,7 +24,7 @@ export default function Scenarios() {
           <Markdown md={s.answer} />
         </Accordion>
       ))}
-      <h2 className="mt-10 text-xl font-semibold">Quick-reference matrix</h2>
+      {quick.length > 0 && <h2 className="mt-10 text-xl font-semibold">Quick-reference matrix</h2>}
       {quick.map((s) => (
         <Accordion key={s.n} title={<Inline md={`${s.n}. ${s.symptom}`} />}>
           <dl className="space-y-3 font-serif leading-7">

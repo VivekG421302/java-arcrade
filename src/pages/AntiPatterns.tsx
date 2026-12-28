@@ -1,3 +1,4 @@
+import EmptyPart from '../components/EmptyPart'
 import { useMemo, useState } from 'react'
 import { useCourse } from '../hooks/useCourse'
 import { Accordion, } from '../components/ui'
@@ -13,10 +14,11 @@ export default function AntiPatterns() {
     () => content.antiMatrix.filter((r) => (s === 'All' || r.severity === s) && `${r.domain} ${r.pattern} ${r.cause} ${r.fix}`.toLowerCase().includes(text.toLowerCase())),
     [s, text, content]
   )
+  if (content.antiPatterns.length + content.antiMatrix.length === 0) return <EmptyPart title="Code Review Anti-Patterns" />
   return (
     <div>
       <h1 className="text-3xl font-bold tracking-tight">Code Review Anti-Patterns</h1>
-      <h2 className="mt-8 text-xl font-semibold">Deep dives (1–{content.antiPatterns.length})</h2>
+      {content.antiPatterns.length > 0 && <h2 className="mt-8 text-xl font-semibold">Deep dives (1–{content.antiPatterns.length})</h2>}
       {content.antiPatterns.map((a, i) => (
         <Accordion key={a.n} defaultOpen={i === 0} title={`${a.n}. ${a.title}`}>
           <DiffView bad={a.bad} good={a.good} lang={a.lang} />
@@ -24,6 +26,7 @@ export default function AntiPatterns() {
           <Markdown md={a.why} />
         </Accordion>
       ))}
+      {content.antiMatrix.length > 0 && (<>
       <h2 className="mt-10 text-xl font-semibold">Summary matrix ({content.antiMatrix[0]?.n}–{content.antiMatrix.at(-1)?.n})</h2>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {['All', 'Critical', 'High', 'Medium', 'Low'].map((v) => (
@@ -50,6 +53,7 @@ export default function AntiPatterns() {
           </tbody>
         </table>
       </div>
+      </>)}
     </div>
   )
 }

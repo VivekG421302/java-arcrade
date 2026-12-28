@@ -1,3 +1,4 @@
+import EmptyPart from '../components/EmptyPart'
 import { useCourse } from '../hooks/useCourse'
 import { Accordion } from '../components/ui'
 import { Markdown } from '../components/content'
@@ -11,6 +12,7 @@ function Label({ children }: { children: string }) {
 
 export default function Projects() {
   const { data: content, meta } = useCourse()
+  if (content.projects.length === 0) return <EmptyPart title="Projects to Build" />
   return (
     <div>
       <h1 className="text-3xl font-bold tracking-tight">{meta.name} Projects to Build</h1>

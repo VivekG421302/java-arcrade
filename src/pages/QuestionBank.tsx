@@ -1,3 +1,4 @@
+import EmptyPart from '../components/EmptyPart'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CircleCheck, Eye, EyeOff, SquareTerminal } from 'lucide-react'
@@ -132,6 +133,7 @@ export default function QuestionBank() {
 
   const chip = (on: boolean) => `min-h-[44px] shrink-0 whitespace-nowrap rounded-full border px-4 text-sm ${on ? 'border-sky-500 bg-sky-500/15 text-sky-500' : 'border-slate-300 dark:border-white/15'}`
   const toggle = (n: number, o: boolean) => setOpenN((s) => { const x = new Set(s); if (o) x.add(n); else x.delete(n); return x })
+  if (content.questions.length === 0) return <EmptyPart title="Question Bank" />
   return (
     <div>
       <h1 className="text-3xl font-bold tracking-tight">Question Bank</h1>
