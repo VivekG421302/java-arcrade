@@ -309,6 +309,21 @@ export async function psqlLine(w: World, sh: Shell, line: string): Promise<{ out
   const t = line.trim()
   if (!t) return { out, leave: false }
   if (t === 'help') { out.push({ t: 'out', s: 'You are using psql, the command-line interface to PostgreSQL.' }, { t: 'out', s: 'Type:  \\q to quit   \\l list databases   \\du list roles   \\dt list tables' }); return { out, leave: false } }
+  // As in real psql, a backslash command works even in the middle of an unfinished statement, so \q is always a way out
+  if (r.buf && t.startsWith('\\')) {
+    if (t === '\\r') { r.buf = ''; out.push({ t: 'out', s: 'Query buffer reset (cleared).' }); return { out, leave: false } }
+    const res = await sqlStatement(w, r.user, r.db, t)
+    res.out.forEach((s) => out.push({ t: 'out', s }))
+    res.err.forEach((s) => out.push({ t: 'err', s }))
+    if (res.db) r.db = res.db
+    return { out, leave: !!res.leave }
+  }
+  // the classic slip: a Linux command typed at the database prompt. Say so instead of waiting silently for a semicolon
+  if (/^(psql|sudo|cd|ls|exit|quit|\/q)(\s|$)/i.test(t)) {
+    r.buf = ''
+    out.push({ t: 'out', s: 'You are still inside psql. Type \\q (backslash) and press Enter to get back to the Linux prompt, then run your command.' })
+    return { out, leave: false }
+  }
   r.buf = r.buf ? `${r.buf} ${t}` : t
   if (!r.buf.startsWith('\\') && !r.buf.endsWith(';')) return { out, leave: false }       // statement continues on the next line
   const stmt = r.buf

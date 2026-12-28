@@ -196,6 +196,20 @@ sqlBridge.run = async (sql) => ({ stdout: sql.includes('@@START@@') ? 'CREATE TA
   const text = tabText(t, 6)
   ok(text.includes('Asha') && !text.includes('@@START@@') && !text.includes('INSERT 0 3'), 'bridge strips the seed', () => text)
 }
+// psql must never trap the learner at the continuation prompt
+{
+  const t = sim.current.shell.id
+  const prompt = () => sim.tab(t)!.shell.repl
+  const buf = () => { const r = prompt(); return r?.kind === 'psql' ? r.buf : null }
+  await sim.run(t, 'sudo -u postgres psql')
+  await sim.run(t, 'SELECT 1')
+  await sim.run(t, '\\q'); ok(!prompt(), '\\q leaves psql even with an unfinished statement')
+  await sim.run(t, 'sudo -u postgres psql')
+  await sim.run(t, 'SELECT 1'); sim.interrupt(t); ok(buf() === '', 'Ctrl+C clears the unfinished statement')
+  await sim.run(t, 'SELECT 1'); await sim.run(t, '\\r'); ok(buf() === '', '\\r clears the unfinished statement')
+  await sim.run(t, '/q'); ok(buf() === '' && /still inside psql/.test(tabText(t, 2)), 'a forward-slash /q gets a way-out hint', () => tabText(t, 3))
+  await sim.run(t, '\\q'); ok(!prompt(), 'back at the Linux prompt')
+}
 
 // ---------- quiz + stage completion
 ok(!tr.isComplete(), 'stage is not complete before the quiz')

@@ -160,7 +160,10 @@ export class Simulator {
     if (!t) return
     if (t.hold) { interrupt(this.world, t.hold).forEach((o) => t.lines.push(toLine(o))); t.hold = null }
     else if (t.shell.repl && t.shell.repl.kind !== 'psql') { t.shell.repl = null; t.secret = false; t.lines.push({ t: 'out', s: '^C' }) }
-    else t.lines.push({ t: 'out', s: '^C' })
+    else {
+      if (t.shell.repl?.kind === 'psql') t.shell.repl.buf = ''   // real psql throws away the unfinished statement
+      t.lines.push({ t: 'out', s: '^C' })
+    }
     syncWorld(this.world)
     this.emit({ command: '^C', result: null, tabId: id })
   }
