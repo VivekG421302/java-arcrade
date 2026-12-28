@@ -192,13 +192,13 @@ function Sidebar({ open, overlay, onClose }: { open: boolean; overlay: boolean; 
           {content.antiPatterns.length + content.antiMatrix.length > 0 && (
           <>
           <h2 className={heading}>Part 3 · Code Review</h2>
-          <NavLink to="/anti-patterns" className={({ isActive }) => `${link} ${isActive ? active : idle}`}>Anti-Patterns (50)</NavLink>
+          <NavLink to="/anti-patterns" className={({ isActive }) => `${link} ${isActive ? active : idle}`}>Anti-Patterns ({content.antiPatterns.length + content.antiMatrix.length})</NavLink>
           </>
           )}
           {content.scenarios.length + content.scenarioMatrix.length > 0 && (
           <>
           <h2 className={heading}>Part 4 · Production</h2>
-          <NavLink to="/scenarios" className={({ isActive }) => `${link} ${isActive ? active : idle}`}>Scenarios (30)</NavLink>
+          <NavLink to="/scenarios" className={({ isActive }) => `${link} ${isActive ? active : idle}`}>Scenarios ({content.scenarioMatrix.length + content.scenarios.length})</NavLink>
           </>
           )}
           {content.projects.length > 0 && (
