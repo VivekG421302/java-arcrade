@@ -38,12 +38,12 @@ export default function ExerciseCard({ ex }: { ex: Exercise }) {
       </div>
       {ex.hint && (
         <details className="mt-4 font-sans">
-          <summary className="cursor-pointer select-none py-1 text-sm font-medium text-sky-700 dark:text-sky-400">Hint</summary>
+          <summary className="cursor-pointer select-none py-3 text-sm font-medium text-sky-700 dark:text-sky-400">Hint</summary>
           <Markdown md={ex.hint} />
         </details>
       )}
       <details className="mt-1 font-sans">
-        <summary className="cursor-pointer select-none py-1 text-sm font-medium text-slate-600 dark:text-slate-300">Show a solution (try first!)</summary>
+        <summary className="cursor-pointer select-none py-3 text-sm font-medium text-slate-600 dark:text-slate-300">Show a solution (try first!)</summary>
         <CodeBlock code={ex.solution} lang={meta.lang} />
       </details>
     </aside>

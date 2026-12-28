@@ -160,7 +160,7 @@ export default function Lab({ onClose }: { onClose: () => void }) {
       </header>
       <p className="rounded-lg bg-sky-500/10 p-3 text-sm">
         {task.done(repo) && <strong className="tl-pop inline-block text-emerald-500">✓ Solved. </strong>}{task.goal}{' '}
-        <button className="underline" onClick={() => setHint(!hint)}>Hint</button>{hint && <span className="block text-slate-500">{task.hint}</span>}
+        <button type="button" aria-expanded={hint} className="px-2 py-3 underline" onClick={() => setHint(!hint)}>Hint</button>{hint && <span className="block text-slate-500">{task.hint}</span>}
       </p>
       {task.stages && <ul className="mt-2 text-sm">{task.stages.map(([label, ok]) => <li key={label + ok(repo)} className={ok(repo) ? 'tl-rise text-emerald-500' : ''}>{ok(repo) ? '✓' : '○'} {label}</li>)}</ul>}
       <details className="mt-1 text-xs text-slate-500"><summary className="min-h-[44px] cursor-pointer py-3">How real is this?</summary>Pretend Git in your browser: one repository, common commands only, no interactive rebase or stash. The runner knows only push, pull_request, workflow_dispatch (no inputs), branch, tag and path filters using * ** and !, needs, run steps (echo, cat, ls, npm test), checkout and setup-node, matrix, if, job outputs, artifacts, a simplified cache, reusable workflows and composite actions from this repository (one level, no outputs), secrets and contents permission (read only by default here; on GitHub the default is a setting), runs matrix jobs one after another, environment approval through the lab-only environment and approve commands, a short list of branch rules set with the lab-only protect command, and its error wording differs from GitHub. Nothing touches a real GitHub account.</details>
