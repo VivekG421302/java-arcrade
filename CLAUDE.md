@@ -61,6 +61,10 @@ Design: `docs/github-actions/course-design.md` (approved by the owner, with the 
 - **Designed but not built:** predict-then-run cards, run replay, job graph drawing, check badges and reflog ghosts on the tree, phone bottom tabs, concurrency, per-task copyable workflow.
 - Known simplifications (say so in the app): no interactive rebase or stash; `log --graph` is not drawn (the tree replaces it); one remote, `origin`; conflict hunks can be grouped slightly differently from real Git.
 
+## UI/UX pass (all courses), done
+
+Fixed: empty course parts, Start/Continue on course home, sidebar counts, code in titles, phone anti-pattern list, tap targets, tooltips over open menus and on touch, stale taglines. Checked in headless Chromium at 390 and 1440 wide, dark and light, 100% and 150% text. Not tested: real phones, Safari, running every lab step by hand. Keep: a course without a part shows `EmptyPart`, not an empty page.
+
 ## DevOps Mastery module (`src/courses/devops/`)
 
 Practical-zone animations (`dvx-*` classes at the end of index.css, each with a reduced-motion override): TopologyMap moves dots on live links, blinks broken ones and flashes a node whose badge changed. TerminalPane prints new output line by line. StepBar pops on a pass and shakes on a miss. FileZillaPane lights up a file that just arrived.
