@@ -1,5 +1,5 @@
 import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CircleCheck, Cloud, Coffee, Hammer, Lock, LockOpen, Pause, Play, Type, Workflow, type LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ReminderEngine, SiteFooter } from '../components/Layout'
 import { ProgressBar } from '../components/ui'
@@ -106,7 +106,8 @@ export default function Hub() {
   const [at, setAt] = useState(0)
   const [playing, setPlaying] = useState(true)
   const page = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null), tabs = useRef<HTMLDivElement>(null)
-  const touch = useRef(0)
+  const drag = useRef<number | null>(null)   // where the finger went down
+  const dragged = useRef(false)              // so that the end of a swipe is not also read as a tap
   const { user } = useAuth()
   const uid = user?.id ?? 'guest'
   const synced = useSynced(user?.id)
@@ -120,6 +121,24 @@ export default function Hub() {
     const row = tabs.current, el = row?.children[at] as HTMLElement | undefined
     if (row && el) row.scrollTo({ left: el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' })
   }, [at])
+  // swipe or drag the demo. The handlers sit on the box around the video AND the two half buttons that cover it.
+  const dragStart = (e: PointerEvent<HTMLDivElement>) => { if (e.isPrimary && e.button === 0) { drag.current = e.clientX; dragged.current = false } }
+  const dragMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (drag.current === null) return
+    const d = e.clientX - drag.current, frame = e.currentTarget.firstElementChild as HTMLElement
+    if (Math.abs(d) < 8) return
+    if (!dragged.current) { dragged.current = true; e.currentTarget.setPointerCapture(e.pointerId) }
+    frame.style.transition = 'none'
+    frame.style.translate = `${d * 0.6}px`
+  }
+  const dragEnd = (e: PointerEvent<HTMLDivElement>) => {
+    if (drag.current === null) return
+    const d = e.clientX - drag.current, frame = e.currentTarget.firstElementChild as HTMLElement
+    drag.current = null
+    frame.style.transition = still() ? 'none' : 'translate .3s ease'
+    frame.style.translate = ''
+    if (e.type === 'pointerup' && Math.abs(d) > 40) go(at + (d < 0 ? 1 : -1))
+  }
   const half = 'half group absolute inset-y-0 z-10 flex w-1/2 cursor-pointer items-center p-2 focus-visible:outline-offset-[-4px]'
   const arrow = 'grid h-[44px] w-[44px] place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/25 backdrop-blur transition duration-200 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 group-active:scale-90 [@media(hover:none)]:opacity-40'
   const navLink = 'inline-flex min-h-[44px] items-center rounded-full px-3 text-sm font-medium hover:text-sky-500'
@@ -159,9 +178,9 @@ export default function Hub() {
                 ))}
               </div>
               <div ref={stage} className="mt-3">
-                <div className="relative origin-top">
-                  <div className="relative aspect-[4/5] touch-pan-y overflow-hidden rounded-3xl shadow-[0_18px_44px_-18px_rgba(15,23,42,0.45)] dark:shadow-[0_18px_48px_-14px_rgba(0,0,0,0.85)] sm:aspect-[16/10] lg:aspect-[16/9]"
-                    onTouchStart={(e) => { touch.current = e.touches[0].clientX }} onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touch.current; if (Math.abs(d) > 40) go(at + (d < 0 ? 1 : -1)) }}>
+                <div className="relative origin-top touch-pan-y select-none" onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
+                  onClickCapture={(e) => { if (dragged.current) { e.preventDefault(); e.stopPropagation(); dragged.current = false } }}>
+                  <div className="relative aspect-[4/5] touch-pan-y overflow-hidden rounded-3xl shadow-[0_18px_44px_-18px_rgba(15,23,42,0.45)] dark:shadow-[0_18px_48px_-14px_rgba(0,0,0,0.85)] sm:aspect-[16/10] lg:aspect-[16/9]">
                     <Recordings items={films} at={at} playing={playing} onNext={() => go(at + 1)} />
                   </div>
                   <button type="button" onClick={() => go(at - 1)} aria-label="Previous demo" className={`${half} cur-prev left-0 justify-start`}><span className={arrow}><ChevronLeft size={22} aria-hidden /></span></button>
