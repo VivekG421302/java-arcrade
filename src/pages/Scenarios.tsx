@@ -18,7 +18,7 @@ export default function Scenarios() {
       {full.length + quick.length === 0 && <p role="status" className="mt-6 text-slate-500">No scenario matches “{text}”. Try a shorter word.</p>}
       {full.length > 0 && <h2 className="mt-8 text-xl font-semibold">Detailed triage walkthroughs</h2>}
       {full.map((s) => (
-        <Accordion key={s.n} title={`Scenario ${s.n}: ${s.title}`}>
+        <Accordion key={s.n} title={<span>Scenario {s.n}: <Inline md={s.title} /></span>}>
           <p className="font-sans font-semibold">{s.question}</p>
           <h3 className="mt-4 font-sans text-sm font-semibold uppercase tracking-wide text-slate-500">Detailed remediation & triage</h3>
           <Markdown md={s.answer} />
