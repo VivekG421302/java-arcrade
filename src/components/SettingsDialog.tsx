@@ -30,7 +30,7 @@ export function SwitchRow({ label, hint, on, onChange, disabled }: { label: stri
         {hint && <p className="text-xs text-slate-500">{hint}</p>}
       </div>
       <button type="button" role="switch" aria-checked={on} aria-labelledby={id} disabled={disabled} onClick={() => onChange(!on)}
-        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-40 ${on ? 'bg-sky-500' : 'bg-slate-300 dark:bg-white/20'}`}>
+        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] disabled:opacity-40 ${on ? 'bg-sky-500' : 'bg-slate-300 dark:bg-white/20'}`}>
         <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : ''}`} />
       </button>
     </div>
