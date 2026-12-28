@@ -12,6 +12,9 @@ export default function Landing() {
   const { statusOf, row, readPct } = useProgress()
   const { enabled } = useAuth()
   const ide = useIde()
+  const done = PHASES.filter((p) => statusOf(p.id) === 'completed').length
+  const next = PHASES.find((p) => statusOf(p.id) === 'in_progress')   // undefined once every test is passed
+  const started = done > 0 || (next != null && readPct(next) > 0)
   const parts = ([
     ['/questions', 'Question Bank', content.questions.length],
     ['/anti-patterns', 'Code Review Anti-Patterns', content.antiPatterns.length + content.antiMatrix.length],
@@ -23,7 +26,13 @@ export default function Landing() {
       <h1 className="text-3xl font-bold tracking-tight">{meta.title}</h1>
       <p className="mt-2 font-serif text-slate-500">{meta.tagline} Score 80% on each {unit.toLowerCase()} test to unlock the next.</p>
       {!enabled && <p className="mt-2 text-xs text-slate-400">Guest mode: progress is saved in this browser.</p>}
-      <ul className="badge-box mt-8 divide-y divide-slate-200/70 dark:divide-white/10">
+      {next && (
+        <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Link to={`/phase/${next.id}`} className="inline-flex min-h-[44px] items-center rounded-md bg-sky-600 px-5 font-medium text-white hover:bg-sky-500">{started ? 'Continue' : 'Start'} {unit} {next.id}</Link>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{done} of {PHASES.length} {unit.toLowerCase()} tests passed</p>
+        </div>
+      )}
+      <ul className="badge-box mt-6 divide-y divide-slate-200/70 dark:divide-white/10">
         {PHASES.map((p) => {
           const st = statusOf(p.id)
           const score = row(p.id)?.test_score
