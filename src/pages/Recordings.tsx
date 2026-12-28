@@ -14,30 +14,42 @@ const SAYS: Record<string, string> = {
 export const RECORDED = SAYS
 
 export function Recordings({ items, at, playing, onNext }: { items: { key: string; name: string }[]; at: number; playing: boolean; onNext: () => void }) {
-  const { key, name } = items[at]
   const [phone] = useState(() => window.matchMedia('(max-width: 639px)').matches)
-  const file = `/landing/demo-${key}${phone ? '-phone' : ''}`
+  const fileOf = (key: string) => `/landing/demo-${key}${phone ? '-phone' : ''}`
+  const { key, name } = items[at]
+  const next = fileOf(items[(at + 1) % items.length].key)
+  // the outgoing clip stays underneath, holding its last frame, while the new one fades in over it
+  const [takes, setTakes] = useState([{ file: fileOf(key), name, id: 0 }])
+  const top = takes[takes.length - 1]
+  if (top.file !== fileOf(key)) setTakes([top, { file: fileOf(key), name, id: top.id + 1 }])
   return (
     <div className="absolute inset-0 flex flex-col bg-[#07080b]">
-      <Take key={file} file={file} title={name} playing={playing} onDone={onNext} />
-      <p className="shrink-0 px-3 py-2 text-center text-sm font-semibold text-white sm:text-base">{SAYS[key]}</p>
+      <div className="relative min-h-0 flex-1">
+        {takes.map((t) => <Take key={t.id} file={t.file} title={t.name} playing={playing && t.id === top.id} onDone={t.id === top.id ? onNext : undefined} />)}
+      </div>
+      <p key={key} className="shrink-0 px-3 py-2 text-center text-sm font-semibold text-white motion-safe:animate-[fadeIn_.7s] sm:text-base">{SAYS[key]}</p>
+      {/* fetched ahead, so the next course can fade in at once */}
+      <video key={next} muted preload="auto" className="hidden" aria-hidden>
+        <source src={`${next}.mp4`} type="video/mp4" />
+        <source src={`${next}.webm`} type="video/webm" />
+      </video>
     </div>
   )
 }
 
-function Take({ file, title, playing, onDone }: { file: string; title: string; playing: boolean; onDone: () => void }) {
+function Take({ file, title, playing, onDone }: { file: string; title: string; playing: boolean; onDone?: () => void }) {
   const video = useRef<HTMLVideoElement>(null)
-  const [leaving, setLeaving] = useState(false)
+  const [ready, setReady] = useState(still)
   useEffect(() => {
     const v = video.current
     if (!v || still()) return
-    if (playing) void v.play().catch(() => undefined)   // a blocked autoplay just leaves the first frame
+    if (playing) void v.play().catch(() => setReady(true))   // a blocked autoplay just leaves the first frame
     else v.pause()
   }, [playing])
   return (
     <video ref={video} muted playsInline preload="auto" poster={`${file}.webp`} aria-label={`Recording of the ${title} course in use`}
-      onTimeUpdate={(e) => setLeaving(e.currentTarget.duration - e.currentTarget.currentTime < 0.5)} onEnded={onDone}
-      className={`min-h-0 w-full flex-1 object-contain transition-opacity duration-500 ${leaving ? 'opacity-0' : 'opacity-100'}`}>
+      onLoadedData={() => setReady(true)} onEnded={onDone}
+      className={`absolute inset-0 h-full w-full bg-[#07080b] object-contain transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${ready ? 'opacity-100' : 'opacity-0'}`}>
       <source src={`${file}.mp4`} type="video/mp4" />
       <source src={`${file}.webm`} type="video/webm" />
     </video>

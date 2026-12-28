@@ -9,21 +9,32 @@ FF = imageio_ffmpeg.get_ffmpeg_exe()
 # A pointer for the recording: headless browsers do not draw one.
 POINTER = """addEventListener('DOMContentLoaded', () => {
   const arrow = document.createElement('div')
-  arrow.innerHTML = '<svg width="30" height="36" viewBox="0 0 20 24"><path d="M2 1.5v18.2l4.6-4.3 3 7 3.4-1.5-3-6.8h6.4z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>'
-  arrow.style.cssText = 'position:fixed;left:-60px;top:0;z-index:2147483647;pointer-events:none;margin:-2px 0 0 -3px;filter:drop-shadow(0 3px 5px rgba(0,0,0,.5))'
+  arrow.innerHTML = '<svg width="19" height="27" viewBox="-1 -1 16 23"><path d="M0 0v17.5l4.2-3.9 2.9 6.8 3.1-1.3-2.9-6.6H13z" fill="#0b0d12" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg>'
+  arrow.style.cssText = 'position:fixed;left:-60px;top:0;z-index:2147483647;pointer-events:none;margin:-1px 0 0 -1px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))'
   document.body.appendChild(arrow)
   addEventListener('mousemove', e => { arrow.style.left = e.clientX + 'px'; arrow.style.top = e.clientY + 'px' }, true)
   addEventListener('mousedown', e => {
     const ring = document.createElement('div')
-    ring.style.cssText = `position:fixed;left:${e.clientX - 26}px;top:${e.clientY - 26}px;width:52px;height:52px;border-radius:50%;border:3px solid #38bdf8;z-index:2147483646;pointer-events:none`
+    ring.style.cssText = `position:fixed;left:${e.clientX - 18}px;top:${e.clientY - 18}px;width:36px;height:36px;border-radius:50%;border:1.5px solid rgba(255,255,255,.85);z-index:2147483646;pointer-events:none`
     document.body.appendChild(ring)
     ring.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.2)', opacity: 0 }], { duration: 600, easing: 'ease-out' }).onfinish = () => ring.remove()
   }, true)
 })"""
 
+AT = [0.0, 0.0]   # where the pointer is
+
+def glide(pg, x, y):
+    """Move like a hand does: ease in, ease out, on a slight arc."""
+    x0, y0 = AT; dist = ((x - x0) ** 2 + (y - y0) ** 2) ** 0.5
+    n = max(12, min(42, int(dist / 18)))
+    for i in range(1, n + 1):
+        t = i / n; e = t * t * t * (t * (6 * t - 15) + 10); arc = 4 * e * (1 - e) * min(36, dist * 0.06)
+        pg.mouse.move(x0 + (x - x0) * e, y0 + (y - y0) * e - arc); pg.wait_for_timeout(12)
+    AT[:] = [x, y]
+
 def click(pg, target, wait=900):
     el = target.first; el.scroll_into_view_if_needed(); b = el.bounding_box()
-    pg.mouse.move(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2, steps=28); pg.wait_for_timeout(250)
+    glide(pg, b['x'] + b['width'] / 2, b['y'] + b['height'] / 2); pg.wait_for_timeout(250)
     pg.mouse.down(); pg.wait_for_timeout(110); pg.mouse.up(); pg.wait_for_timeout(wait)
 
 def button(pg, name, wait=900):
@@ -83,9 +94,16 @@ def mulesoft(pg):
 def devops(pg):
     if pg.viewport_size['width'] < 640: click(pg, pg.locator('button[aria-label^="Switch to the practi"]:visible'), 1500)
     click(pg, pg.locator('input:visible').last, 200)
-    for line in ('ls', 'mvn clean package'):
-        pg.keyboard.type(line, delay=80); pg.keyboard.press('Enter'); pg.wait_for_timeout(2500)
-    click(pg, pg.locator('button:visible', has_text='FileZilla'), 2500)
+    pg.keyboard.type('mvn clean package', delay=75); pg.keyboard.press('Enter'); pg.wait_for_timeout(2300)
+    # the live map of the server
+    view = pg.locator('button[aria-label="Show View"]:visible')
+    if view.count(): click(pg, view, 3200)
+    click(pg, pg.locator('button:visible', has_text='FileZilla'), 1800)
+    # no Quickconnect: at this lab step the server still refuses the connection
+    target = pg.get_by_text('target', exact=True).locator('visible=true')
+    click(pg, target, 150); target.first.dblclick(); pg.wait_for_timeout(700)
+    click(pg, pg.get_by_text('shop-app-1.0.0.jar', exact=True).locator('visible=true'), 500)
+    pg.wait_for_timeout(1800)
 
 DEMOS = {'java': ('/course/java', 'java', True, java), 'rust': ('/course/rust', 'rust', True, rust),
          'python': ('/course/python', 'python', True, python), 'postgres': ('/course/postgres', 'postgres', True, postgres),
@@ -106,10 +124,11 @@ with sync_playwright() as p:
         c.add_init_script(f"localStorage.setItem('theme','dark');localStorage.setItem('ui:course','\"{course}\"');localStorage.setItem('ide:open','{str(ide).lower()}');localStorage.setItem('ide:hidden','{str(ide and PHONE).lower()}')")
         c.add_init_script(POINTER)
         t0 = time.time(); pg = c.new_page(); pg.goto('http://localhost:4173' + path); pg.wait_for_timeout(3000)
-        pg.mouse.move(size['width'] * 0.6, size['height'] * 0.6); pg.wait_for_timeout(100)   # the pointer is there from the first frame
+        pg.mouse.move(size['width'] * 0.6, size['height'] * 0.6); AT[:] = [size['width'] * 0.6, size['height'] * 0.6]; pg.wait_for_timeout(100)   # the pointer is there from the first frame
         skip = time.time() - t0 - 0.4
         try:
             act(pg)
+            glide(pg, size['width'] * 0.6, size['height'] * 0.6); pg.wait_for_timeout(500)   # ends where the next clip starts
         except Exception as e:
             print(key, 'FAILED', str(e).split('\n')[0])
         pg.screenshot(path=f'/tmp/end-{key}{"-phone" if PHONE else ""}.png')
