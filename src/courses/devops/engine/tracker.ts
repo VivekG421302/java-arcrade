@@ -139,6 +139,19 @@ export class Tracker {
     return { score, correct, passed: score >= q.passMark }
   }
 
+  /**
+   * Goes with "Reset simulator": the machines are blank again, so the labs start over too. Without this the panel asks
+   * for a step that needs software the reset server no longer has. What the learner has earned stays.
+   */
+  restartLabs() {
+    const { imagineRead, quiz, stageComplete } = this.p
+    this.p = { ...fresh(), imagineRead, quiz, stageComplete, focus: { kind: 'lab', id: this.stage.labs[0].id } }
+    this.feedback = null
+    this.log = []
+    this.autoAdvance()
+    this.commit()
+  }
+
   resetProgress() {
     this.p = fresh()
     this.p.focus = { kind: 'lab', id: this.stage.labs[0].id }

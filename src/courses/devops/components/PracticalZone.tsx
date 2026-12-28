@@ -102,7 +102,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
   const footer = (
     <div className={`flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400 ${grid ? '' : 'border-t border-slate-200 dark:border-white/10'}`}>
       <span className={compact ? 'sr-only' : ''}>Runs entirely in your browser. Nothing is sent to a server.</span>
-      <button type="button" onClick={() => { if (window.confirm('Reset the simulated laptop and server to their starting state? Your lab progress is kept.')) { sim.reset(); tracker.focus(tracker.p.focus ?? { kind: 'lab', id: tracker.stage.labs[0].id }) } }} className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded px-2 hover:bg-slate-200 dark:hover:bg-white/10"><RotateCcw size={13} aria-hidden />Reset simulator</button>
+      <button type="button" onClick={() => { if (window.confirm('Reset the laptop and server, and start this stage’s labs again from the first step? Your quiz result and completed-stage mark are kept.')) { sim.reset(); tracker.restartLabs() } }} className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded px-2 hover:bg-slate-200 dark:hover:bg-white/10"><RotateCcw size={13} aria-hidden />Reset simulator</button>
     </div>
   )
 

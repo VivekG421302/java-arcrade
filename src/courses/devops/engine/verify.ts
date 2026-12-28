@@ -1732,5 +1732,14 @@ ok(tr2.isComplete() && tr2.p.stageComplete, 'stage 2 complete', () => JSON.strin
   devopsAccess.unlockAll = false
 }
 
+// ---------- Reset simulator starts the labs over but keeps what was earned
+{
+  const earned = { quiz: { ...tr.p.quiz }, stageComplete: tr.p.stageComplete }
+  sim.reset(); tr.restartLabs()
+  const c = tr.current()
+  ok(c?.ref.id === STAGE_1.labs[0].id && c.index === 0 && !STAGE_1.labs.some((l) => tr.labDone(l.id)), 'reset returns to the first step of the first lab')
+  ok(tr.p.quiz.passed === earned.quiz.passed && tr.p.stageComplete === earned.stageComplete, 'reset keeps the quiz result and completed-stage mark')
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `All ${checks} checks passed ✓`)
 if (failures) throw new Error(`${failures} verification check(s) failed`)
