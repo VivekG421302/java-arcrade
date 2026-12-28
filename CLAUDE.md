@@ -65,6 +65,10 @@ Design: `docs/github-actions/course-design.md` (approved by the owner, with the 
 
 Fixed: empty course parts, Start/Continue on course home, sidebar counts, code in titles, phone anti-pattern list, tap targets, tooltips over open menus and on touch, stale taglines. Checked in headless Chromium at 390 and 1440 wide, dark and light, 100% and 150% text. Not tested: real phones, Safari, running every lab step by hand. Keep: a course without a part shows `EmptyPart`, not an empty page.
 
+## Never a blank page
+
+Every `lazy()` component sits inside `components/ErrorBoundary` (plus one around the whole app in `main.tsx`). A failed code download reloads once (not again within 30 s), then shows a message with Reload. Keep it that way when adding lazy pages or panels.
+
 ## DevOps Mastery module (`src/courses/devops/`)
 
 - **View map replays changes once** (`TopologyMap.tsx`, `useReplay`): it shows the last seen picture (saved in `devops:v1:seen:stage-N`), holds it 700 ms once on screen, then animates the difference (draw, snap, retract, pop, shake, ripple) and lists it above the map. Reopening or reloading shows it still. Keep new node or line states going through `shown`, not straight from the world.

@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import ErrorBoundary from './components/ErrorBoundary'
 import Layout from './components/Layout'
 import Workspace from './components/Workspace'
 import MuleLabEntry from './courses/mulesoft/Entry'   // static for the same reason as DevOps: it owns the Suspense + error boundary of its lazy chunk
@@ -28,7 +29,7 @@ export default function App() {
         {/* the Mule Lab is a full-screen workspace for the MuleSoft course (no CourseId, so progress data is untouched) */}
         <Route path="lab" element={<MuleLabEntry />} />
         {/* the start page has its own header, so it needs its own Suspense (Layout's does not reach it) */}
-        <Route index element={<Suspense fallback={<p className="p-8 text-slate-500" role="status">Loading…</p>}><Hub /></Suspense>} />
+        <Route index element={<ErrorBoundary><Suspense fallback={<p className="p-8 text-slate-500" role="status">Loading…</p>}><Hub /></Suspense></ErrorBoundary>} />
         <Route element={<Layout />}>
           <Route path="course/:id" element={<CourseHome />} />
           <Route path="phase/:id" element={<PhaseView />} />

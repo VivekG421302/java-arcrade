@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
+import ErrorBoundary from './components/ErrorBoundary'
 import { AuthProvider } from './hooks/useAuth'
 import { ProgressProvider } from './hooks/useProgress'
 import { IdeProvider } from './hooks/useIde'
@@ -19,6 +20,8 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
+    {/* last resort: anything not caught closer to the page lands here instead of on a blank screen */}
+    <ErrorBoundary>
     <BrowserRouter>
       <DisplayProvider>
       <CourseProvider>
@@ -32,5 +35,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       </CourseProvider>
       </DisplayProvider>
     </BrowserRouter>
+    </ErrorBoundary>
   </React.StrictMode>
 )

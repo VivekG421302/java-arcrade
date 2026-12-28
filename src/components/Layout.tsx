@@ -1,3 +1,4 @@
+import ErrorBoundary from './ErrorBoundary'
 import { CheckCircle2, ChevronDown, ChevronRight, Coffee, Flame, House, ListTree, Lock, LogIn, LogOut, Menu, RefreshCw, SlidersHorizontal, SquareTerminal, X } from 'lucide-react'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -121,7 +122,7 @@ function TopBar({ onMenu, menuOpen, onToc, tocAvailable }: { onMenu: () => void;
           )} />
       )}
       {modal && <AuthModal onClose={() => setModal(false)} />}
-      {print && <Suspense fallback={null}><PrintCourse onClose={() => setPrint(false)} /></Suspense>}
+      {print && <ErrorBoundary onClose={() => setPrint(false)}><Suspense fallback={null}><PrintCourse onClose={() => setPrint(false)} /></Suspense></ErrorBoundary>}
     </header>
   )
 }
@@ -339,7 +340,7 @@ export default function Layout() {
           <main className={`pb-10 pt-4 ${ide.open ? 'px-5' : 'px-5 md:px-10'}`}>
             <div className="mx-auto max-w-[760px]">
               {/* only the page area shows a loading state; the top bar and sidebar never get swapped out */}
-              <Suspense fallback={<p className="py-8 text-slate-500" role="status">Loading…</p>}><Outlet /></Suspense>
+              <ErrorBoundary resetKey={pathname}><Suspense fallback={<p className="py-8 text-slate-500" role="status">Loading…</p>}><Outlet /></Suspense></ErrorBoundary>
             </div>
           </main>
           <SiteFooter className={ide.open ? 'px-5' : 'px-5 md:px-10'} />

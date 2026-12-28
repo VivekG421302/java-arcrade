@@ -31,7 +31,7 @@ export default function StepBar() {
             <div className="mt-2 rounded-md bg-slate-900 text-slate-100 ring-1 ring-white/10">
               <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-slate-300">
                 <span className="truncate font-mono">{cur.step.snippet.title}</span>
-                <button type="button" onClick={() => { void navigator.clipboard?.writeText(cur.step.snippet!.text); setCopied(key) }} className="inline-flex min-h-[32px] items-center gap-1 rounded px-2 font-medium hover:bg-white/10"><Clipboard size={13} aria-hidden />{copied === key ? 'Copied' : 'Copy'}</button>
+                <button type="button" onClick={() => { void navigator.clipboard?.writeText(cur.step.snippet!.text).catch(() => undefined); setCopied(key) }} className="inline-flex min-h-[32px] items-center gap-1 rounded px-2 font-medium hover:bg-white/10"><Clipboard size={13} aria-hidden />{copied === key ? 'Copied' : 'Copy'}</button>
               </div>
               <pre className="max-h-40 overflow-auto px-2 pb-2 font-mono text-[11.5px] leading-snug">{cur.step.snippet.text}</pre>
             </div>

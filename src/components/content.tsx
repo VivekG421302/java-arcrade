@@ -43,7 +43,7 @@ export function CodeBlock({ code, lang = 'text', accent }: { code: string; lang?
         <span>{lang}</span>
         <button type="button" aria-label="Copy code to clipboard" data-tip="Copy code" data-tip-end=""
           className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded px-3 hover:bg-white/10 md:min-h-[32px]"
-          onClick={() => { navigator.clipboard?.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>
+          onClick={() => { navigator.clipboard?.writeText(code).catch(() => undefined); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>
           {copied ? <><Check size={14} aria-hidden /> Copied</> : <><Copy size={14} aria-hidden /> Copy</>}
         </button>
       </div>

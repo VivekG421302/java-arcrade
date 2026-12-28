@@ -18,7 +18,7 @@ self.addEventListener('fetch', (e) => {
   if (req.headers.has('range')) return      // videos: let the browser fetch parts itself
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then((r) => { const c = r.clone(); caches.open(CACHE).then((x) => x.put('/', c)); return r }).catch(() => caches.match('/')))
+    e.respondWith(fetch(req).then((r) => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then((x) => x.put('/', c)) } return r }).catch(() => caches.match('/')))
     return
   }
   e.respondWith(

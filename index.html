@@ -13,7 +13,12 @@
     <title>Java Mastery Platform</title>
   </head>
   <body class="bg-white text-slate-900 dark:bg-[#0f1115] dark:text-slate-200">
-    <div id="root"></div>
+    <div id="root">
+      <!-- shown until the app starts, so a slow connection is never a blank screen; React replaces it -->
+      <style>@keyframes boot-late { to { visibility: visible } }</style>
+      <p style="padding:2rem;font:16px system-ui">Loading…</p>
+      <p style="padding:0 2rem;font:16px system-ui;visibility:hidden;animation:boot-late 0s 8s forwards">Taking too long? <a href="" style="text-decoration:underline">Reload the page</a></p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

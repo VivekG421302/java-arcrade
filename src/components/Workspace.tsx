@@ -1,3 +1,4 @@
+import ErrorBoundary from './ErrorBoundary'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject, Suspense, lazy } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -115,7 +116,7 @@ export default function Workspace({ children }: { children: ReactNode }) {
         )}
       </motion.div>
 
-      <AnimatePresence>{open && (course === 'gha' ? <LabPanel key="lab" narrow={narrow} /> : <IdePanel key="ide" narrow={narrow} />)}</AnimatePresence>
+      <ErrorBoundary resetKey={String(open)}><AnimatePresence>{open && (course === 'gha' ? <LabPanel key="lab" narrow={narrow} /> : <IdePanel key="ide" narrow={narrow} />)}</AnimatePresence></ErrorBoundary>
     </motion.div>
   )
 }
@@ -128,7 +129,7 @@ function LabPanel({ narrow }: { narrow: boolean }) {
       aria-label="Timeline lab" initial={{ opacity: 0, x: 90 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 90 }} transition={spring}
       className={`relative min-w-0 flex-1 flex-col overflow-hidden rounded-[28px] bg-slate-100 p-2 text-slate-700 shadow-2xl ring-1 ring-slate-300/70 dark:bg-[#181b22] dark:text-slate-200 dark:ring-white/15 ${!narrow || hidden ? 'flex' : 'hidden'}`}
     >
-      <Suspense fallback={<p className="p-4 text-sm">Loading…</p>}><TimelineLab onClose={close} /></Suspense>
+      <ErrorBoundary onClose={close}><Suspense fallback={<p className="p-4 text-sm">Loading…</p>}><TimelineLab onClose={close} /></Suspense></ErrorBoundary>
     </motion.section>
   )
 }
