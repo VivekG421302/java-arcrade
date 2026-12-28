@@ -38,7 +38,7 @@ export default function Hub() {
         })}
       </ol>
       <p className="mt-8 text-sm text-slate-500 dark:text-slate-400">Progress and the practice servers are saved in this browser only.{' '}
-        <button type="button" className="text-sky-600 underline underline-offset-2 hover:text-sky-500 dark:text-sky-400" onClick={() => { if (window.confirm('Erase all DevOps lab progress and reset the practice servers?')) resetAllDevops() }}>Reset DevOps progress</button>
+        <button type="button" className="inline-flex min-h-[44px] items-center text-sky-600 underline underline-offset-2 hover:text-sky-500 dark:text-sky-400" onClick={() => { if (window.confirm('Erase all DevOps lab progress and reset the practice servers?')) resetAllDevops() }}>Reset DevOps progress</button>
       </p>
     </main>
   )
