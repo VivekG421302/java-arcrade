@@ -70,6 +70,8 @@ code[class*='language-'], pre code { background: none; }
 [data-tip][data-tip-end]::after { left: auto; right: 0; transform: none; }
 @media (hover: hover) { [data-tip]:hover::after { opacity: 1; transition-delay: 0.25s; } }
 [data-tip]:focus-visible::after, [data-tip][data-tip-open]::after { opacity: 1; }
+/* an open menu or panel must not be covered by the tooltip of the button that opened it */
+[data-tip][aria-expanded='true']::after { opacity: 0 !important; }
 .dark [data-tip]::after { background: #e2e8f0; color: #0f172a; }
 
 .no-scrollbar { scrollbar-width: none; }
