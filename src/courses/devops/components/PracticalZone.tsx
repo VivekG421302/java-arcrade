@@ -71,6 +71,8 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
   useEffect(() => { if (hintVisible) setSeenFb(fbAt) }, [hintVisible, fbAt])
   const hintDot = !hintVisible && fbAt !== undefined && fbAt !== seenFb
 
+  // the map reports a change nobody has looked at yet: the View button and tab light up until it is seen
+  const [unseen, setUnseen] = useState('')
   // header icons: show that tab of the strip; pressing the one already showing collapses the strip
   const toggle = (which: 'view' | 'hint') => {
     if (!showTerm) { setTab('term'); setStripTab(which); setStripOpen(true) }
@@ -85,17 +87,18 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
       <Icon size={16} aria-hidden /><span className={tab === id || !compact ? 'truncate' : 'hidden'}>{text}</span>
     </button>
   )
-  const toggleBtn = (which: 'view' | 'hint', Icon: LucideIcon, text: string, tip: string, on: boolean, dot = false) => (
-    <button key={which} type="button" aria-pressed={on} aria-label={on ? `Hide ${text}` : `Show ${text}`} data-tip={tip} data-tip-end={which === 'hint' && !trail ? '' : undefined} onClick={() => toggle(which)} className={iconTab(on)}>
+  const toggleBtn = (which: 'view' | 'hint', Icon: LucideIcon, text: string, tip: string, on: boolean, dot = false, news = '') => (
+    <button key={which} type="button" aria-pressed={on} aria-label={news ? `Show ${text}: something changed` : on ? `Hide ${text}` : `Show ${text}`} data-tip={tip} data-tip-end={which === 'hint' && !trail ? '' : undefined} onClick={() => toggle(which)} className={`${iconTab(on)} ${news ? '!ring-2 !ring-amber-400 !text-amber-600 dark:!text-amber-300' : ''}`}>
       <Icon size={18} aria-hidden />
-      {dot && <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-50 dark:ring-[#0f1115]" aria-label="New feedback" />}
+      {news && <span key={news} aria-hidden className="dvc-attn pointer-events-none absolute inset-0 rounded-lg" />}
+      {(dot || news) && <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-50 dark:ring-[#0f1115]" aria-label={news ? undefined : 'New feedback'} />}
     </button>
   )
 
   const stripTabBtn = (id: 'view' | 'hint', Icon: LucideIcon, text: string, dot = false) => (
     <button key={id} role="tab" type="button" aria-selected={stripTab === id} aria-controls={`zone-panel-${id}`} onClick={() => setStripTab(id)} className={`relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium ${stripTab === id ? 'bg-white text-slate-900 shadow-sm dark:bg-[#2a2f3b] dark:text-white' : 'text-slate-600 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:bg-white/10'}`}>
       <Icon size={14} aria-hidden />{text}
-      {dot && stripTab !== id && <span className="h-2 w-2 rounded-full bg-amber-400" aria-label="New feedback" />}
+      {dot && stripTab !== id && <span className="h-2 w-2 rounded-full bg-amber-400" aria-label={id === 'view' ? 'Something changed' : 'New feedback'} />}
     </button>
   )
 
@@ -117,7 +120,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
             <>
               <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold">Stage {def.stage.number}: practice server</h2>
               <div className="flex shrink-0 items-center gap-2">
-                {toggleBtn('view', Eye, 'View', 'View: live map of the server', viewVisible)}
+                {toggleBtn('view', Eye, 'View', 'View: live map of the server', viewVisible, false, unseen)}
                 {toggleBtn('hint', Lightbulb, 'Hint', 'Hint: what to do now', hintVisible, hintDot)}
               </div>
             </>
@@ -127,7 +130,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
               {tabBtn('ftp', FolderSync, 'FileZilla', 'FileZilla: send files to the server')}
               {tabBtn('term', SquareTerminal, 'Terminal', 'Terminal zone: terminals, view and hint')}
               <span className="flex-1" />
-              {toggleBtn('view', Eye, 'View', 'View: live map of the server', viewVisible)}
+              {toggleBtn('view', Eye, 'View', 'View: live map of the server', viewVisible, false, unseen)}
               {toggleBtn('hint', Lightbulb, 'Hint', 'Hint: what to do now', hintVisible, hintDot)}
             </div>
           )}
@@ -139,7 +142,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
         <div key="term" ref={termRef} id="zone-panel-term" role={grid ? undefined : 'tabpanel'} aria-labelledby={grid ? undefined : 'zone-tab-term'} className={zoneCls(showTerm)}>
           <div key="strip" style={{ height: stripH }} className={`${stripOpen ? 'flex' : 'hidden'} max-h-[55dvh] max-md:max-h-[34dvh] min-h-[96px] [@media(max-height:520px)]:max-h-[38dvh] shrink-0 flex-col`}>
             <div role="tablist" aria-label="View and hint" className="flex h-10 [@media(pointer:coarse)]:h-auto shrink-0 items-center gap-1 bg-slate-200/60 px-2 dark:bg-white/5">
-              {stripTabBtn('view', Eye, 'View')}
+              {stripTabBtn('view', Eye, 'View', !!unseen)}
               {stripTabBtn('hint', Lightbulb, 'Hint', hintDot)}
               <span className="flex-1" />
               <button type="button" onClick={() => setStripOpen(false)} aria-label="Collapse view and hint" data-tip="Collapse" data-tip-end="" className="grid h-8 w-8 place-items-center rounded hover:bg-slate-300/70 dark:hover:bg-white/10"><X size={14} aria-hidden /></button>
@@ -147,7 +150,7 @@ export default function PracticalZone({ layout, visible, lead, trail }: { layout
             {/* both stay mounted so the map and the hint keep their state while the other one is in front */}
             <div className="min-h-0 flex-1 overflow-auto">
               <div id="zone-panel-view" role="tabpanel" aria-label="View" className={stripTab === 'view' ? 'dvx-panel' : 'hidden'}>
-                <div><TopologyMap key={def.stage.number} seenKey={`devops:v1:seen:stage-${def.stage.number}`} world={sim.world} nodes={def.spec.topology.nodes} /></div>
+                <div><TopologyMap key={def.stage.number} seenKey={`devops:v1:seen:stage-${def.stage.number}`} world={sim.world} nodes={def.spec.topology.nodes} onUnseen={setUnseen} /></div>
               </div>
               <div id="zone-panel-hint" role="tabpanel" aria-label="Hint" className={stripTab === 'hint' ? 'dvx-panel' : 'hidden'}><StepBar /></div>
             </div>

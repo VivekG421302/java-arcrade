@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Boxes, Check, Cloud, Cog, Container, Database, DoorOpen, Ellipsis, Globe, Laptop, Network, Package, Server, ShipWheel, Split, Workflow, X, Zap, AppWindow, type LucideIcon } from 'lucide-react'
 import { BADGE_META, ciEdgeState, k8sEdgeState, cloudEdgeState, deriveBadges, dockerEdgeState, upstreamBroken } from '../engine/badges'
+import NodeFx, { familyOf, type Motion } from './NodeFx'
 import { usePersisted } from '../../../hooks/usePersisted'
 import { listensOn } from '../engine/nginx'
 import { appProc, pgAccepting, ufwBlocks, type World } from '../engine/world'
@@ -117,7 +118,7 @@ function edgeState(w: World, from: string, to: string): Edge {
 
 /** What the map shows: every badge and every line. */
 type Snap = { n: Record<string, HealthBadge>; e: Record<string, Edge> }
-type Play = { id: number; n: Record<string, HealthBadge>; e: Record<string, Edge> }   // only what changed, with what it was before
+type Play = { id: number; n: Record<string, HealthBadge>; e: Record<string, Edge>; intro?: boolean }   // only what changed, with what it was before; intro: the very first look, machines power on
 
 const HOLD = 700, PLAY = 2400   // ms: the old picture is held so the eye can register it, then the change plays
 
@@ -126,6 +127,8 @@ const HOLD = 700, PLAY = 2400   // ms: the old picture is held so the eye can re
  * for a moment, then switches and plays the difference, once. The last seen picture is saved, so a reload does not replay it.
  */
 function useReplay(root: React.RefObject<HTMLDivElement | null>, key: string, now: Snap) {
+  const [first] = useState(() => { try { return localStorage.getItem(key) === null } catch { return false } })
+  const intro = useRef(first)
   const [seen, setSeen] = usePersisted<Snap>(key, now)
   const [onScreen, setOnScreen] = useState(false)
   const [play, setPlay] = useState<Play | null>(null)
@@ -144,13 +147,14 @@ function useReplay(root: React.RefObject<HTMLDivElement | null>, key: string, no
   }, [root])
   useEffect(() => {
     if (!onScreen) { setPlay(null); setRecap(null); return undefined }
-    if (nowSig === seenSig) return undefined
+    if (nowSig === seenSig && !intro.current) return undefined
     const t = window.setTimeout(() => {
       const next = latest.current
       const diff = <T extends string>(a: Record<string, T>, b: Record<string, T>) => Object.fromEntries(Object.keys(b).filter((k) => a[k] && a[k] !== b[k]).map((k) => [k, a[k]]))
-      const p: Play = { id: ++count.current, n: diff(seen.n, next.n), e: diff(seen.e, next.e) }
+      const p: Play = { id: ++count.current, n: diff(seen.n, next.n), e: diff(seen.e, next.e), intro: intro.current }
+      intro.current = false
       setPlay(p)
-      setRecap(p)
+      if (Object.keys(p.n).length + Object.keys(p.e).length) setRecap(p)
       setSeen(next)
     }, HOLD)
     return () => window.clearTimeout(t)
@@ -160,7 +164,7 @@ function useReplay(root: React.RefObject<HTMLDivElement | null>, key: string, no
     const t = window.setTimeout(() => setPlay(null), PLAY)
     return () => window.clearTimeout(t)
   }, [play])
-  return { shown: seen, play, recap, pending: nowSig !== seenSig }
+  return { shown: seen, play, recap, pending: nowSig !== seenSig, unseen: !onScreen && nowSig !== seenSig ? nowSig : '' }
 }
 
 /** The motion for one line that just changed: it draws itself in, snaps apart, or pulls back. */
@@ -193,15 +197,18 @@ function WireChange({ from, to, x1, y1, x2, y2 }: { from: Edge; to: Edge; x1: nu
 const WIRE_WORD: Record<Edge, string> = { live: 'connected', broken: 'broken', idle: 'switched off' }
 
 /** The "live visual topology map" (spec 0.3): every badge below is derived from the simulated server state, never hard-coded. */
-export default function TopologyMap({ world, nodes, seenKey }: { world: World; nodes: TopologyNode[]; seenKey: string }) {
+export default function TopologyMap({ world, nodes, seenKey, onUnseen }: { world: World; nodes: TopologyNode[]; seenKey: string; onUnseen: (change: string) => void }) {
   const badges = deriveBadges(world)
   const badgeOf = (id: string): HealthBadge => (badges as Record<string, HealthBadge>)[id] ?? 'PENDING'
   const root = useRef<HTMLDivElement>(null)
   const { W, H, fit, at } = layout(nodes)
-  const { shown, play, recap, pending } = useReplay(root, seenKey, {
+  const { shown, play, recap, pending, unseen } = useReplay(root, seenKey, {
     n: Object.fromEntries(nodes.map((n) => [n.id, badgeOf(n.id)])),
     e: Object.fromEntries(nodes.flatMap((n) => n.edges.map((e) => [`${n.id}>${e.to}`, edgeState(world, n.id, e.to)]))),
   })
+  useEffect(() => { onUnseen(unseen) }, [unseen, onUnseen])
+  // machines at either end of a line that just came up
+  const woken = new Set(Object.keys(play?.e ?? {}).filter((k) => shown.e[k] === 'live').flatMap((k) => k.split('>')))
   const name = (id: string) => nodes.find((n) => n.id === id)?.name ?? id
   const changes = recap ? [
     ...Object.entries(recap.n).map(([id, was]) => ({ key: id, what: name(id), text: `${BADGE_META[was].label} → ${BADGE_META[shown.n[id]].label}`, tone: BADGE_META[shown.n[id]].tone as Tone })),
@@ -254,16 +261,19 @@ export default function TopologyMap({ world, nodes, seenKey }: { world: World; n
         {nodes.map((n) => {
           const b = shown.n[n.id] ?? badgeOf(n.id), m = BADGE_META[b]
           const moved = !!play?.n[n.id]
+          const motion: Motion | null = moved ? (m.tone === 'ok' ? 'start' : m.tone === 'bad' ? 'fail' : 'stop') : play?.intro && m.tone === 'ok' ? 'start' : woken.has(n.id) && m.tone === 'ok' ? 'wake' : null
+          const family = familyOf(iconFor(n))
           const [cx, cy] = at(n)
           const { title, detail } = caption(n.name)
           const Icon = iconFor(n), Mark = mark[m.tone].Icon
           const under = cy + HALF + 15
           return (
-            <g key={moved ? `${n.id}:${play!.id}` : n.id} className={moved ? `dvc-node dvc-node-${m.tone}` : undefined}>
+            <g key={motion ? `${n.id}:${play!.id}` : n.id} className={motion ? `dvc-m-${motion} dvc-f-${family} ${moved ? `dvc-node dvc-node-${m.tone}` : ''}` : undefined}>
               <title>{`${n.name}: ${m.label}`}</title>
               <rect x={cx - HALF} y={cy - HALF} width={TILE} height={TILE} rx="14" strokeWidth="1.5" className={`dvc-tile ${tile[m.tone]}`} />
               {moved && [0, 1].map((i) => <rect key={i} aria-hidden x={cx - HALF} y={cy - HALF} width={TILE} height={TILE} rx="14" fill="none" strokeWidth="3" className={`dvc-ripple ${ripple[m.tone]}`} style={{ animationDelay: `${i * 0.35}s` }} />)}
-              <Icon x={cx - 15} y={cy - 15} width={30} height={30} strokeWidth={1.6} aria-hidden className={iconTone[m.tone]} />
+              <g className="dvc-icon"><Icon x={cx - 15} y={cy - 15} width={30} height={30} strokeWidth={1.6} aria-hidden className={iconTone[m.tone]} /></g>
+              {motion && <NodeFx family={family} motion={motion} x={cx} y={cy} />}
               <circle cx={cx + HALF - 3} cy={cy - HALF + 3} r="8.5" strokeWidth="2" className={`stroke-white dark:stroke-[#181b22] ${mark[m.tone].dot}`} />
               <Mark x={cx + HALF - 8.5} y={cy - HALF - 2.5} width={11} height={11} strokeWidth={3.5} aria-hidden className="text-white" />
               <text textAnchor="middle" fontSize="12" fontWeight="600" className="fill-slate-800 dark:fill-slate-100">

@@ -345,9 +345,55 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 @keyframes dvc-appear { from { opacity: 0; } }
 @keyframes dvc-retract { to { stroke-dashoffset: 1; visibility: hidden; } }
 @keyframes dvc-burst { 0%, 30% { opacity: 0; transform: scale(0.2); } 45% { opacity: 1; transform: scale(1.4); } 55%, 80% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+/* each kind of machine starts, fails and stops in its own way (NodeFx.tsx draws the extras) */
+.dvc-icon { transform-box: fill-box; transform-origin: center; }
+.dvc-m-start .dvc-icon, .dvc-m-wake .dvc-icon { animation: dvc-on 0.8s ease-out; }
+.dvc-m-start.dvc-f-box .dvc-icon { animation: dvc-drop 0.9s cubic-bezier(0.5, 0, 0.7, 1); }
+.dvc-m-start.dvc-f-gear .dvc-icon, .dvc-m-wake.dvc-f-gear .dvc-icon { animation: dvc-turn 1.6s ease-in-out; }
+.dvc-m-start.dvc-f-globe .dvc-icon, .dvc-m-wake.dvc-f-globe .dvc-icon { animation: dvc-flip 1.2s ease-in-out; }
+.dvc-m-start.dvc-f-cloud .dvc-icon { animation: dvc-float 1.6s ease-in-out; }
+.dvc-m-start.dvc-f-spark .dvc-icon { animation: dvc-on 0.25s ease-out 4; }
+.dvc-m-fail .dvc-icon { animation: dvc-flicker 1.4s steps(1, end); }
+.dvc-m-fail.dvc-f-box .dvc-icon { animation: dvc-tip 1.4s ease-in; }
+.dvc-m-fail.dvc-f-gear .dvc-icon { animation: dvc-jam 1.2s ease-in-out; }
+.dvc-m-stop .dvc-icon { animation: dvc-off 1.2s ease-in; }
+.dvc-scan { animation: dvc-scan 0.9s linear 2 both; }
+.dvc-led { opacity: 0; animation: dvc-blink 0.6s ease-in-out 3; }
+.dvc-spinner { stroke-dasharray: 0.3 0.7; opacity: 0; animation: dvc-spinner 1.6s ease-in-out; }
+.dvc-ping { transform-box: fill-box; transform-origin: center; opacity: 0; animation: dvc-ripple 1s ease-out 2; }
+.dvc-run { opacity: 0; animation: dvc-run 0.9s linear 2; }
+.dvc-fan { opacity: 0; animation: dvc-fan 0.8s ease-in 2; }
+.dvc-rise { opacity: 0; animation: dvc-rise 0.8s ease-out 2; }
+.dvc-dust { opacity: 0; animation: dvc-dust 0.5s ease-out 0.55s; }
+.dvc-flash { opacity: 0; animation: dvc-blink 0.35s ease-out 3; }
+.dvc-smoke { opacity: 0; transform-box: fill-box; transform-origin: center; animation: dvc-smoke 1.3s ease-out; }
+.dvc-crack { stroke-dasharray: 1 1; animation: dvc-draw 0.5s ease-in 0.2s both; }
+.dvc-zap { opacity: 0; animation: dvc-blink 0.3s steps(2, end) 0.1s 4; }
+.dvc-zzz { opacity: 0; animation: dvc-zzz 1.4s ease-out; }
+@keyframes dvc-on { from { opacity: 0.15; transform: scale(0.6); } 40% { opacity: 1; transform: scale(1.2); } }
+@keyframes dvc-drop { from { opacity: 0; transform: translateY(-38px); } 30% { opacity: 1; } 65% { transform: translateY(0) scale(1.15, 0.8); } 82% { transform: translateY(-6px); } }
+@keyframes dvc-turn { to { transform: rotate(360deg); } }
+@keyframes dvc-flip { 50% { transform: scaleX(-1); } }
+@keyframes dvc-float { 30% { transform: translateY(-7px); } 70% { transform: translateY(3px); } }
+@keyframes dvc-flicker { 10%, 30%, 55% { opacity: 0.1; } 20%, 45%, 70% { opacity: 1; } }
+@keyframes dvc-tip { 40%, 75% { transform: translate(5px, 4px) rotate(32deg); } }
+@keyframes dvc-jam { 15% { transform: rotate(50deg); } 30% { transform: rotate(30deg); } 45% { transform: rotate(55deg); } 60% { transform: rotate(40deg); } }
+@keyframes dvc-off { 35% { transform: scale(1, 0.08); opacity: 1; } 55% { transform: scale(0.1, 0.08); opacity: 0.2; } }
+@keyframes dvc-scan { from { transform: translateY(0); opacity: 1; } to { transform: translateY(24px); opacity: 0.2; } }
+@keyframes dvc-blink { 50% { opacity: 1; } }
+@keyframes dvc-spinner { from { opacity: 1; stroke-dashoffset: 1; } 85% { opacity: 1; } to { opacity: 0; stroke-dashoffset: -1; } }
+@keyframes dvc-run { from { opacity: 1; transform: translateX(0); } to { opacity: 1; transform: translateX(44px); } }
+@keyframes dvc-fan { from { opacity: 1; transform: translate(0, 0); } to { opacity: 0.3; transform: translate(40px, var(--fan)); } }
+@keyframes dvc-rise { from { opacity: 0; transform: translateY(6px); } 40% { opacity: 1; } to { opacity: 0; transform: translateY(-22px); } }
+@keyframes dvc-dust { from { opacity: 1; } to { opacity: 0; transform: translateX(var(--dust)); } }
+@keyframes dvc-smoke { from { opacity: 0.8; transform: translateY(0) scale(0.6); } to { opacity: 0; transform: translateY(-24px) scale(1.8); } }
+@keyframes dvc-zzz { 20% { opacity: 1; } to { opacity: 0; transform: translate(6px, -10px); } }
+/* something changed on the map and has not been looked at: the View button calls three times, then stays marked */
+.dvc-attn { animation: dvc-attn 1.1s ease-out 3; }
+@keyframes dvc-attn { from { box-shadow: 0 0 0 0 rgb(251 191 36 / 0.85); background: rgb(251 191 36 / 0.3); } to { box-shadow: 0 0 0 11px rgb(251 191 36 / 0); background: transparent; } }
 @media (prefers-reduced-motion: reduce) {
-  .dvc-wire *, .dvc-node, .dvc-ripple { animation: none !important; }
-  .dvc-retract, .dvc-burst, .dvc-spark, .dvc-draw, .dvc-ripple { display: none; }
+  .dvc-wire *, .dvc-node, .dvc-ripple, .dvc-icon, .dvc-attn { animation: none !important; }
+  .dvc-retract, .dvc-burst, .dvc-spark, .dvc-draw, .dvc-ripple, .dvc-fx { display: none; }
 }
 
 /* Landing page. `translate`, `scale` and `rotate` are used so Tailwind transforms are left alone. */

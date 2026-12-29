@@ -71,7 +71,7 @@ Every `lazy()` component sits inside `components/ErrorBoundary` (plus one around
 
 ## DevOps Mastery module (`src/courses/devops/`)
 
-- **View map replays changes once** (`TopologyMap.tsx`, `useReplay`): it shows the last seen picture (saved in `devops:v1:seen:stage-N`), holds it 700 ms once on screen, then animates the difference (draw, snap, retract, pop, shake, ripple) and lists it above the map. Reopening or reloading shows it still. Keep new node or line states going through `shown`, not straight from the world.
+- **View map replays changes once** (`TopologyMap.tsx`, `useReplay`): it shows the last seen picture (saved in `devops:v1:seen:stage-N`), holds it 700 ms once on screen, then animates the difference (draw, snap, retract, pop, shake, ripple) and lists it above the map. Reopening or reloading shows it still. Keep new node or line states going through `shown`, not straight from the world. Each machine family has its own start, wake, fail and stop motion (`NodeFx.tsx`, `.dvc-m-*` in `index.css`); unseen changes light the View button (`onUnseen`).
 
 Practical-zone animations (`dvx-*` classes at the end of index.css, each with a reduced-motion override): TopologyMap moves dots on live links, blinks broken ones and flashes a node whose badge changed. TerminalPane prints new output line by line. StepBar pops on a pass and shakes on a miss. FileZillaPane lights up a file that just arrived.
 
