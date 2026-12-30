@@ -70,23 +70,26 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
   }, [page, stage, setHidden])
 }
 
-/** The footer word. The course icons pop out from behind it when it comes into view. */
+/** The footer word. The course icons pop out in front of it when it comes into view. */
 export function Blast({ items }: { items: { key: string; icon: LucideIcon; name: string }[] }) {
   const [boom, setBoom] = useState(false)
-  // A fresh random burst each time: one slice of the half circle per icon, so they never bunch up.
+  // A fresh random scatter each time. Each icon gets its own column and its own height band, shuffled apart,
+  // so they spread over the whole width without landing on each other. k = 0 is the word's middle, 1 the top.
   const scatter = () => {
-    const near = Math.random() < 0.5 ? 0 : 1
-    return items.map((_, i) => {
-      const a = Math.PI * (1 - (i + 0.2 + Math.random() * 0.6) / items.length)
-      const r = (i + near) % 2 ? 0.45 + Math.random() * 0.2 : 0.8 + Math.random() * 0.2
-      return { x: Math.cos(a) * r * 45, k: Math.sin(a) * r, turn: Math.round(Math.random() * 50 - 25), wait: Math.round(Math.random() * 180) }
-    })
+    const n = items.length
+    const shuffled = () => {
+      const a = items.map((_, i) => i)
+      for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
+      return a
+    }
+    const col = shuffled(), band = shuffled()
+    return items.map((_, i) => ({ x: ((col[i] + 0.3 + Math.random() * 0.4) / n - 0.5) * 90, k: (band[i] + Math.random()) / n, turn: Math.round(Math.random() * 50 - 25), wait: Math.round(Math.random() * 180) }))
   }
   const [spots, setSpots] = useState(scatter)
   const [tip, setTip] = useState('')
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    // Out at the very bottom; a short scroll up sends them back behind the word while it is still on screen.
+    // Out at the very bottom; a short scroll up tucks them away again while it is still on screen.
     const root = box.current?.closest('.landing')
     if (!root) return
     const check = () => {
@@ -103,7 +106,7 @@ export function Blast({ items }: { items: { key: string; icon: LucideIcon; name:
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={box} data-boom={boom} className="blast relative select-none pt-[calc(var(--h)+5rem)] text-center">
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 text-slate-500 dark:text-slate-400">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 text-slate-600 dark:text-slate-300">
         {items.map(({ key, icon: Icon, name }, i) => {
           const s = spots[i] ?? { x: 0, k: 0.5, turn: 0, wait: 0 }
           const side = s.x > 25 ? 'right-0' : s.x < -25 ? 'left-0' : 'left-1/2 -translate-x-1/2'   // keeps edge labels on screen
