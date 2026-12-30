@@ -262,22 +262,21 @@ export const STAGE_1: CourseStage = {
       id: 'stage-1-flow', kind: 'ascii', title: 'Stage 1 request flow', caption: 'Two roads into the shop: the van and the walkie-talkie both arrive on door 22. Customers use door 8080. The kitchen talks to the stockroom on door 5432.',
       highlightedPorts: [22, 8080, 5432], highlightedProtocols: ['SSH', 'SFTP', 'HTTP', 'JDBC'],
       asciiArt: `   LEARNER'S LAPTOP                          REMOTE VPS (Ubuntu 22.04)
- ┌───────────────────────┐                 ┌────────────────────────────────┐
- │  mvn clean package    │                 │                                │
- │  └──▶ target/app.jar  │                 │   FileZilla SFTP  :22 ──▶ /opt/ │
- │         │             │   SFTP upload   │                                │
- │         ▼             │ ──────────────▶ │   PuTTY SSH       :22 ──▶ bash │
- │  FileZilla (GUI van)  │                 │        │                       │
- │  PuTTY    (walkie-    │   SSH session   │        ▼                       │
- │           talkie)     │ ◀────────────── │   java -jar app.jar            │
- └───────────────────────┘                 │        │ listens on :8080      │
-        ▲                                  │        ▼                       │
-        │  http://203.0.113.10:8080/api/orders              ┌─────────────┐ │
-        └───────────────────────────────────────────────────│ PostgreSQL  │ │
-                                   HTTP :8080               │  :5432      │ │
-                                                            └─────────────┘ │
-                                             (same machine: "localhost")    │
-                                             └────────────────────────────────┘`,
+ ┌───────────────────────┐                 ┌──────────────────────────────────┐
+ │  mvn clean package    │                 │                                  │
+ │  └──▶ target/app.jar  │                 │  FileZilla SFTP  :22 ──▶ /opt/   │
+ │         │             │   SFTP upload   │                                  │
+ │         ▼             │ ──────────────▶ │  PuTTY SSH       :22 ──▶ bash    │
+ │  FileZilla (GUI van)  │                 │       │                          │
+ │  PuTTY    (walkie-    │   SSH session   │       ▼                          │
+ │           talkie)     │ ◀────────────── │  java -jar app.jar               │
+ └───────────────────────┘                 │       │  listens on :8080        │
+                                           │       ▼                          │
+   Customer ── HTTP :8080 ───────────────▶ │  Spring Boot                     │
+   http://203.0.113.10:8080/api/orders     │       │  JDBC :5432              │
+                                           │       ▼  (same machine)          │
+                                           │  PostgreSQL ("localhost")        │
+                                           └──────────────────────────────────┘`,
     },
     {
       id: 'stage-1-mermaid', kind: 'mermaid-flowchart', title: 'Stage 1 as a flowchart', highlightedPorts: [22, 8080, 5432],
@@ -303,11 +302,11 @@ Customer browser ──HTTP :8080──▶ Spring Boot`,
 └──────────────────────────┘`,
       afterAscii: `AFTER (Stage 2)
 ┌──────────────────────────────────┐
-│ Customer ──:443 HTTPS──▶        │
-│   Nginx receptionist           │
-│      └──▶ :8080 java           │
-│   systemd auto-restart on boot │
-│   UFW firewall, .env secrets   │
+│ Customer ──:443 HTTPS──▶         │
+│   Nginx receptionist             │
+│      └──▶ :8080 java             │
+│   systemd auto-restart on boot   │
+│   UFW firewall, .env secrets     │
 └──────────────────────────────────┘`,
     },
   ],

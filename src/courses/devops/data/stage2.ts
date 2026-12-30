@@ -157,8 +157,8 @@ export const STAGE_2: CourseStage = {
     {
       id: 'stage-2-flow', kind: 'ascii', title: 'Stage 2 request flow', caption: 'Visitors only ever meet the front desk. The kitchen and stockroom doors are chained from the inside.',
       highlightedPorts: [22, 80, 443, 8080, 5432], highlightedProtocols: ['HTTPS', 'HTTP', 'JDBC', 'SSH'],
-      asciiArt: `Customer Browser ──HTTPS :443──▶ ┌────────────────── VPS ───────────────────────┐
-  (padlock 🔒)                    │  Nginx front desk :443 (TLS terminated here) │
+      asciiArt: `Customer Browser ──HTTPS :443───▶ ┌────────────────── VPS ────────────────────────┐
+  (padlock)                       │  Nginx front desk :443 (TLS terminated here) │
                                   │      │ proxy_pass http://127.0.0.1:8080      │
                                   │      ▼                                       │
                                   │  systemd ┌──────────────────────────────┐    │
@@ -197,11 +197,11 @@ systemd ─ supervises ─▶ Spring Boot      UFW allows only 22, 80, 443`,
 └──────────────────────────┘`,
       afterAscii: `AFTER (Stage 2)
 ┌──────────────────────────────────┐
-│ Customer ──:443 HTTPS──▶        │
-│   Nginx receptionist           │
-│      └──▶ :8080 java           │
-│   systemd auto-restart on boot │
-│   UFW firewall, .env secrets   │
+│ Customer ──:443 HTTPS──▶         │
+│   Nginx receptionist             │
+│      └──▶ :8080 java             │
+│   systemd auto-restart on boot   │
+│   UFW firewall, .env secrets     │
 └──────────────────────────────────┘`,
     },
   ],

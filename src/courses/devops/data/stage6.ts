@@ -224,16 +224,16 @@ export const STAGE_6: CourseStage = {
       id: 'stage-6-layout', kind: 'ascii', title: 'Stage 6 layout: the VPC', caption: 'Chained bouncers: the street can reach only the load balancer; only the load balancer can reach the app; only the app can reach the database.',
       asciiArt: `Internet ──443──▶ [ Internet gateway ]
                        │
-┌──────────────────────┴────────── VPC 10.20.0.0/16 ──────────────────────────┐
-│  public subnets  10.20.1.0/24 (a)   10.20.2.0/24 (b)                          │
-│      ┌────────────────────────────────────────┐   sg-alb: 443 from anywhere   │
-│      │   Application Load Balancer            │                               │
-│      └───────────────┬────────────────────────┘                               │
-│  private subnets     │ :8080  (sg-app: only from sg-alb)                      │
+┌──────────────────────┴────────── VPC 10.20.0.0/16 ──────────────────────────────┐
+│  public subnets  10.20.1.0/24 (a)   10.20.2.0/24 (b)                            │
+│      ┌────────────────────────────────────────┐   sg-alb: 443 from anywhere     │
+│      │   Application Load Balancer            │                                 │
+│      └───────────────┬────────────────────────┘                                 │
+│  private subnets     │ :8080  (sg-app: only from sg-alb)                        │
 │      10.20.11.0/24 (a)  app 1        10.20.12.0/24 (b)  app 2    ── NAT ──▶ out │
-│                      │ :5432  (sg-rds: only from sg-app)                      │
-│  data subnets   10.20.21.0/24 (a)  RDS primary    10.20.22.0/24 (b) standby   │
-└───────────────────────────────────────────────────────────────────────────────┘`,
+│                      │ :5432  (sg-rds: only from sg-app)                        │
+│  data subnets   10.20.21.0/24 (a)  RDS primary    10.20.22.0/24 (b) standby     │
+└─────────────────────────────────────────────────────────────────────────────────┘`,
     },
     {
       id: 'stage-6-mermaid', kind: 'mermaid-flowchart', title: 'Stage 6 as a flowchart',

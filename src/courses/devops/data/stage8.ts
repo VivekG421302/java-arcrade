@@ -226,12 +226,12 @@ export const STAGE_8: CourseStage = {
 │ a deploy = a few seconds of outage │
 └────────────────────────────────────┘`,
       afterAscii: `AFTER (Stage 8)
-┌─────────────────────────────────────────┐
+┌──────────────────────────────────────────┐
 │ many pods across nodes, described in YAML│
 │ replicas, autoscaling, self-healing      │
 │ rolling updates and instant undo         │
 │ probes decide who gets traffic           │
-└─────────────────────────────────────────┘`,
+└──────────────────────────────────────────┘`,
     },
   ],
   labs: LABS_8,

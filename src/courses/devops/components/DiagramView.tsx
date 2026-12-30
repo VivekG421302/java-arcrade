@@ -4,7 +4,7 @@ import MermaidView from './MermaidView'
 
 const Ascii = ({ text, label }: { text: string; label: string }) => (
   <div className="overflow-x-auto rounded-lg bg-slate-900 ring-1 ring-white/10">
-    <pre tabIndex={0} aria-label={label} className="dz-self w-max min-w-full p-4 font-mono text-[12px] leading-[1.35] text-slate-100">{text}</pre>
+    <pre tabIndex={0} aria-label={label} className="dz-self w-max min-w-full p-4 font-mono text-[10px] sm:text-[12px] leading-[1.35] text-slate-100">{text}</pre>
   </div>
 )
 

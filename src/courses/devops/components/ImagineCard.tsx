@@ -31,9 +31,9 @@ export default function ImagineCard({ card, read, onRead }: { card: ImagineAnalo
         <button type="button" onClick={() => setWhole(!whole)} className="ml-auto min-h-[44px] text-sm font-medium underline">{whole ? 'Play as scenes' : 'Read it all at once'}</button>
       </div>
       {last && <CastCards table={card.mappingTable} />}
-      {read
+      {last && (read
         ? <p className="mt-4 text-sm font-medium text-emerald-700 dark:text-emerald-300">You have pictured the shop. The real steps are open below.</p>
-        : last && <button type="button" onClick={onRead} className="mt-4 min-h-[44px] rounded-lg bg-sky-600 px-4 font-medium text-white hover:bg-sky-500">I can picture it: show me the real steps</button>}
+        : <button type="button" onClick={onRead} className="mt-4 min-h-[44px] rounded-lg bg-sky-600 px-4 font-medium text-white hover:bg-sky-500">I can picture it: show me the real steps</button>)}
     </section>
   )
 }

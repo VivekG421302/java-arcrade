@@ -146,12 +146,12 @@ export const STAGE_5: CourseStage = {
   architectureFlow: [
     {
       id: 'stage-5-layout', kind: 'ascii', title: 'Stage 5 layout: one score, four musicians', caption: 'Public traffic stops at nginx. The database is only reachable backstage.',
-      asciiArt: `                    ┌──────────── docker compose project "shop" ────────────┐
-  internet ── :80 ─▶│ nginx ──proxy_pass app:8080──▶ app ──JDBC db:5432──▶ db │
-                    │  (frontend network)      (frontend + backend)    │      │
-                    │                                  │               ▼      │
-                    │                           redis:6379     volume pgdata   │
-                    │                          (backend network)  (survives)   │
+      asciiArt: `                    ┌──────────── docker compose project "shop" ────────────────┐
+  internet ── :80 ─▶│ nginx ──proxy_pass app:8080──▶ app ──JDBC db:5432──▶ db   │
+                    │  (frontend network)      (frontend + backend)    │        │
+                    │                                  │               ▼        │
+                    │                           redis:6379     volume pgdata    │
+                    │                          (backend network)  (survives)    │
                     └───────────────────────────────────────────────────────────┘
   .env  (DB_PASSWORD, chmod 600)  fills the placeholders in docker-compose.yml`,
     },
