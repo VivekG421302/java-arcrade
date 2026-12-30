@@ -5,6 +5,7 @@ import { BookOpen, Lock, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRi
 import { useMedia } from '../../../hooks/useMedia'
 import { usePersisted } from '../../../hooks/usePersisted'
 import ChaosPanel from '../components/ChaosPanel'
+import { CheatCards, IncidentCards } from '../components/Cards'
 import DataTable from '../components/DataTable'
 import DevOpsChrome, { barBtn } from '../components/DevOpsChrome'
 import DiagramView from '../components/DiagramView'
@@ -95,24 +96,24 @@ function StageBody({ no }: { no: number }) {
       </header>
 
       <div className="mt-6">
-        <ImagineCard card={stage.imagineCard} read={read} onRead={() => t.markImagineRead()} />
+        <ImagineCard key={no} card={stage.imagineCard} read={read} onRead={() => t.markImagineRead()} />
         {read ? (
           <>
             <section aria-labelledby="map-h" className="mt-10">
               <h2 id="map-h" className="text-xl font-bold">The whole picture</h2>
               <p className="mt-1 text-slate-600 dark:text-slate-400">The same shop, now with its real parts and door numbers.</p>
               {stage.architectureFlow.map((d) => <DiagramView key={d.id} spec={d} />)}
-              {stage.extraTables?.map((tb) => <DataTable key={tb.id} table={tb} />)}
+              {stage.extraTables?.map((tb) => tb.columns[0] === 'Command' ? <CheatCards key={tb.id} table={tb} /> : <DataTable key={tb.id} table={tb} />)}
             </section>
             <LabPanel />
             <ChaosPanel />
             <section aria-labelledby="pain-h" className="mt-10">
               <h2 id="pain-h" className="text-xl font-bold">The pains that lead to Stage 2</h2>
-              <DataTable table={stage.painPointTable} />
+              <IncidentCards table={stage.painPointTable} />
             </section>
             <section aria-labelledby="cheat-h" className="mt-10">
               <h2 id="cheat-h" className="text-xl font-bold">Cheat sheet</h2>
-              <DataTable table={stage.cheatSheet} />
+              <CheatCards table={stage.cheatSheet} />
             </section>
             <GatePanel />
           </>
