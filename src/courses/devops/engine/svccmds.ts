@@ -318,6 +318,7 @@ export async function psqlLine(w: World, sh: Shell, line: string): Promise<{ out
     if (res.db) r.db = res.db
     return { out, leave: !!res.leave }
   }
+  if (!r.buf && /^(exit|quit)\s*;?$/i.test(t)) return { out, leave: true }   // real psql accepts these too
   // the classic slip: a Linux command typed at the database prompt. Say so instead of waiting silently for a semicolon
   if (/^(psql|sudo|cd|ls|exit|quit|\/q)(\s|$)/i.test(t)) {
     r.buf = ''

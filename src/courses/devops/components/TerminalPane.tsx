@@ -77,7 +77,11 @@ export default function TerminalPane({ tabId, visible }: { tabId: number; visibl
       if (window.getSelection()?.toString()) return          // let the browser copy selected text
       e.preventDefault(); setValue(''); sim.interrupt(tabId)
     } else if (e.ctrlKey && k.toLowerCase() === 'l') { e.preventDefault(); void sim.run(tabId, 'clear') }
-    else if (e.ctrlKey && k.toLowerCase() === 'd' && !value) { e.preventDefault(); void sim.run(tabId, tab.shell.repl ? '\\q' : 'exit') }
+    else if (e.ctrlKey && k.toLowerCase() === 'd' && !value) { e.preventDefault()
+      // end of input: psql leaves with \q, sftp and the shell with exit, a password prompt is just cancelled
+      if (tab.shell.repl?.kind === 'password') sim.interrupt(tabId)
+      else void sim.run(tabId, tab.shell.repl?.kind === 'psql' ? '\\q' : 'exit')
+    }
   }
   const holdKey = (e: React.KeyboardEvent) => { if (e.ctrlKey && e.key.toLowerCase() === 'c') { e.preventDefault(); sim.interrupt(tabId) } }
   const prompt = sim.prompt(tab)

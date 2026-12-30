@@ -59,7 +59,7 @@ export class Simulator {
   }
   save() {
     try {
-      localStorage.setItem(this.key, JSON.stringify({ v: 1, world: this.world, nextTabId: this.nextTabId, active: this.active, tabs: this.tabs.map((t) => ({ shell: t.shell, lines: t.lines.slice(-MAX_LINES) })) }))
+      localStorage.setItem(this.key, JSON.stringify({ v: 1, world: this.world, nextTabId: this.nextTabId, active: this.active, tabs: this.tabs.map((t) => ({ shell: t.shell, lines: t.lines.slice(-MAX_LINES), hold: t.hold })) }))
     } catch { /* storage full or unavailable: the simulator still works, it just will not survive a reload */ }
   }
   private restore() {
@@ -70,7 +70,7 @@ export class Simulator {
       if (d.v !== 1 || !d.world || !Array.isArray(d.tabs)) return
       this.world = d.world
       this.nextTabId = d.nextTabId ?? 1
-      this.tabs = d.tabs.map((t: { shell: Shell; lines: TermLine[] }) => ({ shell: { ...t.shell, repl: t.shell.repl?.kind === 'password' ? null : t.shell.repl }, lines: t.lines, hold: null, secret: false, edit: null, busy: false }))
+      this.tabs = d.tabs.map((t: { shell: Shell; lines: TermLine[]; hold?: Hold | null }) => ({ shell: { ...t.shell, repl: t.shell.repl?.kind === 'password' ? null : t.shell.repl }, lines: t.lines, hold: t.hold ?? null, secret: false, edit: null, busy: false }))
       this.active = Math.min(d.active ?? 0, this.tabs.length - 1)
       syncWorld(this.world)
     } catch { this.world = this.fresh(); this.tabs = [] }
@@ -126,8 +126,19 @@ export class Simulator {
       t.lines.push({ t: 'sys', s: '[This is the only terminal. It stays open: use + to add another.]' })
     }
     this.applyHangup()
+    this.releaseDead()
     this.emit({ command: secret ? '(password)' : line, result: r, tabId: id })
     return r
+  }
+
+  /** A foreground program killed from another tab gives its terminal the prompt back, as on a real machine. */
+  private releaseDead() {
+    for (const t of this.tabs) {
+      const hold = t.hold
+      if (hold?.kind !== 'fg' || !hold.pid || this.world.procs.some((p) => p.pid === hold.pid)) continue
+      t.hold = null
+      t.lines.push({ t: 'out', s: 'Terminated' })
+    }
   }
 
   /** After `reboot`: every SSH session on every tab is gone. */

@@ -111,6 +111,23 @@ ok(b.app === 'RUNNING' && b.db === 'RUNNING', 'badges RUNNING when deployed')
 await typeIn(T1, "pkill -f 'java -jar app.jar'")
 b = deriveBadges(sim.world)
 ok(b.app === 'CRASHED', 'app badge CRASHED after pkill')
+// a foreground app must stay stoppable: after a page reload, and when killed from another terminal
+{
+  // on a copy of this machine, so process numbers in the checks below do not move
+  sim.save(); store.set('copy', store.get('devops:v1:sim')!)
+  const live = new Simulator(PLAYGROUND_STAGE1, { key: 'copy' })
+  await live.run(T1, 'java -jar app.jar')
+  const pid = live.tab(T1)!.hold?.pid
+  ok(!!pid, 'java -jar holds its terminal')
+  live.save()
+  const back = new Simulator(PLAYGROUND_STAGE1, { key: 'copy' })
+  ok(back.tab(T1)?.hold?.pid === pid, 'the running command survives a reload')
+  back.interrupt(T1)
+  ok(!back.tab(T1)!.hold && !back.world.procs.some((p) => p.pid === pid), 'Ctrl+C after a reload stops the app')
+  const other = live.openRescue()!
+  await live.run(other, "pkill -f 'java -jar app.jar'")
+  ok(!live.tab(T1)!.hold, 'killing the app from another terminal frees the first one')
+}
 await typeIn(T1, 'nohup java -jar app.jar > app.log 2>&1 &')
 ok(/\[1\] 2317/.test(tabText(T1, 6)), 'job notice [1] 2317')
 await typeIn(T1, 'tail -f app.log', true)
@@ -207,6 +224,8 @@ sqlBridge.run = async (sql) => ({ stdout: sql.includes('@@START@@') ? 'CREATE TA
   await sim.run(t, 'sudo -u postgres psql')
   await sim.run(t, 'SELECT 1'); sim.interrupt(t); ok(buf() === '', 'Ctrl+C clears the unfinished statement')
   await sim.run(t, 'SELECT 1'); await sim.run(t, '\\r'); ok(buf() === '', '\\r clears the unfinished statement')
+  await sim.run(t, 'quit'); ok(!prompt(), 'quit leaves psql when nothing is half typed')
+  await sim.run(t, 'sudo -u postgres psql')
   await sim.run(t, '/q'); ok(buf() === '' && /still inside psql/.test(tabText(t, 2)), 'a forward-slash /q gets a way-out hint', () => tabText(t, 3))
   await sim.run(t, '\\q'); ok(!prompt(), 'back at the Linux prompt')
 }
