@@ -8,6 +8,7 @@ import { useAuth } from '../hooks/useAuth'
 import { COURSE_IDS, COURSE_META } from '../lib/content'
 import { ACCENT, Blast, still, useDragLoop, useLandingFx } from './landingFx'
 import { RECORDED, Recordings } from './Recordings'
+import { PAGES } from '../lib/infoPages'
 import { courseProgress } from '../lib/hubData'
 import { supabase } from '../lib/supabase'
 import { STAGE_CATALOG } from '../courses/devops/data/catalog'
@@ -52,6 +53,9 @@ const accent = (key: string) => ({ '--c': ACCENT[key] ?? '#0ea5e9' }) as CSSProp
 
 const SHOWCASE = [
   { img: 'postgres', key: 'postgres', to: courseHome('postgres'), go: 'Open PostgreSQL', title: 'Code beside the lesson', text: 'Read, type and run on one screen. SQL, Python and DataWeave run in your browser; Java and Rust use a remote judge.' },
+  { img: 'java', key: 'java', to: courseHome('java'), go: 'Open Java', title: 'From first class to Spring', text: 'Twelve modules, from the story of Java to Spring, databases and production.' },
+  { img: 'rust', key: 'rust', to: courseHome('rust'), go: 'Open Rust', title: 'Ownership, then async', text: 'Seven modules from the memory model to web services and production Rust.' },
+  { img: 'python', key: 'python', to: courseHome('python'), go: 'Open Python', title: 'Run Python in the page', text: 'From your first line to data and web APIs, with code that runs in your browser.' },
   { img: 'devops', key: 'devops', to: '/devops', go: 'Open DevOps', title: 'A server you can break', text: `${STAGE_CATALOG.filter((x) => x.live).length} stages from a bare Linux box to Kubernetes, all simulated.` },
   { img: 'mule', key: 'mulesoft', to: '/lab', go: 'Open Mule Lab', title: 'Trace every Mule event', text: 'Edit the flow, deploy it to a simulated runtime and follow each request.' },
   { img: 'gha', key: 'gha', to: courseHome('gha'), go: 'Open GitHub Actions', title: 'Watch branches grow', text: 'Commit, merge and rebase in a practice repository with a live tree.' },
@@ -146,10 +150,14 @@ export default function Hub() {
     <div ref={page} className="landing h-full overflow-y-auto overflow-x-clip">
       <ReminderEngine />
       <header className={`sticky top-0 z-30 px-3 pt-2 transition-transform duration-300 focus-within:translate-y-0 ${hidden ? '-translate-y-[120%]' : ''}`}>
-        <div className="mx-auto flex min-h-[56px] max-w-4xl items-center gap-2 rounded-full border border-slate-200 bg-white/85 pl-5 pr-2 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-[#151821]/85">
+        <div className="mx-auto flex min-h-[56px] max-w-5xl items-center gap-2 rounded-full border border-slate-200 bg-white/85 pl-5 pr-2 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-[#151821]/85">
           <Coffee size={22} aria-hidden className="shrink-0 text-sky-500" />
           <span className="min-w-0 flex-1 truncate font-bold">{BRAND}</span>
-          <nav aria-label="Page sections" className="hidden md:flex">{NAV.map(([id, t]) => <a key={id} href={`#${id}`} className={navLink}>{t}</a>)}</nav>
+          <nav aria-label="Page sections" className="hidden md:flex">{NAV.map(([id, t]) => <a key={id} href={`#${id}`} className={navLink}>{t}</a>)}{PAGES.map(([p, t]) => <Link key={p} to={`/${p}`} className={navLink}>{t}</Link>)}</nav>
+          <details className="relative md:hidden">
+            <summary className={`${navLink} cursor-pointer list-none`}>Menu</summary>
+            <nav aria-label="Pages" className="absolute right-0 top-full mt-2 flex w-40 flex-col rounded-2xl border border-slate-200 bg-white p-2 text-left shadow-xl dark:border-white/10 dark:bg-[#151821]">{PAGES.map(([p, t]) => <Link key={p} to={`/${p}`} className={navLink}>{t}</Link>)}</nav>
+          </details>
         </div>
       </header>
       <main>

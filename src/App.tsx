@@ -9,6 +9,7 @@ import { useCourse } from './hooks/useCourse'
 import { rememberVisit } from './lib/hubData'
 
 const Hub = lazy(() => import('./pages/Hub'))
+const Info = lazy(() => import('./pages/Info'))
 const CourseHome = lazy(() => import('./pages/CourseHome'))
 const PhaseView = lazy(() => import('./pages/PhaseView'))
 const TestView = lazy(() => import('./pages/TestView'))
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="lab" element={<MuleLabEntry />} />
         {/* the start page has its own header, so it needs its own Suspense (Layout's does not reach it) */}
         <Route index element={<ErrorBoundary><Suspense fallback={<p className="p-8 text-slate-500" role="status">Loading…</p>}><Hub /></Suspense></ErrorBoundary>} />
+        {(['about', 'faq', 'roadmap'] as const).map((p) => <Route key={p} path={p} element={<ErrorBoundary><Suspense fallback={<p className="p-8 text-slate-500" role="status">Loading…</p>}><Info page={p} /></Suspense></ErrorBoundary>} />)}
         <Route element={<Layout />}>
           <Route path="course/:id" element={<CourseHome />} />
           <Route path="phase/:id" element={<PhaseView />} />
