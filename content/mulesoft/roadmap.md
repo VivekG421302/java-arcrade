@@ -536,7 +536,7 @@ Anypoint Studio and Anypoint Code Builder generate and maintain `mule-artifact.j
 | `name`, `minMuleVersion`, `requiredProduct` | Required. The artifact's name, the minimum Mule runtime feature set it needs (a full `major.minor.patch`), and the product it targets: `MULE` for the Kernel (Community) or `MULE_EE` for the Enterprise runtime |
 | `classLoaderModelLoaderDescriptor`, `bundleDescriptorLoader` | Required. How the runtime builds the class loader and finds the Maven coordinates of the artifact. Leave the id as `mule`, which reads the coordinates from the `pom.xml` |
 | `configs` | The Mule configuration files that make up the application, so list all of them |
-| `secureProperties` | Names of configuration properties that the platform treats as secure and masks |
+| `secureProperties` | Names of properties whose values Runtime Manager hides (CloudHub 1.0 and hybrid). CloudHub 2.0 ignores it: protect the values on the Properties tab in Runtime Manager |
 | `redeploymentEnabled` | Whether the artifact can be redeployed, `true` by default. The two docs pages word this differently (hot redeploy of the artifact, or a redeploy when its configuration files change) |
 
 **`minMuleVersion` is not the runtime you deploy to.** It declares the minimum feature set that the application requires (docs: Understanding minMuleVersion), and it has two effects. The runtime refuses to deploy an application whose `minMuleVersion` is later than itself, and it compares the full `major.minor.patch`, so an application that declares `4.12.2` does not deploy on a `4.12.1` runtime. It also selects feature flags: the runtime keeps switched off any new feature or bug fix that is not backward compatible with the version you declare, so a lower value turns off defaults that came later. Set it to the earliest version whose feature set the application needs, keep the patch at `.0` unless a backported fix needs more, and do not set it to the patch of whatever runtime you scaffolded with. Which runtime the application runs on is a separate choice, made when you deploy.
@@ -2515,7 +2515,7 @@ Common failure: **the instance ID of the wrong environment**. Gatekeeper ignores
 
 #### 9.3.1 Client ID Enforcement
 
-Requires every request to carry registered application credentials (client_id/client_secret by default via headers or query). Steps: consumer requests access in Exchange → you approve → consumer gets credentials → calls include them → policy validates and meters against the client application's SLA.
+Requires every request to carry the credentials of a registered client application (by default the `client_id` and `client_secret` headers). Steps: the consumer requests access in Exchange → you approve → the consumer gets credentials → calls include them → the policy checks them and that the application has a contract with this API.
 
 ```text
 GET /orders HTTP/1.1
@@ -2536,7 +2536,7 @@ A call without valid credentials never reaches your flow.
 
 #### 9.3.2 Rate Limiting & SLA-Based
 
-Fixed window vs. sliding window; SLA-based ties limits to the client application's contract tier (e.g., Gold = 1000 rpm, Silver = 100 rpm). Returns `429` when the quota of the current window is used up. With **Expose Headers** switched on, every response also carries `X-Ratelimit-Remaining`, `X-Ratelimit-Limit` and `X-Ratelimit-Reset` (milliseconds until the next window); they are off by default. Throttle per-client when combined with client ID enforcement; per-IP otherwise.
+The policy counts requests in a **fixed window**: once the quota of the window is used up, further requests get `429` until the window ends. The plain Rate Limiting policy uses one shared quota unless you give it an **identifier** (a DataWeave expression, for example one bucket per HTTP method). Rate Limiting **SLA** takes the limit from the client application's contract tier (e.g., Gold = 1000 rpm, Silver = 100 rpm). With **Expose Headers** switched on, every response also carries `X-Ratelimit-Remaining`, `X-Ratelimit-Limit` and `X-Ratelimit-Reset` (milliseconds until the next window); they are off by default.
 
 > **Imagine:** A turnstile at a stadium. Gold-ticket holders may enter more often per minute than silver-ticket holders, and when someone goes too fast the gate shows "come back in a minute".
 
@@ -2546,26 +2546,21 @@ Fixed window vs. sliding window; SLA-based ties limits to the client application
 {"n":"C:Client call:0:0|P:Rate limit policy: limit from the client SLA tier:1:0|OK:!Call reaches the API:2:0|X:429 Too Many Requests:1:1","e":"C>P:|P>OK:within the limit|P>X:limit exceeded"}
 ```
 
-The limit is applied per client when it is combined with client ID enforcement.
+With the SLA policy, each client application is limited by its own contract.
 
 #### 9.3.3 JWT Validation
 
-Validates inbound JSON Web Tokens: signature (JWKS URL or shared secret), issuer, audience, expiry, and custom claims:
+Validates the signature and the claims of an incoming JSON Web Token (signed JWS tokens; encrypted JWE tokens are not supported). You set it up by filling in fields in API Manager, not by writing code:
 
-```json
-{
-  "jwtOrigin": "httpBearerAuthenticationHeader",
-  "jwtKeyOrigin": "jwks",
-  "jwksUrl": "https://idp.acme.com/.well-known/jwks.json",
-  "jwtValidationExpressions": [
-    { "scope": "#[payload.aud contains 'orders-api']" },
-    { "scope": "#[payload.scope splitBy ' ' contains 'orders:read']" }
-  ],
-  "validateExpiration": true
-}
-```
+| Field | What you choose |
+| --- | --- |
+| JWT Origin | The `Authorization: Bearer` header, or a DataWeave expression that returns the token |
+| JWT Signing Method and Key Length | RSA, HMAC, ES or None; 256, 384 or 512 |
+| JWT Key Origin | A key typed in as text, or a `JWKS URL` (the keys are cached for 60 minutes by default) |
+| Validate Audience / Expiration / Not Before Claim | Which of `aud`, `exp` and `nbf` are checked, and whether each one is mandatory |
+| Validate Custom Claim | A claim name such as `iss` or `scope` and the value or DataWeave expression it must satisfy |
 
-Claims land in the token; enforcement of fine-grained scopes belongs in the DataWeave expressions, not the app code.
+A custom claim expression reads the token's claims from `vars.claimSet` and must return a boolean, for example `#[vars.claimSet.iss == 'https://idp.acme.com']`. After the policy accepts a token, your flow can read a claim with `#[authentication.properties.claims.<claimName>]`. A request with no token gets `400`; a bad signature or a failed claim gets `401`.
 
 > **Imagine:** A festival wristband. The guard checks the hologram (signature), the date (expiry) and who issued it. The band says nothing about which bar you may enter; that rule belongs to the venue.
 
@@ -2579,7 +2574,7 @@ Fine-grained scope rules belong in DataWeave expressions, not in application cod
 
 #### 9.3.4 OAuth 2.0 Access Token Enforcement
 
-For external OAuth providers (Ping, Okta, custom IdP): the gateway introspects the bearer token against the token introspection endpoint and enforces scopes.
+The gateway asks the OAuth provider whether the bearer token is valid and checks its scopes. Which policy you apply depends on the provider. **OAuth 2.0 Access Token Enforcement Using Mule OAuth Provider** works only with the Mule OAuth provider. For Okta and other OpenID Connect providers, the **OpenID Connect Access Token Enforcement** policy is used after the provider has been set up in Access Management as your client provider. PingFederate and OpenAM have their own policies, and an **OAuth 2.0 Token Introspection** policy for other providers is documented for Omni (Flex) Gateway.
 
 > **Imagine:** Phoning the passport office to check a passport instead of trusting the stamp alone. The gateway asks the identity provider whether the token is still valid and what it allows.
 
@@ -2603,7 +2598,7 @@ If the provider says the token is inactive or lacks the scope, the gateway rejec
 </tls:context>
 
 <http:listener-config name="HTTPS_Listener_Config">
-    <http:listener-connection host="0.0.0.0" port="443" tlsContext="ListenerTlsContext"/>
+    <http:listener-connection protocol="HTTPS" host="0.0.0.0" port="443" tlsContext="ListenerTlsContext"/>
 </http:listener-config>
 ```
 
@@ -2630,7 +2625,7 @@ Outbound (HTTP Request trusting a corporate CA or doing mTLS):
 </http:request-config>
 ```
 
-Operational notes: certificates expire — track expirations in a registry and automate rotation; for CloudHub upload certs via Secrets Manager or Runtime Manager TLS settings; 2-way TLS breaks health probes if the LB doesn't present certs — terminate mTLS at a gateway for public ingress.
+Operational notes: the connection needs `protocol="HTTPS"`, not only a TLS context. A server needs a keystore; add a truststore to it only when it must check client certificates. A client that calls a server with a certificate from a public authority usually needs no truststore, because Mule then uses Java's default one, which the docs recommend. Certificates expire, so track the dates and automate rotation. On CloudHub 2.0, certificates for your own domains are uploaded as a TLS context in the private space (Runtime Manager). Two-way TLS can break a load balancer's health checks if the balancer presents no certificate.
 
 ### 9.5 Secure Properties
 
@@ -2685,13 +2680,13 @@ Platform settings are part of security too, because a strong API on a weak platf
 #### The picture: layers of platform security
 
 ```diagram
-{"n":"E:Edge: IP allow-list, JSON threat protection:0:0|K:Keys: Secrets Manager with rotation:1:0|P:People: least-privilege roles:2:0|W:!Watching: audit trail and API analytics:3:0","e":"E>K:next layer|K>P:next layer|P>W:next layer"}
+{"n":"E:Edge: IP allow-list, JSON threat protection:0:0|K:Keys: kept out of the code and rotated:1:0|P:People: least-privilege roles:2:0|W:!Watching: audit trail and API analytics:3:0","e":"E>K:next layer|K>P:next layer|P>W:next layer"}
 ```
 
 Each layer limits the damage if the one before it fails.
 
 - **IP allow-listing** policy for internal APIs; **JSON threat protection** for public-facing payloads (depth/size limits).
-- **Secrets Manager** (CloudHub 2 / platform) for centrally managed certs/secrets with rotation, instead of files in the artifact.
+- **Secrets out of the code.** Encrypt them with Secure Properties and protect property values in Runtime Manager. **Secrets Manager** stores TLS keystores, truststores and certificates for Runtime Fabric ingress and API Manager; it is not a general store for application passwords.
 - **Least-privilege Access Management roles** — developers deploy to Sandbox; only release managers deploy to Production.
 - **Audit trail:** enable platform audit logging; review API Manager analytics for anomalous clients.
 
@@ -2702,17 +2697,17 @@ Each layer limits the damage if the one before it fails.
 | Mistake | Why it hurts | Fix |
 | --- | --- | --- |
 | Policies not applying | The `apiId` is wrong for the environment or Autodiscovery is missing, so the app serves unprotected traffic | Check the instance ID per environment after every deploy |
-| JWKS fetch failure at cold start | The app cannot validate tokens when it starts | Make sure the JWKS URL is reachable from the runtime and consider a resilient JWKS cache |
+| JWKS cannot be fetched | With no cached keys, requests are answered with `503`; the policy keeps retrying, and uses an expired set while it has one | Make sure the runtime can reach the JWKS URL |
 | Hardcoded credentials in flows | Secrets end up in Git | Search the XML for `password`, and route everything sensitive through `${secure::...}` |
-| A self-signed certificate that "works on my machine" | It breaks in production when certificates rotate | Production truststores must pin the issuing CA, not the leaf |
+| A self-signed certificate that "works on my machine" | Clients do not trust it, and your own truststore has to be kept up to date | Use a certificate from a certificate authority and the default Java truststore where you can |
 
 ### 9.8 Self-Check
 
 1. Which two attributes does Autodiscovery need, and what breaks when `apiId` is wrong?
 2. Which policy do you apply to require every consumer to present client credentials?
-3. Why mark `encryption.key` in `secureProperties` of `mule-artifact.json`?
+3. Your app runs on CloudHub 2.0. Does listing a property in `secureProperties` of `mule-artifact.json` hide its value in Runtime Manager?
 
-*(Answers: 1. apiId and flowRef (a flow with an HTTP Listener, here the APIkit main flow); ignoreBasePath is optional. Wrong apiId → no policy enforcement and no analytics. 2. Client ID Enforcement. 3. So its value is masked in logs and not leaked in stack traces.)*
+*(Answers: 1. apiId and flowRef (a flow with an HTTP Listener, here the APIkit main flow); ignoreBasePath is optional. Wrong apiId → no policy enforcement and no analytics. 2. Client ID Enforcement. 3. No. CloudHub 2.0 ignores that entry for masking; protect the value on the Properties tab in Runtime Manager. The setting never stops your flows from logging a value.)*
 
 ---
 ## Module 10: Testing, CI/CD & DevOps
