@@ -1434,8 +1434,8 @@ Core facts:
 - `var name = value` defines variables (order matters — no forward references).
 - Object construction: `{ key: value, "complex key": value }`.
 - Arrays: `[1, 2, 3]`, and range `[1 to 5]`.
-- Field access: `.` for direct fields, `.*` to select an array of values, `[&...]` for dynamic keys, `$.field` shorthand inside functions.
-- Conditional field: `(condition) ? value : absent` — use `if (cond)` guard pattern: `errorCode: if (vars.err != null) vars.err.code`.
+- Field access: `.name` for one value, `.*name` for every matching value as an array, `[(expression)]` for a key that is worked out at run time, and `$.field` shorthand inside functions.
+- There is no `? :` operator. `if (test) a else b` is the conditional, and every `if` needs its `else`. To leave a field out altogether, write it as a conditional element: `{ (errorCode: vars.err.code) if (vars.err != null) }`.
 - Coercion: `payload as String`, `"42" as Number`, `payload as Date {format: "yyyy-MM-dd"}`.
 
 ### 6.4 Selectors Deep Dive
@@ -1518,7 +1518,7 @@ var lines = [
 
 Filtering before mapping means the later stations handle less data.
 
-Also essential: `orderBy`, `distinctBy`, `flatMap`, `flatten`, `splitBy`, `joinBy`, `splitWhere`, `take`, `takeWhile`, `drop`, `zip`, `unzip`, `sum`, `min`, `max`, `avg`, `sizeOf`, `isEmpty`, `trim`, `lower/upper`, `capitalize`, `replace`, `substring`, `split`, `concatWith` (array append), `mod`, `abs`, `round`, `ceil`, `floor`, `uuid`, `now`.
+Also essential, built in: `orderBy`, `distinctBy`, `flatMap`, `flatten`, `splitBy`, `joinBy`, `zip`, `unzip`, `sum`, `min`, `max`, `avg`, `sizeOf`, `isEmpty`, `trim`, `lower`, `upper`, `replace`, `mod`, `abs`, `round`, `ceil`, `floor`, `uuid`, `now`, and `++` to join two arrays. Some need an import: `splitWhere`, `take`, `takeWhile` and `drop` from `dw::core::Arrays`; `capitalize` and `substring` from `dw::core::Strings`.
 
 ### 6.6 Pattern Matching (match...case)
 
@@ -1574,7 +1574,7 @@ fun paginate(items: Array, page: Number, size: Number) = do {
   }
 }
 
-fun cents(amount: Number): Number = (amount * 100) as Number {roundingMode: "HALF_UP"}
+fun cents(amount: Number): Number = round(amount * 100)
 ---
 { fact5: factorial(5), centsValue: cents(19.995) }
 ```
@@ -1586,23 +1586,23 @@ Define functions in the header section (before `---`), optionally typed. `do { v
 #### The picture: a recursive function
 
 ```diagram
-{"n":"F:fun sum with a list:0:0|B:Base case: empty list returns 0:1:0|R:Recursive case: head plus sum of the tail:1:1","e":"F>B:list is empty|F>R:otherwise|R>F:calls itself"}
+{"n":"F:factorial(n):0:0|B:Base case: n is 1 or less, answer 1:1:0|R:Recursive case: n times factorial(n - 1):1:1","e":"F>B:n <= 1|F>R:otherwise|R>F:calls itself"}
 ```
 
 Every recursive function needs a base case, or it never stops. For simple loops over arrays prefer `map` and `reduce`.
 
 ### 6.8 Modules: Importing & Namespaces
 
-DataWeave ships with modules: `dw::Core` (implicit), `dw::util::Values`, `dw::util::Tree`, `dw::crypto`, `dw::Runtime`, `dw::system`, `url`, `String` extensions, plus your own `modules/` folder.
+DataWeave ships with modules. `dw::Core` is imported for you; others must be imported, for example `dw::core::Arrays`, `dw::core::Strings`, `dw::util::Values`, `dw::util::Tree`, `dw::Crypto` and `dw::Runtime`. You can also write your own in a `modules/` folder.
 
 ```dataweave
 %dw 2.0
 output application/json
-import dw::crypto::MD5
+import dw::Crypto
 import sumBySku from modules::OrderUtils
 ---
 {
-  hash: MD5("secret"),
+  hash: Crypto::MD5("secret" as Binary),   // MD5 takes binary input
   totals: sumBySku(payload.lines)
 }
 ```
@@ -1704,7 +1704,7 @@ payload.orders map {
 }
 ```
 
-Reading CSV input: `input payload application/csv` with `header=true` gives an array of objects keyed by column names. Large CSV: enable streaming (`output application/csv streaming=true`) to keep memory flat.
+Reading CSV input: `input payload application/csv` with `header=true` gives an array of objects keyed by column names. Large CSV: set the reader property `streaming=true` on the input (for example `outputMimeType="application/csv; streaming=true; header=true"` on the file read) and read the rows in order. To stream the output, the writer property is `deferred=true`.
 
 **JSON to flattened CSV with nested data:**
 
@@ -1748,13 +1748,14 @@ Parentheses around the key make DataWeave evaluate it instead of treating it as 
 ```dataweave
 %dw 2.0
 output application/json
+import try from dw::Runtime
 ---
 {
   safe1: payload.a.b.c default null,                      // default for null/missing
-  safe2: payload.a.b.c? ,                                  // null-safe navigation, no error
+  hasC: payload.a.b.c?,                                   // true or false: is the key there?
   safe3: (payload.items filter ($.qty > 0)) default [],    // collections with fallback
   coalesce: payload.nick default payload.name default "Anonymous",
-  attempt: try(() -> payload.missing.deep)                // { success, result/error }
+  attempt: try(() -> payload.qty as Number)               // { success, result } or { success, error }
 }
 ```
 
@@ -1787,7 +1788,7 @@ The same idea applies to selectors: a precise path is cheaper than searching eve
 
 - Reuse `var` results instead of recomputing the same deep path repeatedly.
 - Filter *before* map to shrink data.
-- For huge payloads use streaming output (`output application/json streaming=true`) or non-repeatable streams with single-pass transforms.
+- For huge payloads, stream: `streaming=true` is set on the **reader** of the input and `deferred=true` on the writer of the output. Both work best when the script goes through the records once, in order.
 - Avoid `..` descendant selectors on massive documents — they traverse everything.
 - Prefer `mapObject`/`filterObject` over object→array→object conversions when the shape stays an object.
 - Cache external lookups in variables; do not call HTTP from DataWeave (impossible) — do it in the flow and pass data in.
@@ -1799,10 +1800,10 @@ The same idea applies to selectors: a precise path is cheaper than searching eve
 | Mistake | Why it hurts | Fix |
 | --- | --- | --- |
 | "Cannot coerce" errors | JSON numbers arrive as strings | Coerce explicitly: `payload.qty as Number` |
-| Treating null and missing as the same | `payload.x == null` differs from an absent key depending on the parser | Use `default` and `?` defensively |
+| Treating null and missing as the same | `payload.x == null` differs from an absent key depending on the parser | Use `default` for a fallback and `payload.x?` to test that the key is there |
 | XML attribute access by child name | Attributes and child elements are different things | Attributes live under `payload.order.@orderId`, child elements under `payload.order.orderId` |
 | CSV output losing columns | Rows that emit different keys produce a ragged table | Make every row emit the same keys, or use `header=true` with a canonical header (map over `keysOf(first)`) |
-| Big decimals in money | `Number` arithmetic is not decimal-safe for currency | Keep amounts as strings, or use decimal-safe patterns at boundaries |
+| Money with too many decimals | A calculation can give more decimals than the currency has | Round on purpose, for example `round(x * 100) / 100`, or `decimalRound` from `dw::util::Math` |
 
 ### 6.15 Self-Check
 
