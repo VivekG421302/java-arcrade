@@ -384,7 +384,7 @@ A flow starts at one source, and the event then travels through components, rout
 
 **`<flow-ref>` vs sub-flow semantics:**
 - **Sub-flow (`<sub-flow>`):** no event source; executes *inline* within the caller's thread and event context; exceptions propagate to the caller's error handler.
-- **Private flow (`<flow>` without source):** executes with its own **error handling context** and its own processing strategy/threading; exceptions are handled by its own error handler. Use private flows when you need independent error handling or transactions.
+- **Private flow (`<flow>` without source):** has its own **error handler**, so an error inside it can be handled there instead of by the caller. Mule 4 has no threading settings on a flow.
 
 > **Imagine:** Borrowing a colleague's desk versus sending the work to another office. At the borrowed desk (`sub-flow`) you use the same phone line and report to the same manager. In the other office (private `flow`) the work has its own manager and its own rules for what to do when something goes wrong.
 
@@ -394,7 +394,7 @@ A flow starts at one source, and the event then travels through components, rout
 {"n":"C:Caller flow:0:0|S:Sub-flow: same thread, same error handling:1:0|P:Private flow: own error handling context:1:1","e":"C>S:flow-ref, inline|C>P:flow-ref, own context"}
 ```
 
-Choose a private flow when the called logic needs independent error handling, transactions or its own processing strategy. Choose a sub-flow for simple reuse of a few processors.
+Choose a private flow when the called logic needs its own error handling. Choose a sub-flow for simple reuse of a few processors (it cannot have an error handler).
 
 ### 3.4 Execution Engine & Threading
 
@@ -579,7 +579,7 @@ The dates above are from the docs (Java Adoption, and Edge and LTS Releases for 
 2. When should you use a private flow instead of a sub-flow?
 3. Which scheduler pool runs a Database SELECT (a blocking operation) by default?
 
-*(Answers: 1. Message (attributes + payload) and variables; attributes are read-only. 2. When you need independent error handling, transactions, or processing strategy. 3. The Blocking (I/O) pool.)*
+*(Answers: 1. Message (attributes + payload) and variables; attributes are read-only. 2. When you need independent error handling. 3. The Blocking (I/O) pool.)*
 
 ---
 ## Module 4: API Design & API-First Development
@@ -1008,7 +1008,7 @@ Extend `orders-process-api`: add `GET /orders/{orderId}/shipments` returning a l
     <set-payload value="#[payload map (line) -> {...}]"/>
 </sub-flow>
 
-<flow name="order-orchestration-flow">      <!-- private: own error handling, own processing strategy -->
+<flow name="order-orchestration-flow">      <!-- private: no source, can have its own error handler -->
     <flow-ref name="map-order-subflow"/>
 </flow>
 
@@ -1030,8 +1030,8 @@ Use `flow-ref` to call either kind. The difference is whose `error-handler` catc
 
 Decision guide:
 
-- **Sub-flow:** pure reuse of steps, caller owns error handling and threading.
-- **Private flow:** reuse *plus* independent error handling, transactions, or isolation (its exceptions are caught by its own `<error-handler>`, not the caller's).
+- **Sub-flow:** pure reuse of steps; no source and no error handler, so the caller handles errors.
+- **Private flow:** reuse *plus* its own `<error-handler>`, which sees its errors before the caller's handler does.
 - **Public flow:** triggered by a source event.
 
 ### 5.3 Choice Router
@@ -1050,7 +1050,9 @@ Only one route runs. The first `when` that evaluates to true is taken and the re
 
 ```xml
 <flow name="route-by-channel">
-    <http:listener path="/notifications" config-ref="HTTP_Listener_config"/>
+    <http:listener path="/notifications" config-ref="HTTP_Listener_config">
+        <http:response statusCode="#[vars.httpStatus default 200]"/>
+    </http:listener>
     <choice>
         <when expression="#[attributes.queryParams.channel == 'sms']">
             <flow-ref name="send-sms-subflow"/>
@@ -1063,7 +1065,7 @@ Only one route runs. The first `when` that evaluates to true is taken and the re
         </when>
         <otherwise>
             <set-payload value='#[{"error": "Unsupported channel"}]'/>
-            <set-property propertyName="httpStatus" value="400"/>
+            <set-variable variableName="httpStatus" value="#[400]"/>
         </otherwise>
     </choice>
 </flow>
@@ -1171,7 +1173,7 @@ Processes the enclosed scope **without blocking** the main flow (fire-and-forget
 
 ```xml
 <async doc:name="Audit asynchronously">
-    <logger level="INFO" message="#['AUDIT ' ++ vars.correlationId]"/>
+    <logger level="INFO" message="#['AUDIT ' ++ correlationId]"/>
     <http:request method="POST" path="/audit" config-ref="Audit_HTTP_Request_config"/>
 </async>
 ```
@@ -1186,7 +1188,7 @@ Processes the enclosed scope **without blocking** the main flow (fire-and-forget
 
 Message 3 is sent before message 4 finishes. That is why an error inside the scope can never become the caller's response.
 
-The main flow does not wait; exceptions inside async are logged by the async exception strategy and never reach the caller's error handler. Use for side effects (logging, metrics) only — never for things the response depends on.
+The main flow does not wait. An error inside the scope is logged and never reaches the flow's error handler, so put a `try` scope inside if you need to react to it. Use async for side effects (logging, metrics) only, never for things the response depends on.
 
 ### 5.8 Until Successful
 
@@ -1198,7 +1200,7 @@ Retries an operation until it succeeds or max attempts are exhausted, with a del
 </until-successful>
 ```
 
-> **Imagine:** Redialling a busy number every two seconds, up to five times, then giving up and telling somebody. You keep the same number and the same message every time.
+> **Imagine:** Redialling a busy number every two seconds. After the first call you redial up to five more times, then give up and tell somebody. You keep the same number and the same message every time.
 
 #### The picture: retry with a fixed delay
 
@@ -1206,9 +1208,9 @@ Retries an operation until it succeeds or max attempts are exhausted, with a del
 {"p":"F:Your flow|U:until-successful|P:Payment service","m":"F>U:event|U>P:attempt 1|P>U:~fails|U>P:attempt 2 after the delay|P>U:~succeeds|U>F:~continue with the result"}
 ```
 
-If every attempt fails, the scope raises an error after `maxRetries` attempts and your error handler takes over.
+`maxRetries` counts the retries, so `5` means up to six attempts. If the last one fails, the scope raises `MULE:RETRY_EXHAUSTED` and your error handler takes over.
 
-The retry budget uses an exponential strategy in some connector-level retry configs; the scope itself uses fixed delay. Note: non-repeatable payloads must be repeatable streams for retry to resend the body.
+`millisBetweenRetries` is the minimum wait between attempts (default 60000, one minute). Each retry runs **all** the processors in the scope again, starting with the variables that existed before the scope, so make sure that repeating them is safe.
 
 ### 5.9 Try Scope
 
@@ -1217,7 +1219,7 @@ Gives any block its own error handler *and* can demarcate transactions:
 ```xml
 <try transactionalAction="ALWAYS_BEGIN" transactionType="LOCAL">
     <db:update config-ref="Database_Config">...</db:update>
-    <jms:publish config-ref="JMS_Config" destination="orders.confirmed"/>
+    <db:insert config-ref="Database_Config">...</db:insert>
     <error-handler>
         <on-error-propagate type="DB:QUERY_EXECUTION">
             <logger level="ERROR" message="Order update failed, transaction rolled back"/>
@@ -1235,6 +1237,8 @@ Gives any block its own error handler *and* can demarcate transactions:
 ```
 
 With `on-error-continue` the flow carries on after the scope. With `on-error-propagate` the error continues to the next handler up.
+
+A `LOCAL` transaction covers **one resource**: every operation in it must use the same connector configuration, as the two database operations above do. To commit a database change and a JMS message together you need an **XA** transaction (see the messaging lesson in Module 7).
 
 ### 5.10 ForEach vs Parallel-ForEach vs Batch
 
@@ -1340,7 +1344,7 @@ Use a batch job to sync data in volume. It is not meant for answering an API req
 | Using `<async>` for required work | The response cannot wait for it, and its errors never reach the caller | Use request-reply (VM or HTTP) when the response needs the result |
 | Using round-robin for failover | It takes the next route in turn, not the next route that works, and the docs describe no failover in it | Use First Successful |
 | Using batch for request-reply | Batch is designed to trigger data-sync jobs, not synchronous API processing | Keep batch for volume jobs and answer API calls with ordinary flows |
-| Sharing `vars` in parallel-foreach | Two threads writing `vars.x` cause race conditions | Write into a per-iteration accumulator or the payload array |
+| Expecting `vars` set inside parallel-foreach to survive | Each route gets its own copy, and new or changed variables are gone after the scope | Return the values in each route's payload and read them from the result |
 
 ### 5.12 Self-Check
 
@@ -2099,22 +2103,24 @@ Messages 1 to 4 are the safe path. Messages 5 to 9 show why not acknowledging ea
 
 ```xml
 <jms:config name="JMS_Config">
-    <jms:active-mq-connection username="${secure::jms.user}" password="${secure::jms.password}">
+    <jms:active-mq-xa-connection username="${secure::jms.user}" password="${secure::jms.password}">
         <jms:factory-configuration brokerUrl="tcp://activemq:61616"/>
-    </jms:active-mq-connection>
+    </jms:active-mq-xa-connection>
 </jms:config>
+
+<bti:transaction-manager/>
 
 <flow name="consume-with-transaction">
     <jms:listener config-ref="JMS_Config" destination="orders.incoming" persistentDelivery="true"
                   acknowledgmentMode="AUTO" numberOfConsumers="4"/>
-    <try transactionalAction="ALWAYS_BEGIN" transactionType="XA" transactionAction="ALWAYS_JOIN">
-        <db:update config-ref="Orders_Database_Config">...</db:update>
-        <jms:publish config-ref="JMS_Config" destination="orders.outgoing"/>
+    <try transactionalAction="ALWAYS_BEGIN" transactionType="XA">
+        <db:update config-ref="Orders_Database_Config" transactionalAction="ALWAYS_JOIN">...</db:update>
+        <jms:publish config-ref="JMS_Config" destination="orders.outgoing" transactionalAction="ALWAYS_JOIN"/>
     </try>
 </flow>
 ```
 
-Session caching: `jms:active-mq-connection` caches sessions per pool; for XA across DB+JMS use an XA transaction manager (`<ee:xa-transactional-action>`) and an XA-capable driver.
+An XA transaction across a database and JMS needs a transaction manager (`<bti:transaction-manager/>`), XA-capable connections and drivers, and, in JMS Connector 2.x, the **ActiveMQ XA Connection** type. It is slower than a local transaction.
 
 > **Imagine:** A money transfer and a confirmation letter that must both happen or both be cancelled. One referee (the transaction manager) makes sure neither goes out alone.
 
