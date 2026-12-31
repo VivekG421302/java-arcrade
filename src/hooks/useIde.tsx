@@ -1,3 +1,4 @@
+import { PAGES } from '../lib/infoPages'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useCourse } from './useCourse'
@@ -52,7 +53,7 @@ export function IdeProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
   // no code IDE on the start page, nor inside a standalone module (DevOps has its own terminal)
   const inModule = MODULES.some((m) => pathname === m.path || pathname.startsWith(`${m.path}/`))
-  const open = openSaved && meta.ide && pathname !== '/' && !inModule   // a course without a runnable IDE never shows it, but the saved choice is kept for the others
+  const open = openSaved && meta.ide && pathname !== '/' && !PAGES.some(([p]) => pathname.replace(/\/$/, '') === `/${p}`) && !inModule   // a course without a runnable IDE never shows it, but the saved choice is kept for the others
   const [qn, setQn] = usePersisted<number | null>('ide:qn', null)
   const [exId, setExId] = usePersisted<string | null>('ide:ex', null)
   const [hidden, setHidden] = usePersisted('ide:hidden', false)
