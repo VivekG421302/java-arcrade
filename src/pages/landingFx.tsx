@@ -73,25 +73,8 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
 /** The footer word. The course icons pop out in front of it when it comes into view. */
 export function Blast({ items }: { items: { key: string; icon: LucideIcon; name: string }[] }) {
   const [boom, setBoom] = useState(false)
-  // Radial burst: each icon has its own ray from the word's middle (equal angles over the upper half) and a random
-  // distance along it. Distances are dealt out in bands, so every scatter mixes near and far icons.
-  // Keep-out zone: nothing over the word, so an icon that lands above it never sits lower than 17.5vw.
-  const scatter = () => {
-    const n = items.length
-    const shuffled = () => {
-      const a = items.map((_, i) => i)
-      for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
-      return a
-    }
-    const ray = shuffled(), band = shuffled()
-    return items.map((_, i) => {
-      const a = (Math.PI * (ray[i] + 0.5)) / n   // 0 is straight right, PI straight left
-      const far = 0.55 + (0.45 * (band[i] + Math.random())) / n   // share of the longest distance
-      const x = Math.cos(a) * 43 * far
-      return { x, rise: Math.sin(a) * far, floor: Math.abs(x) < 33 ? 17.5 : 7.5, turn: Math.round((90 - (a * 180) / Math.PI) * 0.3), wait: Math.round(Math.random() * 120) }
-    })
-  }
-  const [spots, setSpots] = useState(scatter)
+  const [spots, setSpots] = useState<{ x: number; y: number; turn: number; wait: number }[]>([])
+  const word = useRef<HTMLParagraphElement>(null)
   const [tip, setTip] = useState('')
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -105,26 +88,57 @@ export function Blast({ items }: { items: { key: string; icon: LucideIcon; name:
     }
     check()
     root.addEventListener('scroll', check, { passive: true })
+    // Natural scatter, measured in px: random spots that stay on screen, never lower than the bottom of the letters,
+    // clear of the word, and apart from each other. x is from the centre, y is up from the bottom of the block.
+    const scatter = () => {
+      const el = box.current, p = word.current
+      if (!el || !p) return
+      const text = document.createRange()
+      text.selectNodeContents(p)
+      const size = Math.min(56, Math.max(28, innerWidth * 0.045)), em = parseFloat(getComputedStyle(p).fontSize)
+      const foot = el.getBoundingClientRect().bottom, line = p.getBoundingClientRect()
+      const low = foot - line.bottom + em * 0.12, top = foot - line.top - em * 0.12   // the letters' bottom and top
+      const wide = text.getBoundingClientRect().width / 2 + size * 0.7
+      const side = root.clientWidth / 2 - size / 2 - 12
+      // how far below the screen's top the block's bottom is once scrolled to the end
+      const under = root.scrollHeight - (el.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop) - el.offsetHeight
+      const high = Math.max(top + size * 2, Math.min(el.offsetHeight, root.clientHeight - under - 12) - size)
+      const placed: { x: number; y: number }[] = []
+      for (let i = 0; i < items.length; i++) {
+        let best = { x: 0, y: high }, room = -1
+        for (let t = 0; t < 80 && room < size * 2.2; t++) {
+          const c = { x: (Math.random() * 2 - 1) * side, y: low + Math.random() * (high - low) }
+          if (Math.abs(c.x) < wide && c.y < top + size * 0.3) continue   // on the word
+          const gap = Math.min(Infinity, ...placed.map((q) => Math.hypot(q.x - c.x, q.y - c.y)))
+          if (gap > room) { best = c; room = gap }
+        }
+        placed.push(best)
+      }
+      setSpots(placed.map((q) => ({ ...q, turn: Math.round(Math.random() * 50 - 25), wait: Math.round(Math.random() * 180) })))
+    }
+    scatter()
+    document.fonts.ready.then(scatter)
+    window.addEventListener('resize', scatter)
     // a new scatter only once the block is out of sight, so icons never jump while you watch them
-    const whole = new IntersectionObserver(([e]) => { if (!e.isIntersecting) setSpots(scatter()) })
+    const whole = new IntersectionObserver(([e]) => { if (!e.isIntersecting) scatter() })
     if (box.current) whole.observe(box.current)
-    return () => { root.removeEventListener('scroll', check); whole.disconnect() }
+    return () => { window.removeEventListener('resize', scatter); root.removeEventListener('scroll', check); whole.disconnect() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={box} data-boom={boom} className="blast relative select-none pt-[calc(var(--h)+5rem)] text-center">
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 text-slate-600 dark:text-slate-300">
         {items.map(({ key, icon: Icon, name }, i) => {
-          const s = spots[i] ?? { x: 0, rise: 1, floor: 17.5, turn: 0, wait: 0 }
-          const side = s.x > 25 ? 'right-0' : s.x < -25 ? 'left-0' : 'left-1/2 -translate-x-1/2'   // keeps edge labels on screen
+          const s = spots[i] ?? { x: 0, y: 0, turn: 0, wait: 0 }
+          const side = s.x > innerWidth / 4 ? 'right-0' : s.x < -innerWidth / 4 ? 'left-0' : 'left-1/2 -translate-x-1/2'   // keeps edge labels on screen
           return (
-            <span key={key} role="img" aria-label={name} tabIndex={0} onPointerEnter={() => setTip(key)} onPointerLeave={() => setTip('')} onFocus={() => setTip(key)} onBlur={() => setTip('')} onClick={() => setTip(key)} className="rocket pointer-events-auto rounded-lg hover:z-20 focus:z-20" style={{ '--x': `${s.x}vw`, '--rise': s.rise, '--floor': `${s.floor}vw`, '--turn': `${s.turn}deg`, '--d': `${s.wait}ms` } as CSSProperties}>
+            <span key={key} role="img" aria-label={name} tabIndex={0} onPointerEnter={() => setTip(key)} onPointerLeave={() => setTip('')} onFocus={() => setTip(key)} onBlur={() => setTip('')} onClick={() => setTip(key)} className="rocket pointer-events-auto rounded-lg hover:z-20 focus:z-20" style={{ '--x': `${s.x}px`, '--y': `${s.y}px`, '--turn': `${s.turn}deg`, '--d': `${s.wait}ms` } as CSSProperties}>
               <span className={`block h-full w-full transition-transform duration-300 ease-out motion-reduce:transition-none ${tip === key ? 'scale-125' : ''}`}><Icon size="100%" strokeWidth={1.4} aria-hidden /></span>
               <span aria-hidden style={{ rotate: `${-s.turn}deg` }} className={`pointer-events-none absolute bottom-full mb-2 whitespace-nowrap rounded-full bg-slate-900 px-3 py-1 text-xs font-semibold text-white shadow-lg transition duration-200 dark:bg-white dark:text-slate-900 ${side} ${tip === key ? 'opacity-100' : 'translate-y-1 opacity-0'}`}>{name}</span>
             </span>
           )
         })}
       </div>
-      <p aria-hidden className="pointer-events-none relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT<span className="ml-[0.06em] inline-block aspect-square w-[0.19em] rounded-full bg-slate-400 dark:bg-slate-600" /></p>
+      <p ref={word} aria-hidden className="pointer-events-none relative z-10 bg-gradient-to-b from-slate-700 to-slate-400 bg-clip-text text-[15vw] font-black leading-none tracking-tighter text-transparent dark:from-slate-100 dark:to-slate-600">RUN IT<span className="ml-[0.06em] inline-block aspect-square w-[0.19em] rounded-full bg-slate-400 dark:bg-slate-600" /></p>
     </div>
   )
 }
