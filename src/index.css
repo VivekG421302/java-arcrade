@@ -430,13 +430,13 @@ html[data-spacing='loose'] :where(p, li, td, th, dd) { line-height: 2; }
 @keyframes gone { 0%, 58% { opacity: 1 } 66%, 90% { opacity: 0 } 100% { opacity: 1 } }
 @keyframes fill { 0% { scale: 0 1; opacity: 1 } 55%, 86% { scale: 1 1; opacity: 1 } 96% { scale: 1 1; opacity: 0 } 100% { scale: 0 1; opacity: 0 } }
 /* footer: icons pop out from behind the word. Without motion they simply sit in their arc */
-.blast .rocket { position: absolute; bottom: 0; left: 50%; width: clamp(28px, 4.5vw, 56px); height: clamp(28px, 4.5vw, 56px); margin-left: calc(clamp(28px, 4.5vw, 56px) / -2); translate: var(--x) calc(-7.5vw - var(--rise) * (7.5vw + var(--h))); rotate: var(--turn); }
+.blast .rocket { position: absolute; bottom: 0; left: 50%; width: clamp(28px, 4.5vw, 56px); height: clamp(28px, 4.5vw, 56px); margin-left: calc(clamp(28px, 4.5vw, 56px) / -2); translate: var(--x) calc(-1 * max(var(--floor), 7.5vw + var(--rise) * (7.5vw + var(--h)))); rotate: var(--turn); }
 /* capped by window height too: 210px covers the footer line, the icon and its name label above it */
 .blast { --h: clamp(40px, min(max(190px, 28vw), 100dvh - 15vw - 210px), 380px); }
 /* transitions, not keyframes, so the way back is animated too and can turn around halfway */
 @media (prefers-reduced-motion: no-preference) {
   .blast .rocket { opacity: 0; translate: calc(var(--x) * .2) -5vw; rotate: 0deg; scale: .5; transition: translate .7s cubic-bezier(.5, 0, .3, 1) var(--d), rotate .7s ease var(--d), scale .7s ease var(--d), opacity .25s ease calc(var(--d) + .45s); }
-  .blast[data-boom='true'] .rocket { opacity: 1; translate: var(--x) calc(-7.5vw - var(--rise) * (7.5vw + var(--h))); rotate: var(--turn); scale: 1; transition: translate .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), rotate .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), scale .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), opacity .2s ease var(--d); }
+  .blast[data-boom='true'] .rocket { opacity: 1; translate: var(--x) calc(-1 * max(var(--floor), 7.5vw + var(--rise) * (7.5vw + var(--h)))); rotate: var(--turn); scale: 1; transition: translate .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), rotate .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), scale .9s cubic-bezier(.2, 1.15, .3, 1) var(--d), opacity .2s ease var(--d); }
   .blast[data-boom='false'] .rocket { pointer-events: none; }
 }
 @keyframes fadeIn { from { opacity: 0 } }

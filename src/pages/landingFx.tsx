@@ -73,15 +73,22 @@ export function useLandingFx(page: RefObject<HTMLDivElement>, stage: RefObject<H
 /** The footer word. The course icons pop out in front of it when it comes into view. */
 export function Blast({ items }: { items: { key: string; icon: LucideIcon; name: string }[] }) {
   const [boom, setBoom] = useState(false)
-  // Radial burst: the icons sit at equal angles on a half-ellipse centred on the word's middle, so they all radiate
-  // from it and none drops below that middle. Which icon takes which ray is shuffled each time.
+  // Radial burst: each icon has its own ray from the word's middle (equal angles over the upper half) and a random
+  // distance along it. Distances are dealt out in bands, so every scatter mixes near and far icons.
+  // Keep-out zone: nothing over the word, so an icon that lands above it never sits lower than 17.5vw.
   const scatter = () => {
     const n = items.length
-    const ray = items.map((_, i) => i)
-    for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ray[i], ray[j]] = [ray[j], ray[i]] }
+    const shuffled = () => {
+      const a = items.map((_, i) => i)
+      for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
+      return a
+    }
+    const ray = shuffled(), band = shuffled()
     return items.map((_, i) => {
       const a = (Math.PI * (ray[i] + 0.5)) / n   // 0 is straight right, PI straight left
-      return { x: Math.cos(a) * 43, rise: Math.sin(a), turn: Math.round((90 - (a * 180) / Math.PI) * 0.3), wait: Math.round(Math.random() * 120) }
+      const far = 0.55 + (0.45 * (band[i] + Math.random())) / n   // share of the longest distance
+      const x = Math.cos(a) * 43 * far
+      return { x, rise: Math.sin(a) * far, floor: Math.abs(x) < 33 ? 17.5 : 7.5, turn: Math.round((90 - (a * 180) / Math.PI) * 0.3), wait: Math.round(Math.random() * 120) }
     })
   }
   const [spots, setSpots] = useState(scatter)
@@ -107,10 +114,10 @@ export function Blast({ items }: { items: { key: string; icon: LucideIcon; name:
     <div ref={box} data-boom={boom} className="blast relative select-none pt-[calc(var(--h)+5rem)] text-center">
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 text-slate-600 dark:text-slate-300">
         {items.map(({ key, icon: Icon, name }, i) => {
-          const s = spots[i] ?? { x: 0, rise: 1, turn: 0, wait: 0 }
+          const s = spots[i] ?? { x: 0, rise: 1, floor: 17.5, turn: 0, wait: 0 }
           const side = s.x > 25 ? 'right-0' : s.x < -25 ? 'left-0' : 'left-1/2 -translate-x-1/2'   // keeps edge labels on screen
           return (
-            <span key={key} role="img" aria-label={name} tabIndex={0} onPointerEnter={() => setTip(key)} onPointerLeave={() => setTip('')} onFocus={() => setTip(key)} onBlur={() => setTip('')} onClick={() => setTip(key)} className="rocket pointer-events-auto rounded-lg hover:z-20 focus:z-20" style={{ '--x': `${s.x}vw`, '--rise': s.rise, '--turn': `${s.turn}deg`, '--d': `${s.wait}ms` } as CSSProperties}>
+            <span key={key} role="img" aria-label={name} tabIndex={0} onPointerEnter={() => setTip(key)} onPointerLeave={() => setTip('')} onFocus={() => setTip(key)} onBlur={() => setTip('')} onClick={() => setTip(key)} className="rocket pointer-events-auto rounded-lg hover:z-20 focus:z-20" style={{ '--x': `${s.x}vw`, '--rise': s.rise, '--floor': `${s.floor}vw`, '--turn': `${s.turn}deg`, '--d': `${s.wait}ms` } as CSSProperties}>
               <span className={`block h-full w-full transition-transform duration-300 ease-out motion-reduce:transition-none ${tip === key ? 'scale-125' : ''}`}><Icon size="100%" strokeWidth={1.4} aria-hidden /></span>
               <span aria-hidden style={{ rotate: `${-s.turn}deg` }} className={`pointer-events-none absolute bottom-full mb-2 whitespace-nowrap rounded-full bg-slate-900 px-3 py-1 text-xs font-semibold text-white shadow-lg transition duration-200 dark:bg-white dark:text-slate-900 ${side} ${tip === key ? 'opacity-100' : 'translate-y-1 opacity-0'}`}>{name}</span>
             </span>
